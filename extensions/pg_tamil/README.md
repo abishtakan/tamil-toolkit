@@ -9,7 +9,9 @@ Rust/Python/WASM/Dart SDKs does not require a PostgreSQL toolchain.
 
 ## Prerequisites & Setup
 
-1. **Install `pgrx` (matching `0.19.3`) on Linux/macOS** with PostgreSQL 17 or 18:
+1. **Install `pgrx` (matching `0.19.3`) on Linux/macOS** with Rust 1.96 and
+   PostgreSQL 17 or 18. Run these commands from `extensions/pg_tamil/` to use
+   the extension's Rust toolchain:
 
    ```bash
    cargo install --locked cargo-pgrx --version 0.19.3
@@ -47,6 +49,15 @@ Rust/Python/WASM/Dart SDKs does not require a PostgreSQL toolchain.
    ```sql
    CREATE EXTENSION pg_tamil;
    ```
+
+## Smoke test
+
+From `extensions/pg_tamil/`, run the test against the database where you created
+the extension. The pack path must be absolute and readable by PostgreSQL.
+
+```bash
+psql -d pg_tamil -v pack_dir=/absolute/path/to/dist/lexicon-packs -f tests/lexicon.sql
+```
 
 ## Exported SQL Functions
 

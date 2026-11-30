@@ -108,9 +108,9 @@
 - Follow-up search regressions cover category-scoped relations, same-sense
   facet filtering, and English fallback ranking by token overlap. Playground
   domain choices reflect the selected tier, and partial loads refresh pack
-  state. The isolated PostgreSQL extension has cursor overloads and preserves
-  the previous registry on failed reinitialization. Its SQL smoke test
-  requires a PostgreSQL/pgrx host.
+  state. The PostgreSQL 18.7 smoke test passed with pgrx 0.19.3, Rust 1.96.1,
+  and three rebuilt `open-lite` packs. It verified Tamil and English search
+  continuation and registry preservation after a failed reload.
 - Browser Extension and Word Add-in refresh results after partial loads,
   verify downloaded pack revisions, and display rights and source locators.
   The extension keeps one handler per persistent Dictionary control.

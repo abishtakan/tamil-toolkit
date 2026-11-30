@@ -39,6 +39,8 @@
 - Scoped Playground domain options to the selected pack tier and refreshed
   pack state after partial loads. Added SQL search continuation and preserved
   the mounted PostgreSQL registry on failed reloads.
+- Fixed the PostgreSQL extension build by declaring its `serde` dependency
+  and pinning its Rust toolchain with `rustfmt` for pgrx binding generation.
 - Recovered corrupt Python packs with auto-download and kept the mounted
   registry available after a failed initialization. Browser pack loading
   recovers offline from its cache and survives Cache API failures.
