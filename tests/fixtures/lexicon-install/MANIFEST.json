@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "pack_count": 1,
+  "packs": [
+    {
+      "file": "open/core.tlpack",
+      "summary": {
+        "pack_id": "core",
+        "category": "dictionary",
+        "index_format_version": 2,
+        "schema_version": 2,
+        "pack_tier": "verified_open",
+        "rights_status": "Apache-2.0",
+        "license": "Apache-2.0",
+        "dataset_version": "0.2.0",
+        "description": "Synthetic pack for installer regression tests",
+        "entry_count": 1,
+        "sense_count": 1,
+        "relation_count": 0,
+        "distinct_headwords": 1,
+        "byte_len": 1169,
+        "checksum_sha256": "de37209eda0e4b4fe474328dff9ab67cf9ebbac57c669a0185a722ad5870d52e",
+        "has_folded_index": true,
+        "has_relations": false,
+        "has_english_index": true,
+        "source_ids": [
+          "test"
+        ],
+        "attribution_notice": "tamil-toolkit test fixture",
+        "domains": [],
+        "regions": [],
+        "registers": []
+      }
+    }
+  ]
+}

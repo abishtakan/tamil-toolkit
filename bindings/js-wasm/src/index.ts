@@ -25,6 +25,7 @@ export {
   type MountLexiconOptions,
   type LexiconPackClientOptions,
   type LexiconPackClientStatus,
+  matchesLexiconPackChecksum,
 } from "./lexicon-loader.js";
 export type LexiconPackClient = LexiconPackClientType;
 const api = createApi(nativeExecute, nativeLoadPackBytes);

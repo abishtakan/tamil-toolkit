@@ -14,6 +14,7 @@ const OPEN_LITE_PACK_IDS = new Set(["core", "names_taxa", "regional"]);
 
 export interface LexiconPackManifestEntry {
   file: string;
+  file_sha256?: string;
   url?: string;
   summary: LexiconCompactPackSummary;
 }
@@ -187,6 +188,30 @@ async function computeSha256Hex(bytes: Uint8Array): Promise<string | null> {
   return hex;
 }
 
+export async function matchesLexiconPackChecksum(
+  bytes: Uint8Array,
+  expected: string,
+  fileSha?: string,
+): Promise<boolean> {
+  const isV2 = new TextDecoder().decode(bytes.subarray(0, 8)) === "TMLPACK2";
+  if (isV2) {
+    if (bytes.length < 224) return false;
+    const stored = Array.from(bytes.subarray(192, 224), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    if (stored !== expected.toLowerCase()) return false;
+    const payload = new Uint8Array(bytes.length - 32);
+    payload.set(bytes.subarray(0, 192));
+    payload.set(bytes.subarray(224), 192);
+    const digest = await computeSha256Hex(payload);
+    if (digest !== null && digest !== stored) return false;
+  } else {
+    const digest = await computeSha256Hex(bytes);
+    if (digest !== null && digest !== expected.toLowerCase()) return false;
+  }
+  return !fileSha || (await computeSha256Hex(bytes)) === fileSha.toLowerCase();
+}
+
 async function pruneStaleCacheEntries(
   cache: Cache,
   packUrl: string,
@@ -197,7 +222,8 @@ async function pruneStaleCacheEntries(
   }
   let targetPath: string | null = null;
   try {
-    targetPath = new URL(packUrl).pathname;
+    const target = new URL(packUrl);
+    targetPath = target.origin + target.pathname;
   } catch {
     targetPath = null;
   }
@@ -206,7 +232,7 @@ async function pruneStaleCacheEntries(
     const reqUrl = typeof req === "string" ? req : req.url;
     try {
       const parsed = new URL(reqUrl);
-      if (targetPath !== null && parsed.pathname === targetPath) {
+      if (targetPath !== null && parsed.origin + parsed.pathname === targetPath) {
         const cachedSha = parsed.searchParams.get("sha256");
         if (cachedSha !== null && cachedSha.toLowerCase() !== expectedSha.toLowerCase()) {
           await cache.delete(req);
@@ -263,13 +289,38 @@ export async function mountLexiconFromUrl(
     totalPacks: 0,
   });
 
-  const manifestResp = await fetchImpl(manifestUrl);
-  if (!manifestResp.ok) {
-    throw new Error(
-      `lexicon: failed to fetch manifest from ${manifestUrl} (${manifestResp.status} ${manifestResp.statusText})`,
-    );
+  let cache: Cache | undefined;
+  if (options.useCache !== false && typeof globalThis.caches !== "undefined") {
+    try {
+      cache = await globalThis.caches.open(options.cacheName ?? DEFAULT_CACHE_NAME);
+    } catch {
+      // A disabled cache should not prevent a live install.
+    }
   }
-  const manifest = (await manifestResp.json()) as LexiconPackManifest;
+
+  let manifest: LexiconPackManifest;
+  let fetchedManifest = false;
+  try {
+    const response = await fetchImpl(manifestUrl);
+    if (!response.ok) {
+      throw new Error(
+        `lexicon: failed to fetch manifest from ${manifestUrl} (${response.status} ${response.statusText})`,
+      );
+    }
+    manifest = (await response.json()) as LexiconPackManifest;
+    if (!Array.isArray(manifest?.packs)) throw new Error("lexicon: invalid pack manifest");
+    fetchedManifest = true;
+  } catch (error) {
+    let cachedManifest: LexiconPackManifest | undefined;
+    try {
+      const response = await cache?.match(manifestUrl);
+      if (response) cachedManifest = (await response.json()) as LexiconPackManifest;
+    } catch {
+      // Preserve the original request error if offline recovery also fails.
+    }
+    if (!cachedManifest || !Array.isArray(cachedManifest.packs)) throw error;
+    manifest = cachedManifest;
+  }
   const selected = filterManifestPacks(manifest, options.profile ?? "open", options.packIds);
 
   const mountedById = new Map<string, LexiconCompactPackSummary>();
@@ -279,12 +330,8 @@ export async function mountLexiconFromUrl(
     }
   }
 
-  const canUseCache =
-    options.useCache !== false && typeof globalThis.caches !== "undefined";
-  const cache = canUseCache
-    ? await globalThis.caches.open(options.cacheName ?? DEFAULT_CACHE_NAME)
-    : undefined;
-
+  const cachedDownloads: { url: string; checksum: string }[] = [];
+  let cacheComplete = true;
   const loadedPackIds: string[] = [];
   const skippedPackIds: string[] = [];
   const totalPacks = selected.length;
@@ -294,6 +341,7 @@ export async function mountLexiconFromUrl(
     const packId = entry.summary.pack_id;
     const expectedSha = entry.summary.checksum_sha256.toLowerCase();
     const totalBytes = entry.summary.byte_len;
+    const fileSha = entry.file_sha256;
 
     const alreadyMounted = mountedById.get(packId);
     if (
@@ -321,16 +369,19 @@ export async function mountLexiconFromUrl(
     let fromCache = false;
 
     if (cache && !options.force) {
-      const cached = await cache.match(cacheUrl);
-      if (cached) {
-        const candidate = new Uint8Array(await cached.arrayBuffer());
-        const actualSha = await computeSha256Hex(candidate);
-        if (actualSha === null || actualSha === expectedSha) {
-          bytes = candidate;
-          fromCache = true;
-        } else {
-          await cache.delete(cacheUrl);
+      try {
+        const cached = await cache.match(cacheUrl);
+        if (cached) {
+          const candidate = new Uint8Array(await cached.arrayBuffer());
+          if (await matchesLexiconPackChecksum(candidate, expectedSha, fileSha)) {
+            bytes = candidate;
+            fromCache = true;
+          } else {
+            await cache.delete(cacheUrl);
+          }
         }
+      } catch {
+        // The download path can recover from cache read and eviction failures.
       }
     }
 
@@ -360,23 +411,9 @@ export async function mountLexiconFromUrl(
         totalBytes,
         cached: false,
       });
-      const actualSha = await computeSha256Hex(bytes);
-      if (actualSha !== null && actualSha !== expectedSha) {
+      if (!(await matchesLexiconPackChecksum(bytes, expectedSha, fileSha))) {
         throw new Error(
-          `lexicon: SHA-256 mismatch for '${packId}': expected ${expectedSha}, got ${actualSha}`,
-        );
-      }
-      if (cache) {
-        await pruneStaleCacheEntries(cache, packUrl, expectedSha);
-        const body =
-          bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-            ? bytes
-            : bytes.slice();
-        await cache.put(
-          cacheUrl,
-          new Response(body as BodyInit, {
-            headers: { "Content-Type": "application/octet-stream" },
-          }),
+          `lexicon: SHA-256 mismatch for '${packId}': expected pack checksum ${expectedSha}`,
         );
       }
     }
@@ -391,8 +428,31 @@ export async function mountLexiconFromUrl(
       cached: fromCache,
     });
     loadPackBytes(packId, bytes);
+    if (cache && !fromCache) {
+      try {
+        await cache.put(cacheUrl, new Response(bytes.slice().buffer, {
+          headers: { "Content-Type": "application/octet-stream" },
+        }));
+        cachedDownloads.push({ url: packUrl, checksum: expectedSha });
+      } catch {
+        cacheComplete = false;
+      }
+    }
     loadedPackIds.push(packId);
     completedPacks += 1;
+  }
+
+  if (cache && fetchedManifest && cacheComplete) {
+    try {
+      await cache.put(manifestUrl, new Response(JSON.stringify(manifest), {
+        headers: { "Content-Type": "application/json" },
+      }));
+      for (const { url, checksum } of cachedDownloads) {
+        await pruneStaleCacheEntries(cache, url, checksum);
+      }
+    } catch {
+      // Cache persistence is optional for an otherwise successful install.
+    }
   }
 
   const stats = getStats ? getStats() : emptyStats();

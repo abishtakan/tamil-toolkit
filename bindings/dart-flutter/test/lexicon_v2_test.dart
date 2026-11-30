@@ -263,6 +263,79 @@ void main() {
     );
   });
 
+  test('downloads and reuses the official manifest and core pack', () async {
+    final destination = await Directory.systemTemp.createTemp('tamil_pack_test_');
+    addTearDown(() => destination.delete(recursive: true));
+    final manager = TamilLexiconPackManager(tamil);
+    final published = Directory('$root/dist/lexicon-packs');
+    final packs = File('${published.path}/MANIFEST.json').existsSync()
+        ? published
+        : Directory('$root/tests/fixtures/lexicon-install');
+    final manifestUrl = File('${packs.path}/MANIFEST.json').uri.toString();
+    Future<LexiconDownloadResult> download({bool force = false}) => manager.downloadProfile(
+          packs: ['core'],
+          directory: destination.path,
+          manifestUrl: manifestUrl,
+          force: force,
+        );
+
+    expect((await download()).downloaded, ['core']);
+    final installed = File('${destination.path}/open/core.tlpack');
+    final original = File('${packs.path}/open/core.tlpack');
+    expect(await installed.readAsBytes(), await original.readAsBytes());
+    expect((await download()).skipped, ['core']);
+    await installed.writeAsBytes([0]);
+    expect((await download()).downloaded, ['core']);
+    final concurrent = await Future.wait([download(force: true), download(force: true)]);
+    expect(concurrent.map((result) => result.downloaded), [['core'], ['core']]);
+    expect(await installed.readAsBytes(), await original.readAsBytes());
+  });
+
+  test('a failed profile update keeps the installed pack and manifest', () async {
+    final temporary = await Directory.systemTemp.createTemp('tamil_pack_batch_');
+    addTearDown(() => temporary.delete(recursive: true));
+    final source = Directory('$root/tests/fixtures/lexicon-install');
+    final installed = Directory('${temporary.path}/installed');
+    final manager = TamilLexiconPackManager(tamil);
+    await manager.downloadProfile(
+      directory: installed.path,
+      manifestUrl: File('${source.path}/MANIFEST.json').uri.toString(),
+    );
+
+    final manifest = File('${installed.path}/MANIFEST.json');
+    final originalManifest = await manifest.readAsString();
+    final core = File('${installed.path}/open/core.tlpack');
+    final original = await core.readAsBytes();
+    final revised = latin1.decode(original).replaceFirst(
+      '"dataset_version":"0.2.0"', '"dataset_version":"0.2.1"',
+    );
+    final changed = Uint8List.fromList(latin1.encode(revised));
+    final digest = TamilLexiconPackManager.sha256Hex([
+      ...changed.take(192), ...changed.skip(224),
+    ]);
+    for (var i = 0; i < 32; i++) {
+      changed[192 + i] = int.parse(digest.substring(i * 2, i * 2 + 2), radix: 16);
+    }
+    final update = Directory('${temporary.path}/update');
+    await Directory('${update.path}/open').create(recursive: true);
+    await File('${update.path}/open/core.tlpack').writeAsBytes(changed);
+    final updateManifest = jsonDecode(originalManifest) as Map<String, dynamic>;
+    final packs = updateManifest['packs'] as List<dynamic>;
+    final summary = packs.first['summary'] as Map<String, dynamic>;
+    summary['checksum_sha256'] = digest;
+    packs.add({
+      'file': 'open/regional.tlpack',
+      'summary': {...summary, 'pack_id': 'regional'},
+    });
+    final updateFile = File('${update.path}/MANIFEST.json');
+    await updateFile.writeAsString(jsonEncode(updateManifest));
+    await expectLater(manager.downloadProfile(
+      directory: installed.path, manifestUrl: updateFile.uri.toString(),
+    ), throwsA(isA<FileSystemException>()));
+    expect(await manifest.readAsString(), originalManifest);
+    expect(await core.readAsBytes(), original);
+  });
+
   test('TamilLexiconPackManager downloads, verifies, and skips packs offline via HttpServer', () async {
     final tempRoot = Directory.systemTemp.createTempSync('tamil_dart_pack_mgr_');
     final serveDir = Directory('${tempRoot.path}/serve')..createSync(recursive: true);

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { createApi } from "../src/api.js";
 import * as nodeApi from "../src/index.js";
 import * as webApi from "../src/web.js";
@@ -369,6 +369,74 @@ describe("JS/WASM lexicon v2 bindings and loader", () => {
         configurable: true,
         value: originalCaches,
       });
+    }
+  });
+
+
+  test("remounts offline from a previously cached manifest and verified pack", async () => {
+    const fixture = fileURLToPath(new URL("../../../tests/fixtures/lexicon-install/", import.meta.url));
+    const cache = new MemoryCache();
+    vi.stubGlobal("caches", { open: async () => cache });
+    const manifestUrl = "https://offline.example.test/MANIFEST.json";
+    const fetchFn = async (url: RequestInfo | URL) => new Response(new Uint8Array(
+      readFileSync(join(fixture, String(url).endsWith("MANIFEST.json") ? "MANIFEST.json" : "open/core.tlpack")),
+    ));
+    nodeApi.lexicon_unload_pack(null);
+    try {
+      expect((await nodeApi.mountLexiconFromUrl({ manifestUrl, fetchFn })).loadedPackIds).toEqual(["core"]);
+      nodeApi.lexicon_unload_pack(null);
+      const offline = vi.fn(async (url: RequestInfo | URL) => { throw new Error(`offline: ${url}`); });
+      const result = await nodeApi.mountLexiconFromUrl({ manifestUrl, fetchFn: offline });
+      expect(result.loadedPackIds).toEqual(["core"]);
+      expect(offline).toHaveBeenCalledExactlyOnceWith(manifestUrl);
+    } finally {
+      nodeApi.lexicon_unload_pack(null);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("mounts verified pack bytes when Cache API access or writes fail", async () => {
+    const fixture = fileURLToPath(new URL("../../../tests/fixtures/lexicon-install/", import.meta.url));
+    const cache = new MemoryCache();
+    vi.spyOn(cache, "match").mockRejectedValue(new Error("cache read failed"));
+    vi.spyOn(cache, "put").mockRejectedValue(new DOMException("cache full", "QuotaExceededError"));
+    const manifestUrl = "https://cache.example.test/MANIFEST.json";
+    const fetchFn = async (url: RequestInfo | URL) => new Response(new Uint8Array(
+      readFileSync(join(fixture, String(url).endsWith("MANIFEST.json") ? "MANIFEST.json" : "open/core.tlpack")),
+    ));
+    try {
+      for (const open of [async () => cache, async () => { throw new Error("cache blocked"); }]) {
+        nodeApi.lexicon_unload_pack(null);
+        vi.stubGlobal("caches", { open });
+        const result = await nodeApi.mountLexiconFromUrl({ manifestUrl, fetchFn });
+        expect(result.loadedPackIds).toEqual(["core"]);
+      }
+    } finally {
+      nodeApi.lexicon_unload_pack(null);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("mounts an official pack against the real manifest checksum", async () => {
+    const root = fileURLToPath(new URL("../../..", import.meta.url));
+    const published = join(root, "dist/lexicon-packs");
+    const packs = existsSync(join(published, "MANIFEST.json"))
+      ? published : join(root, "tests/fixtures/lexicon-install");
+    const manifest = readFileSync(join(packs, "MANIFEST.json"));
+    const core = readFileSync(join(packs, "open/core.tlpack"));
+    nodeApi.lexicon_unload_pack(null);
+    try {
+      const result = await nodeApi.mountLexiconFromUrl({
+        packIds: ["core"],
+        manifestUrl: "https://packs.example.test/MANIFEST.json",
+        fetchFn: async (input) => new Response(
+          new Uint8Array(String(input).endsWith("/MANIFEST.json") ? manifest : core),
+        ),
+      });
+      expect(result.loadedPackIds).toEqual(["core"]);
+      expect(nodeApi.lexicon_stats().packs.map((pack) => pack.pack_id)).toEqual(["core"]);
+    } finally {
+      nodeApi.lexicon_unload_pack(null);
     }
   });
 

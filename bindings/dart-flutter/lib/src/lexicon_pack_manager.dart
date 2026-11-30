@@ -119,6 +119,7 @@ class TamilLexiconPackManager {
     final manifestUri = Uri.parse(resolvedManifestUrl);
 
     final client = HttpClient();
+    final staged = <(File, File)>[];
     try {
       final manifestBytes = await _fetchBytes(client, manifestUri);
       final manifest =
@@ -136,6 +137,7 @@ class TamilLexiconPackManager {
         final packId = summary['pack_id'] as String;
         final expectedSha =
             (summary['checksum_sha256'] as String).toLowerCase();
+        final expectedFileSha = (entry['file_sha256'] as String?)?.toLowerCase();
         if (expectedSha.isEmpty) {
           throw StateError(
               "lexicon: manifest entry '$packId' missing checksum_sha256");
@@ -147,7 +149,7 @@ class TamilLexiconPackManager {
 
         if (!force && await targetFile.exists()) {
           final existingBytes = await targetFile.readAsBytes();
-          if (sha256Hex(existingBytes) == expectedSha) {
+          if (_matchesPack(existingBytes, expectedSha, expectedFileSha)) {
             skipped.add(packId);
             continue;
           }
@@ -158,43 +160,20 @@ class TamilLexiconPackManager {
             ? Uri.parse(explicitUrl)
             : manifestUri.resolve(relPath);
 
-        final tmpFile = File('${targetFile.path}.tmp');
-        try {
-          final bytes = await _fetchBytes(client, packUri);
-          final actualSha = sha256Hex(bytes);
-          if (actualSha != expectedSha) {
-            throw StateError(
-                "lexicon: SHA-256 mismatch for '$packId': expected $expectedSha, got $actualSha");
-          }
-          await tmpFile.writeAsBytes(bytes, flush: true);
-          if (await targetFile.exists()) {
-            await targetFile.delete();
-          }
-          await tmpFile.rename(targetFile.path);
-          downloaded.add(packId);
-        } catch (_) {
-          if (await tmpFile.exists()) {
-            await tmpFile.delete();
-          }
-          rethrow;
+        final bytes = await _fetchBytes(client, packUri);
+        if (!_matchesPack(bytes, expectedSha, expectedFileSha)) {
+          throw StateError(
+              "lexicon: SHA-256 mismatch for '$packId': expected pack checksum $expectedSha");
         }
+        staged.add((await _stageFile(targetFile, bytes), targetFile));
+        downloaded.add(packId);
       }
 
-      final manifestTmp =
-          File('${destDir.path}${Platform.pathSeparator}MANIFEST.json.tmp');
       final manifestTarget =
           File('${destDir.path}${Platform.pathSeparator}MANIFEST.json');
-      try {
-        await manifestTmp.writeAsBytes(manifestBytes, flush: true);
-        if (await manifestTarget.exists()) {
-          await manifestTarget.delete();
-        }
-        await manifestTmp.rename(manifestTarget.path);
-      } catch (_) {
-        if (await manifestTmp.exists()) {
-          await manifestTmp.delete();
-        }
-        rethrow;
+      staged.add((await _stageFile(manifestTarget, manifestBytes), manifestTarget));
+      for (final (temporary, target) in staged) {
+        await temporary.rename(target.path);
       }
 
       return LexiconDownloadResult(
@@ -205,6 +184,9 @@ class TamilLexiconPackManager {
       );
     } finally {
       client.close(force: true);
+      for (final (temporary, _) in staged) {
+        await _removeStagingFile(temporary);
+      }
     }
   }
 
@@ -234,6 +216,23 @@ class TamilLexiconPackManager {
           'TamilLexiconPackManager requires a TamilToolkit instance to mount packs');
     }
     return tk;
+  }
+
+  static Future<File> _stageFile(File target, List<int> bytes) async {
+    final staging = await target.parent.createTemp('.tamil-pack-');
+    final temporary = File('${staging.path}${Platform.pathSeparator}download');
+    try {
+      await temporary.writeAsBytes(bytes, flush: true);
+      return temporary;
+    } catch (_) {
+      await _removeStagingFile(temporary);
+      rethrow;
+    }
+  }
+
+  static Future<void> _removeStagingFile(File temporary) async {
+    if (await temporary.exists()) await temporary.delete();
+    await temporary.parent.delete();
   }
 
   static Future<Uint8List> _fetchBytes(HttpClient client, Uri uri) async {
@@ -274,6 +273,22 @@ class TamilLexiconPackManager {
   static String _joinPath(String baseDir, String posixRelPath) {
     final parts = posixRelPath.split('/');
     return [baseDir, ...parts].join(Platform.pathSeparator);
+  }
+
+  static bool _matchesPack(Uint8List bytes, String expected, String? fileSha) {
+    if (String.fromCharCodes(bytes.take(8)) == 'TMLPACK2') {
+      if (bytes.length < 224) return false;
+      final stored = bytes.sublist(192, 224)
+          .map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+      if (stored != expected) return false;
+      final payload = Uint8List(bytes.length - 32)
+        ..setRange(0, 192, bytes)
+        ..setRange(192, bytes.length - 32, bytes, 224);
+      if (sha256Hex(payload) != expected) return false;
+    } else if (sha256Hex(bytes) != expected) {
+      return false;
+    }
+    return fileSha == null || fileSha.isEmpty || sha256Hex(bytes) == fileSha;
   }
 
   static String sha256Hex(List<int> data) => _Sha256.digestHex(data);

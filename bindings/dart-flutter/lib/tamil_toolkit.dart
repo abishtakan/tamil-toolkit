@@ -1627,6 +1627,7 @@ class TamilToolkit {
   Map<String, dynamic> lexiconSearchEnglish(
     String query, {
     int limit = 25,
+    String? afterKey,
     List<String>? packs,
     String? tier,
     String? category,
@@ -1641,6 +1642,7 @@ class TamilToolkit {
           'input': {
             'query': query,
             'limit': limit,
+            if (afterKey != null) 'after_key': afterKey,
             if (packs != null) 'packs': packs,
             if (tier != null) 'tier': tier,
             if (category != null) 'category': category,

@@ -993,7 +993,7 @@ export function createApi(
     lexicon_search_english: (query: string, options?: LexiconSearchOptions) => {
       const input: Record<string, unknown> = { query };
       if (options !== undefined && options !== null && typeof options === "object" && !Array.isArray(options)) {
-        for (const key of ["packs", "tier", "category", "pos", "domain", "region", "register", "limit"] as const) {
+        for (const key of ["packs", "tier", "category", "pos", "domain", "region", "register", "limit", "after_key"] as const) {
           const val = options[key];
           if (val !== undefined) {
             input[key] = val;
@@ -1005,7 +1005,7 @@ export function createApi(
     lexiconSearchEnglish: (query: string, options?: LexiconSearchOptions) => {
       const input: Record<string, unknown> = { query };
       if (options !== undefined && options !== null && typeof options === "object" && !Array.isArray(options)) {
-        for (const key of ["packs", "tier", "category", "pos", "domain", "region", "register", "limit"] as const) {
+        for (const key of ["packs", "tier", "category", "pos", "domain", "region", "register", "limit", "after_key"] as const) {
           const val = options[key];
           if (val !== undefined) {
             input[key] = val;

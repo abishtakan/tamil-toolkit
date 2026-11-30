@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import http.server
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import socketserver
 import threading
@@ -237,12 +239,17 @@ def test_python_lexicon_init_profiles() -> None:
 
 
 def _sample_manifest_and_files(base_dir: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
+    payloads = {
+        "open/core.tlpack": b"core",
+        "open/names_taxa.tlpack": b"names",
+        "open/regional.tlpack": b"regional",
+        "open/ta_wiktionary.tlpack": b"tawiki",
+        "local/local_core.tlpack": b"local",
+    }
+    header = b"TMLPACK2".ljust(192, b"\0")
     blobs = {
-        "open/core.tlpack": b"TMLPACK2-CORE-MOCK",
-        "open/names_taxa.tlpack": b"TMLPACK2-NAMES-MOCK",
-        "open/regional.tlpack": b"TMLPACK2-REGIONAL-MOCK",
-        "open/ta_wiktionary.tlpack": b"TMLPACK2-TAWIKI-MOCK",
-        "local/local_core.tlpack": b"TMLPACK2-LOCAL-MOCK",
+        path: header + hashlib.sha256(header + body).digest() + body
+        for path, body in payloads.items()
     }
     pack_specs = [
         ("core", "open/core.tlpack", "verified_open", "dictionary"),
@@ -274,7 +281,7 @@ def _sample_manifest_and_files(base_dir: Path) -> tuple[dict[str, Any], dict[str
                 "relation_count": 0,
                 "distinct_headwords": 1,
                 "byte_len": len(raw),
-                "checksum_sha256": hashlib.sha256(raw).hexdigest(),
+                "checksum_sha256": raw[192:224].hex(),
                 "has_folded_index": True,
                 "has_relations": False,
                 "has_english_index": True,
@@ -510,5 +517,103 @@ def test_python_runtime_english_search_and_facet_stats() -> None:
                 pytest.skip("native binary not rebuilt with lexicon_search_english yet")
             raise
         assert en["hits"]
+    finally:
+        tt.lexicon_unload_pack(None)
+
+
+def test_download_real_manifest_and_pack(tmp_path: Path) -> None:
+    packs = PACKS_DIR if (PACKS_DIR / "MANIFEST.json").is_file() else ROOT / "tests/fixtures/lexicon-install"
+    options = {
+        "packs": ["core"],
+        "dest": tmp_path,
+        "manifest_url": (packs / "MANIFEST.json").as_uri(),
+    }
+    assert tt.lexicon_download(**options)["downloaded"] == ["core"]
+    target = tmp_path / "open/core.tlpack"
+    assert target.read_bytes() == (packs / "open/core.tlpack").read_bytes()
+    assert tt.lexicon_download(**options)["skipped"] == ["core"]
+    target.write_bytes(target.read_bytes()[:-1])
+    assert tt.lexicon_download(**options)["downloaded"] == ["core"]
+
+
+def test_concurrent_downloads_do_not_share_staging_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    packs = ROOT / "tests/fixtures/lexicon-install"
+    barrier = threading.Barrier(2, timeout=10)
+    replace_lock = threading.Lock()
+    real_replace = os.replace
+
+    def synchronized_replace(source: Path, target: Path) -> None:
+        if Path(target) in {tmp_path / "open/core.tlpack", tmp_path / "MANIFEST.json"}:
+            barrier.wait()
+        with replace_lock:
+            real_replace(source, target)
+
+    monkeypatch.setattr(os, "replace", synchronized_replace)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        tasks = [
+            executor.submit(
+                tt.lexicon_download,
+                packs=["core"],
+                dest=tmp_path,
+                force=True,
+                manifest_url=(packs / "MANIFEST.json").as_uri(),
+            )
+            for _ in range(2)
+        ]
+        assert [task.result()["downloaded"] for task in tasks] == [["core"], ["core"]]
+    assert (tmp_path / "open/core.tlpack").read_bytes() == (
+        packs / "open/core.tlpack"
+    ).read_bytes()
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_failed_profile_download_keeps_installed_pack_and_manifest(tmp_path: Path) -> None:
+    source = ROOT / "tests/fixtures/lexicon-install"
+    installed = tmp_path / "installed"
+    tt.lexicon_download(dest=installed, manifest_url=(source / "MANIFEST.json").as_uri())
+    original_manifest = (installed / "MANIFEST.json").read_bytes()
+    original_pack = (installed / "open/core.tlpack").read_bytes()
+
+    update = tmp_path / "update"
+    (update / "open").mkdir(parents=True)
+    changed = original_pack.replace(b'"dataset_version":"0.2.0"', b'"dataset_version":"0.2.1"')
+    assert changed != original_pack
+    digest = hashlib.sha256(changed[:192] + changed[224:]).digest()
+    (update / "open/core.tlpack").write_bytes(changed[:192] + digest + changed[224:])
+    manifest = json.loads(original_manifest)
+    manifest["packs"][0]["summary"]["checksum_sha256"] = digest.hex()
+    manifest["packs"].append({
+        "file": "open/regional.tlpack",
+        "summary": {**manifest["packs"][0]["summary"], "pack_id": "regional"},
+    })
+    (update / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(OSError):
+        tt.lexicon_download(dest=installed, manifest_url=(update / "MANIFEST.json").as_uri())
+    assert (installed / "MANIFEST.json").read_bytes() == original_manifest
+    assert (installed / "open/core.tlpack").read_bytes() == original_pack
+    assert not list(installed.rglob("*.tmp"))
+
+
+def test_auto_download_repairs_corrupt_pack_and_preserves_registry(tmp_path: Path) -> None:
+    source = ROOT / "tests/fixtures/lexicon-install"
+    manifest_url = (source / "MANIFEST.json").as_uri()
+    core = tmp_path / "open/core.tlpack"
+    tt.lexicon_unload_pack(None)
+    try:
+        tt.lexicon_download(dest=tmp_path, manifest_url=manifest_url)
+        assert tt.lexicon_init(path=tmp_path)["pack_count"] == 1
+        corrupted = bytearray(core.read_bytes())
+        corrupted[-1] ^= 1
+        core.write_bytes(corrupted)
+        with pytest.raises(ValueError, match="checksum"):
+            tt.lexicon_init(path=tmp_path)
+        assert tt.lexicon_stats()["pack_count"] == 1
+        assert tt.lexicon_init(
+            path=tmp_path, auto_download=True, manifest_url=manifest_url
+        )["pack_count"] == 1
+        assert core.read_bytes() == (source / "open/core.tlpack").read_bytes()
     finally:
         tt.lexicon_unload_pack(None)

@@ -1,9 +1,11 @@
 """Thin adapters: all linguistic behavior executes in the Rust extension."""
 
+from contextlib import ExitStack
 import hashlib
 import json
 import os
 from pathlib import Path
+import tempfile
 from typing import Any, Literal, TypedDict
 import urllib.parse
 import urllib.request
@@ -951,12 +953,23 @@ def _default_lexicon_manifest_url() -> str:
     return env_url or DEFAULT_LEXICON_MANIFEST_URL
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        while chunk := handle.read(65536):
-            digest.update(chunk)
-    return digest.hexdigest()
+def _pack_checksums(path: Path) -> tuple[str, str]:
+    file_hash = hashlib.sha256()
+    pack_hash = hashlib.sha256()
+    with path.open("rb") as pack:
+        header = pack.read(224)
+        file_hash.update(header)
+        is_v2 = header.startswith(b"TMLPACK2")
+        if is_v2 and len(header) != 224:
+            raise ValueError("lexicon: truncated TMLPACK2 header")
+        pack_hash.update(header[:192] if is_v2 else header)
+        while chunk := pack.read(65536):
+            file_hash.update(chunk)
+            pack_hash.update(chunk)
+    digest = pack_hash.hexdigest()
+    if is_v2 and header[192:].hex() != digest:
+        raise ValueError("lexicon: TMLPACK2 internal SHA-256 mismatch")
+    return digest, file_hash.hexdigest()
 
 
 def _validate_manifest_relpath(rel_file: str) -> Path:
@@ -1032,56 +1045,65 @@ def lexicon_download(
 
     downloaded: list[str] = []
     skipped: list[str] = []
-    for entry in selected:
-        summary = entry["summary"]
-        pack_id = str(summary["pack_id"])
-        expected_sha = str(summary["checksum_sha256"]).lower()
-        if not expected_sha:
-            raise ValueError(f"lexicon: manifest entry '{pack_id}' missing checksum_sha256")
-        rel_path = _validate_manifest_relpath(str(entry["file"]))
-        target_path = dest_path / rel_path
-        target_path.parent.mkdir(parents=True, exist_ok=True)
+    staged: list[tuple[Path, Path]] = []
+    with ExitStack() as cleanup:
+        for entry in selected:
+            summary = entry["summary"]
+            pack_id = str(summary["pack_id"])
+            expected_sha = str(summary["checksum_sha256"]).lower()
+            expected_file_sha = str(entry.get("file_sha256") or "").lower()
+            if not expected_sha:
+                raise ValueError(f"lexicon: manifest entry '{pack_id}' missing checksum_sha256")
+            rel_path = _validate_manifest_relpath(str(entry["file"]))
+            target_path = dest_path / rel_path
+            target_path.parent.mkdir(parents=True, exist_ok=True)
 
-        if not force and target_path.is_file():
-            if _sha256_file(target_path).lower() == expected_sha:
-                skipped.append(pack_id)
-                continue
+            if not force and target_path.is_file():
+                try:
+                    pack_sha, file_sha = _pack_checksums(target_path)
+                except ValueError:
+                    pass
+                else:
+                    if pack_sha == expected_sha and (
+                        not expected_file_sha or file_sha == expected_file_sha
+                    ):
+                        skipped.append(pack_id)
+                        continue
 
-        pack_url = entry.get("url") or urllib.parse.urljoin(
-            resolved_manifest_url, rel_path.as_posix()
-        )
-        parsed = urllib.parse.urlparse(pack_url)
-        if parsed.scheme not in ("http", "https", "file"):
-            raise ValueError(f"lexicon: unsupported URL scheme '{parsed.scheme}'")
+            pack_url = entry.get("url") or urllib.parse.urljoin(
+                resolved_manifest_url, rel_path.as_posix()
+            )
+            parsed = urllib.parse.urlparse(pack_url)
+            if parsed.scheme not in ("http", "https", "file"):
+                raise ValueError(f"lexicon: unsupported URL scheme '{parsed.scheme}'")
 
-        tmp_path = target_path.with_name(f"{target_path.name}.tmp")
-        digest = hashlib.sha256()
-        try:
             req = urllib.request.Request(pack_url, headers={"User-Agent": "tamil-toolkit-python"})
-            with urllib.request.urlopen(req, timeout=120) as resp, tmp_path.open("wb") as out:
+            fd, staging_path = tempfile.mkstemp(dir=target_path.parent, suffix=".tmp")
+            tmp_path = Path(staging_path)
+            cleanup.callback(tmp_path.unlink, missing_ok=True)
+            with os.fdopen(fd, "wb") as out, urllib.request.urlopen(req, timeout=120) as resp:
                 while chunk := resp.read(65536):
-                    digest.update(chunk)
                     out.write(chunk)
-            actual_sha = digest.hexdigest().lower()
+            actual_sha, file_sha = _pack_checksums(tmp_path)
             if actual_sha != expected_sha:
                 raise ValueError(
                     f"lexicon: SHA-256 mismatch for '{pack_id}': "
                     f"expected {expected_sha}, got {actual_sha}"
                 )
-            os.replace(tmp_path, target_path)
-        except Exception:
-            tmp_path.unlink(missing_ok=True)
-            raise
-        downloaded.append(pack_id)
+            if expected_file_sha and file_sha != expected_file_sha:
+                raise ValueError(f"lexicon: file SHA-256 mismatch for '{pack_id}'")
+            staged.append((tmp_path, target_path))
+            downloaded.append(pack_id)
 
-    manifest_tmp = dest_path / "MANIFEST.json.tmp"
-    manifest_target = dest_path / "MANIFEST.json"
-    try:
-        manifest_tmp.write_bytes(manifest_bytes)
+        manifest_target = dest_path / "MANIFEST.json"
+        fd, staging_path = tempfile.mkstemp(dir=dest_path, suffix=".tmp")
+        manifest_tmp = Path(staging_path)
+        cleanup.callback(manifest_tmp.unlink, missing_ok=True)
+        with os.fdopen(fd, "wb") as out:
+            out.write(manifest_bytes)
+        for tmp_path, target_path in staged:
+            os.replace(tmp_path, target_path)
         os.replace(manifest_tmp, manifest_target)
-    except Exception:
-        manifest_tmp.unlink(missing_ok=True)
-        raise
 
     return {
         "dest": str(dest_path),
@@ -1117,6 +1139,7 @@ def lexicon_init(
             "no pack directory found" in msg
             or "pack directory not found" in msg
             or "no packs matching profile" in msg
+            or msg.startswith(("pack ", "lexicon pack:"))
         )
         if not recoverable:
             raise
@@ -1260,9 +1283,12 @@ def lexicon_search_english(
     region: str | None = None,
     register: str | None = None,
     limit: int = 25,
+    after_key: str | None = None,
 ) -> dict[str, Any]:
     """Search mounted runtime lexicon packs by English gloss/definition keywords."""
     input_payload: dict[str, Any] = {"query": query, "limit": limit}
+    if after_key is not None:
+        input_payload["after_key"] = after_key
     if packs is not None:
         input_payload["packs"] = packs
     if tier is not None:

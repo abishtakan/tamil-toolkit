@@ -862,6 +862,7 @@ def lexicon_search_english(
     region: str | None = ...,
     register: str | None = ...,
     limit: int = ...,
+    after_key: str | None = ...,
 ) -> LexiconPrefixSearchResult: ...
 def lexicon_fuzzy_search(
     text: str,
