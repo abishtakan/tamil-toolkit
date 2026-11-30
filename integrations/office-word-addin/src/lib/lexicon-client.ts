@@ -11,6 +11,7 @@ import {
   type LexiconStatsResult,
   type LexiconWordDefinition,
 } from "../../../../bindings/js-wasm/src/api.js";
+import { matchesLexiconPackChecksum } from "../../../../bindings/js-wasm/src/lexicon-loader.js";
 import * as wasmPkg from "../wasm/tamil_toolkit.js";
 import { initTamilEngine, isTamilEngineReady } from "./tamil-engine.js";
 
@@ -28,6 +29,7 @@ export type LexiconMountProfile = "open-lite" | "open" | "full";
 
 export interface TlpackManifestEntry {
   file: string;
+  file_sha256?: string;
   summary: LexiconCompactPackSummary;
 }
 
@@ -47,6 +49,11 @@ export interface MountProgress {
   totalPacks: number;
   lastPackId?: string;
   done: boolean;
+}
+
+export interface MountPackError {
+  packId: string;
+  message: string;
 }
 
 export interface UnifiedSearchResult {
@@ -172,6 +179,7 @@ function buildCacheKey(resolvedUrl: string, checksumSha256?: string): string {
 async function fetchPackBytesCached(
   candidateUrls: readonly string[],
   checksumSha256?: string,
+  fileSha256?: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<Uint8Array> {
   const hasCache = typeof caches !== "undefined";
@@ -181,9 +189,14 @@ async function fetchPackBytesCached(
     try {
       cache = await caches.open(WORD_TLPACK_CACHE_NAME);
       for (const url of candidateUrls) {
-        const cached = await cache.match(buildCacheKey(url, checksumSha256));
+        const cacheKey = buildCacheKey(url, checksumSha256);
+        const cached = await cache.match(cacheKey);
         if (cached && cached.ok) {
-          return new Uint8Array(await cached.arrayBuffer());
+          const bytes = new Uint8Array(await cached.arrayBuffer());
+          if (await matchesManifestPack(bytes, checksumSha256, fileSha256)) {
+            return bytes;
+          }
+          await cache.delete(cacheKey).catch(() => undefined);
         }
       }
     } catch {
@@ -214,6 +227,10 @@ async function fetchPackBytesCached(
     throw new Error(`Failed to fetch ${lastUrl}: HTTP ${lastStatus || "network error"}`);
   }
 
+  if (!(await matchesManifestPack(bytes, checksumSha256, fileSha256))) {
+    throw new Error(`Lexicon pack checksum mismatch for ${fetchedUrl}.`);
+  }
+
   if (cache) {
     const cacheKey = buildCacheKey(fetchedUrl, checksumSha256);
     try {
@@ -239,6 +256,17 @@ async function fetchPackBytesCached(
   }
 
   return bytes;
+}
+
+async function matchesManifestPack(
+  bytes: Uint8Array,
+  checksumSha256?: string,
+  fileSha256?: string
+): Promise<boolean> {
+  // The shared helper validates the TMLPACK2 content digest (or a v1 whole-file digest)
+  // and, when supplied, the manifest's whole-file digest. Fail closed without WebCrypto.
+  if (!checksumSha256 || !globalThis.crypto?.subtle) return false;
+  return matchesLexiconPackChecksum(bytes, checksumSha256, fileSha256);
 }
 
 export async function fetchManifest(
@@ -333,6 +361,7 @@ class WordLexiconClient {
     manifestUrl: string = DEFAULT_LEXICON_MANIFEST_URL,
     options: {
       onProgress?: (p: MountProgress) => void;
+      onError?: (error: MountPackError) => void;
       fetchImpl?: typeof fetch;
     } = {}
   ): Promise<LexiconCompactPackSummary[]> {
@@ -350,55 +379,68 @@ class WordLexiconClient {
       }
     }
 
-    const mountedIds = new Set(this.getStats().packs.map((p) => p.pack_id));
     const mounted: LexiconCompactPackSummary[] = [];
     const totalPacks = targetEntries.length;
     let loadedPacks = 0;
+    let processedPacks = 0;
 
     for (const entry of targetEntries) {
       const packId = entry.summary.pack_id;
-      if (mountedIds.has(packId)) {
-        const existing = this.getStats().packs.find((p) => p.pack_id === packId);
-        if (existing) mounted.push(existing);
-        loadedPacks++;
-        options.onProgress?.({
-          profile,
-          loadedPacks,
-          totalPacks,
-          lastPackId: packId,
-          done: loadedPacks === totalPacks,
-        });
-        continue;
-      }
-
-      let task = this.inFlight.get(packId);
-      if (!task) {
-        task = (async () => {
-          const urls = resolvePackCandidates(entry.file, manifestUrl);
-          const bytes = await fetchPackBytesCached(
-            urls,
-            entry.summary.checksum_sha256,
-            options.fetchImpl
-          );
-          return this.mountBytes(bytes, "remote");
-        })();
-        this.inFlight.set(packId, task);
-      }
-
       try {
-        const summary = await task;
-        mounted.push(summary);
-      } finally {
-        this.inFlight.delete(packId);
+        const expectedChecksum = entry.summary.checksum_sha256.toLowerCase();
+        const existing = this.getStats().packs.find((p) => p.pack_id === packId);
+        if (existing?.checksum_sha256.toLowerCase() === expectedChecksum) {
+          mounted.push(existing);
+          loadedPacks++;
+        } else {
+          const taskKey = `${packId}:${expectedChecksum}`;
+          let task = this.inFlight.get(taskKey);
+          if (!task) {
+            task = (async () => {
+              const urls = resolvePackCandidates(entry.file, manifestUrl);
+              const bytes = await fetchPackBytesCached(
+                urls,
+                expectedChecksum,
+                entry.file_sha256,
+                options.fetchImpl
+              );
+              const summary = this.mountBytes(bytes, "remote");
+              if (summary.pack_id !== packId) {
+                this.unloadPack(summary.pack_id);
+                throw new Error(
+                  `Manifest requested '${packId}' but the pack contains '${summary.pack_id}'.`
+                );
+              }
+              if (summary.checksum_sha256.toLowerCase() !== expectedChecksum) {
+                throw new Error(`Loaded pack '${packId}' checksum does not match the manifest.`);
+              }
+              return summary;
+            })();
+            this.inFlight.set(taskKey, task);
+          }
+          try {
+            mounted.push(await task);
+            loadedPacks++;
+          } finally {
+            if (this.inFlight.get(taskKey) === task) {
+              this.inFlight.delete(taskKey);
+            }
+          }
+        }
+      } catch (err) {
+        options.onError?.({
+          packId,
+          message: err instanceof Error ? err.message : String(err),
+        });
       }
 
-      loadedPacks++;
+      processedPacks++;
       options.onProgress?.({
         profile,
         loadedPacks,
         totalPacks,
         lastPackId: packId,
-        done: loadedPacks === totalPacks,
+        done: processedPacks === totalPacks,
       });
     }
 

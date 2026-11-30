@@ -13,6 +13,7 @@ import {
   loadLexiconPackBytes,
   queryLexiconV2,
   searchLexiconV2,
+  searchLexiconEnglishV2,
   unloadLexiconPack,
 } from "../lib/engine";
 import {
@@ -125,6 +126,39 @@ describe("Pack Engine v2 (.tlpack FST runtime & client pack manager)", () => {
       expect(folded.folded).toBe(true);
       expect(folded.entries.some((e) => e.entry.headword === "தமிழ்")).toBe(true);
       expect(folded.entries.every((e) => e.pack_tier === "verified_open")).toBe(true);
+    });
+
+
+    it("shows reviewed technical spacing pairs once and keeps both sources searchable", async () => {
+      const canonical = "\u0b85\u0ba9\u0bc8\u0ba4\u0bcd\u0ba4\u0bc1 \u0ba8\u0bcb\u0b95\u0bcd\u0b95\u0bc1\u0b95\u0bcd \u0b95\u0ba3\u0bbf\u0baa\u0bcd\u0baa\u0bca\u0bb1\u0bbf";
+      const alternate = canonical.replace("\u0ba8\u0bcb\u0b95", "\u0ba8\u0bcb \u0b95");
+      loadLexiconPackBytes(readPackBytes("local/local_phrases.tlpack"));
+      loadLexiconPackBytes(readPackBytes("local/local_terminology.tlpack"));
+
+      const result = searchLexiconEnglishV2("computer", { limit: 200 });
+      expect(result.hits.filter((hit) => [canonical, alternate].includes(hit.headword)))
+        .toMatchObject([{ headword: canonical, entry_count: 2, packs: ["local_phrases", "local_terminology"] }]);
+      const definition = await defineLexiconV2(alternate, {});
+      expect(definition.headword).toBe(canonical);
+      expect(definition.sources.map((source) => source.source_locator).sort()).toEqual([
+        "secondary_phrases_mwes.csv:2147",
+        "secondary_specialized_technical_terms.csv:7590",
+      ]);
+    });
+
+    it("continues English results beyond the first fifty in browser WASM", () => {
+      loadLexiconPackBytes(readPackBytes("open/core.tlpack"));
+      const first = searchLexiconEnglishV2("water", { limit: 50 });
+      expect(first.hits).toHaveLength(50);
+      expect(first.has_more).toBe(true);
+      expect(first.next_cursor).toBeTruthy();
+      const second = searchLexiconEnglishV2("water", {
+        limit: 50,
+        after_key: first.next_cursor,
+      });
+      expect(second.hits.length).toBeGreaterThan(0);
+      const seen = new Set(first.hits.map((hit) => hit.headword));
+      expect(second.hits.every((hit) => !seen.has(hit.headword))).toBe(true);
     });
 
     it("supports FST prefix autocomplete across open and local packs with scope & category filters", () => {
@@ -288,6 +322,72 @@ describe("Pack Engine v2 (.tlpack FST runtime & client pack manager)", () => {
       });
       expect(fetchedPublic?.pack_count).toBe(4);
       expect(fetchedPublic?.packs.some((p) => p.file.startsWith("local/"))).toBe(false);
+    });
+
+
+    it("rejects a different valid pack for a manifest entry", async () => {
+      const manager = new LexiconV2PackManager();
+      const entry = rawManifest.packs.find((pack) => pack.summary.pack_id === "core")!;
+      await expect(manager.fetchAndMountPack(entry, {
+        fetchImpl: async () => new Response(readPackBytes("open/regional.tlpack").slice().buffer),
+        useCache: false,
+      })).rejects.toThrow(/checksum/i);
+      expect(getLexiconStats().packs).toEqual([]);
+    });
+
+    it("keeps all packs unloaded after clearing during a progressive download", async () => {
+      const manager = new LexiconV2PackManager();
+      const entries = rawManifest.packs.filter((pack) =>
+        ["core", "regional"].includes(pack.summary.pack_id));
+      let startDownload!: () => void;
+      let finishDownload!: () => void;
+      const started = new Promise<void>((resolve) => { startDownload = resolve; });
+      const delayed = new Promise<void>((resolve) => { finishDownload = resolve; });
+      const requested: string[] = [];
+      const loading = manager.autoMountProgressive({
+        manifest: { pack_count: entries.length, packs: entries },
+        useCache: false,
+        fetchImpl: async (input) => {
+          const file = String(input).replace("/lexicon-packs/", "");
+          requested.push(file);
+          startDownload();
+          await delayed;
+          return new Response(readPackBytes(file).slice().buffer);
+        },
+      });
+      await started;
+      manager.clearAll();
+      finishDownload();
+      expect(await loading).toEqual([]);
+      expect(requested).toEqual(["open/core.tlpack"]);
+      expect(getLexiconStats().packs).toEqual([]);
+    });
+
+    it("restarts Full after switching to Open during a local download", async () => {
+      const manager = new LexiconV2PackManager();
+      const entry = rawManifest.packs.find((pack) => pack.summary.pack_id === "local_core")!;
+      let signalStarted!: () => void;
+      let finishDownload!: () => void;
+      const started = new Promise<void>((resolve) => { signalStarted = resolve; });
+      const delayed = new Promise<void>((resolve) => { finishDownload = resolve; });
+      const options = {
+        manifest: { pack_count: 1, packs: [entry] },
+        includeLocal: true,
+        useCache: false,
+        fetchImpl: async () => {
+          signalStarted();
+          await delayed;
+          return new Response(readPackBytes(entry.file).slice().buffer);
+        },
+      };
+      const old = manager.autoMountProgressive(options);
+      await started;
+      manager.unloadLocalPacks();
+      const latest = manager.autoMountProgressive(options);
+      finishDownload();
+      expect(await old).toEqual([]);
+      expect((await latest).map((pack) => pack.pack_id)).toEqual(["local_core"]);
+      expect(getLexiconStats().packs.map((pack) => pack.pack_id)).toEqual(["local_core"]);
     });
 
     it("caches mounted packs, prevents duplicate fetches, and allows user local file mounting even in public beta", async () => {
@@ -495,15 +595,14 @@ describe("Pack Engine v2 (.tlpack FST runtime & client pack manager)", () => {
       const mockFetch = (async (input: RequestInfo | URL) => {
         const url = String(input);
         fetchOrder.push(url.replace("/lexicon-packs/", ""));
-        // Use small real packs as valid TMLPACK2 payloads where giant packs aren't needed for ordering check
         const map: Record<string, Uint8Array> = {
           "/lexicon-packs/open/core.tlpack": coreBytes,
           "/lexicon-packs/open/names_taxa.tlpack": namesBytes,
           "/lexicon-packs/open/regional.tlpack": regBytes,
-          "/lexicon-packs/open/ta_wiktionary.tlpack": coreBytes,
+          "/lexicon-packs/open/ta_wiktionary.tlpack": readPackBytes("open/ta_wiktionary.tlpack"),
           "/lexicon-packs/local/local_dialect.tlpack": dialectBytes,
           "/lexicon-packs/local/local_relations.tlpack": relBytes,
-          "/lexicon-packs/local/local_terminology.tlpack": dialectBytes,
+          "/lexicon-packs/local/local_terminology.tlpack": readPackBytes("local/local_terminology.tlpack"),
         };
         const payload = map[url];
         if (!payload) {

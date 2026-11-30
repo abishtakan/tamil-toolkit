@@ -1,3 +1,4 @@
+import { matchesLexiconPackChecksum } from "tamil-toolkit/web";
 import type * as tt from "tamil-toolkit/web";
 import {
   getLexiconStats,
@@ -8,6 +9,7 @@ import {
 
 export interface TlpackManifestEntry {
   file: string;
+  file_sha256?: string;
   summary: tt.LexiconCompactPackSummary;
 }
 
@@ -303,6 +305,29 @@ export function formatCompactFacetCount(count: number): string {
   return count.toLocaleString();
 }
 
+export function scopedDomainFacets(
+  packs: readonly tt.LexiconCompactPackSummary[],
+  domainCounts: Record<string, number> | undefined,
+  tier: tt.LexiconTierFilter,
+): { domains: string[]; counts: Record<string, number> } {
+  const available = packs.filter((pack) =>
+    tier === "all" || pack.pack_tier === (tier === "open" ? "verified_open" : "local_historical"));
+  const counts = available.length === packs.length ? domainCounts ?? {} : {};
+  const domains = new Set<string>();
+  for (const pack of available) {
+    for (const label of pack.domains) {
+      const domain = label.trim();
+      if (domain && domain.length <= 48 && !domain.startsWith("/") && !domain.startsWith(".")) {
+        domains.add(domain);
+      }
+    }
+  }
+  return {
+    domains: [...domains].sort((a, b) => ((counts[b] ?? 0) - (counts[a] ?? 0)) || a.localeCompare(b)),
+    counts,
+  };
+}
+
 function normalizeRelFile(file: string): string {
   return file.replace(/\\/g, "/").replace(/^\/+/, "");
 }
@@ -384,6 +409,7 @@ export async function fetchTlpackBytes(
     fetchImpl?: typeof fetch;
     useCache?: boolean;
     fileLabel?: string;
+    validate?: (bytes: Uint8Array) => Promise<boolean>;
   } = {}
 ): Promise<Uint8Array> {
   const fetchFn = options.fetchImpl ?? fetch;
@@ -397,14 +423,19 @@ export async function fetchTlpackBytes(
       const cached = await cache.match(cacheKey);
       if (cached && cached.ok) {
         const buffer = await cached.arrayBuffer();
-        return new Uint8Array(buffer);
+        const bytes = new Uint8Array(buffer);
+        if (!options.validate || await options.validate(bytes)) return bytes;
+        await cache.delete(cacheKey);
       }
     } catch {
       cache = null;
     }
   }
 
-  const res = await fetchFn(resolvedUrl);
+  const res = await fetchFn(
+    resolvedUrl,
+    options.checksumSha256 ? { cache: "no-cache" } : undefined,
+  );
   if (!res.ok) {
     throw new Error(
       `Failed to fetch ${options.fileLabel ?? resolvedUrl}: HTTP ${res.status}`
@@ -412,6 +443,9 @@ export async function fetchTlpackBytes(
   }
   const buffer = await res.arrayBuffer();
   const bytes = new Uint8Array(buffer);
+  if (options.validate && !(await options.validate(bytes))) {
+    throw new Error(`Pack checksum mismatch for ${options.fileLabel ?? resolvedUrl}`);
+  }
 
   if (cache) {
     try {
@@ -469,7 +503,7 @@ export async function fetchTlpackManifest(
   const fetchFn = options.fetchImpl ?? fetch;
   const isOpenOnly = resolveOpenOnlyOption(options);
 
-  const res = await fetchFn(`${baseUrl}/MANIFEST.json`);
+  const res = await fetchFn(`${baseUrl}/MANIFEST.json`, { cache: "no-cache" });
   if (!res.ok) {
     return null;
   }
@@ -605,6 +639,7 @@ export class LexiconV2PackManager {
   private inFlight = new Map<string, Promise<tt.LexiconCompactPackSummary>>();
   private userLoadedIds = new Set<string>();
   private localEpoch = 0;
+  private mountEpoch = 0;
   private progressiveRuns = new Map<
     string,
     {
@@ -671,12 +706,16 @@ export class LexiconV2PackManager {
     }
 
     const packId = entry.summary.pack_id;
+    const checksum = entry.summary.checksum_sha256.toLowerCase();
+    const localEpoch = isLocalPackEntry(entry) ? this.localEpoch : undefined;
+    const mountEpoch = this.mountEpoch;
+    const requestKey = JSON.stringify([packId, checksum, entry.file_sha256, localEpoch, mountEpoch]);
     const cached = this.mountedPacks.get(packId);
-    if (cached) {
+    if (cached?.checksum_sha256 === checksum) {
       return cached;
     }
 
-    const existingPromise = this.inFlight.get(packId);
+    const existingPromise = this.inFlight.get(requestKey);
     if (existingPromise) {
       return existingPromise;
     }
@@ -689,22 +728,27 @@ export class LexiconV2PackManager {
 
     const task = (async () => {
       const bytes = await fetchTlpackBytes(url, {
-        checksumSha256: entry.summary.checksum_sha256,
+        checksumSha256: checksum,
+        validate: (candidate) => matchesLexiconPackChecksum(candidate, checksum, entry.file_sha256),
         fetchImpl: options.fetchImpl,
         useCache: options.useCache,
         fileLabel: entry.file,
       });
+      if (mountEpoch !== this.mountEpoch ||
+          (localEpoch !== undefined && localEpoch !== this.localEpoch)) {
+        return entry.summary;
+      }
       const summary = loadLexiconPackBytes(bytes);
       this.mountedPacks.set(summary.pack_id, summary);
       this.userLoadedIds.delete(summary.pack_id);
       return summary;
     })();
 
-    this.inFlight.set(packId, task);
+    this.inFlight.set(requestKey, task);
     try {
       return await task;
     } finally {
-      this.inFlight.delete(packId);
+      this.inFlight.delete(requestKey);
     }
   }
 
@@ -728,9 +772,16 @@ export class LexiconV2PackManager {
         !(isOpenOnly && isLocalPackEntry(entry))
     );
 
+    const startMountEpoch = this.mountEpoch;
+    const startLocalEpoch = this.localEpoch;
+    const cancelled = () => this.mountEpoch !== startMountEpoch ||
+      (tier === "local_historical" && this.localEpoch !== startLocalEpoch);
     const results: tt.LexiconCompactPackSummary[] = [];
     for (const entry of candidates) {
-      results.push(await this.fetchAndMountPack(entry, options));
+      if (cancelled()) break;
+      const summary = await this.fetchAndMountPack(entry, options);
+      if (cancelled()) break;
+      results.push(summary);
     }
     return results;
   }
@@ -747,7 +798,10 @@ export class LexiconV2PackManager {
   ): Promise<tt.LexiconCompactPackSummary[]> {
     const isOpenOnly = resolveOpenOnlyOption(options);
     const includeLocal = !isOpenOnly && Boolean(options.includeLocal);
-    const scopeKey = `${isOpenOnly ? "open-only" : "full-channel"}:${includeLocal ? "full" : "open"}`;
+    const startLocalEpoch = this.localEpoch;
+    const startMountEpoch = this.mountEpoch;
+    const channel = `${isOpenOnly ? "open-only" : "full-channel"}:${startMountEpoch}`;
+    const scopeKey = `${channel}:${includeLocal ? `full:${startLocalEpoch}` : "open"}`;
 
     const existing = this.progressiveRuns.get(scopeKey);
     if (existing) {
@@ -772,7 +826,7 @@ export class LexiconV2PackManager {
       // If upgrading from open -> full while open is still running, wait for open first.
       if (includeLocal) {
         const openRun = this.progressiveRuns.get(
-          `${isOpenOnly ? "open-only" : "full-channel"}:open`
+          `${channel}:open`
         );
         if (openRun) {
           try {
@@ -791,6 +845,7 @@ export class LexiconV2PackManager {
           isOpenOnly,
         }));
 
+      if (this.mountEpoch !== startMountEpoch) return [];
       if (!rawManifest || rawManifest.packs.length === 0) {
         emit({
           stage: includeLocal ? "full" : "open",
@@ -817,10 +872,10 @@ export class LexiconV2PackManager {
 
       const mounted: tt.LexiconCompactPackSummary[] = [];
       let loadedPacks = 0;
-      const startLocalEpoch = this.localEpoch;
 
       for (const step of plan) {
-        if (step.stage === "full" && this.localEpoch !== startLocalEpoch) {
+        if (this.mountEpoch !== startMountEpoch ||
+            (step.stage === "full" && this.localEpoch !== startLocalEpoch)) {
           break;
         }
         const summary = await this.fetchAndMountPack(step.entry, {
@@ -829,8 +884,8 @@ export class LexiconV2PackManager {
           isOpenOnly,
           useCache: options.useCache,
         });
-        if (step.stage === "full" && this.localEpoch !== startLocalEpoch) {
-          this.unloadPack(summary.pack_id);
+        if (this.mountEpoch !== startMountEpoch ||
+            (step.stage === "full" && this.localEpoch !== startLocalEpoch)) {
           break;
         }
         mounted.push(summary);
@@ -878,7 +933,9 @@ export class LexiconV2PackManager {
    * Permitted even in `IS_PUBLIC_BETA` because no network fetch occurs.
    */
   async mountLocalFile(file: File): Promise<tt.LexiconCompactPackSummary> {
+    const startMountEpoch = this.mountEpoch;
     const buffer = await file.arrayBuffer();
+    if (startMountEpoch !== this.mountEpoch) throw new Error("Pack loading was cleared");
     return this.mountBytes(new Uint8Array(buffer), "local-file");
   }
 
@@ -890,8 +947,9 @@ export class LexiconV2PackManager {
   ): Promise<V2LocalMountBatchResult> {
     const mounted: tt.LexiconCompactPackSummary[] = [];
     const errors: Array<{ fileName: string; message: string }> = [];
-    const list = Array.from(files);
-    for (const file of list) {
+    const startMountEpoch = this.mountEpoch;
+    for (const file of Array.from(files)) {
+      if (startMountEpoch !== this.mountEpoch) break;
       try {
         mounted.push(await this.mountLocalFile(file));
       } catch (err: unknown) {
@@ -935,6 +993,7 @@ export class LexiconV2PackManager {
    * Clears all mounted packs from the Rust WASM runtime registry.
    */
   clearAll(): void {
+    this.mountEpoch++;
     unloadLexiconPack(null);
     this.mountedPacks.clear();
     this.userLoadedIds.clear();

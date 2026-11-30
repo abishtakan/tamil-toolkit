@@ -23,6 +23,7 @@ import {
   mergeEnglishAndTanglishHits,
   resolveIsOpenOnlyChannel,
   resolveTlpackUrl,
+  scopedDomainFacets,
 } from "../lib/lexicon-v2";
 import { LanguageProvider } from "../lib/i18n";
 import { LexiconExplorer } from "../components/public-tools/LexiconExplorer";
@@ -45,6 +46,23 @@ describe("Wave 2B: Full-Channel Activation, Unified Search, Facet Counts & Slim-
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("hides local-only domains and mixed-scope counts in Open", () => {
+    const packs = rawManifest.packs.map((entry) => entry.summary);
+    const openPacks = packs.filter((pack) => pack.pack_tier === "verified_open");
+    const openDomains = new Set(openPacks.flatMap((pack) => pack.domains));
+    const localOnly = packs.flatMap((pack) => pack.domains).find((domain) =>
+      !openDomains.has(domain))!;
+    const openDomain = openPacks[0].domains[0];
+    const aggregate = { [localOnly]: 7, [openDomain]: 4 };
+
+    expect(scopedDomainFacets(packs, aggregate, "all").domains).toContain(localOnly);
+    const open = scopedDomainFacets(packs, aggregate, "open");
+    expect(open.domains).toContain(openDomain);
+    expect(open.domains).not.toContain(localOnly);
+    expect(open.counts).toEqual({});
+    expect(scopedDomainFacets(openPacks, { [openDomain]: 3 }, "open").counts[openDomain]).toBe(3);
   });
 
   describe("Configurable full vs open pack channel & CDN baseUrl override", () => {

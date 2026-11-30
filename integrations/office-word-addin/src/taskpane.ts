@@ -17,6 +17,7 @@ import {
   lexiconClient,
   saveLexiconPrefs,
 } from "./lib/lexicon-client.js";
+import { renderLexiconMeaningRights, renderLexiconSourceAttribution } from "../../shared/lexicon-attribution.js";
 import {
   CalendarProfile,
   CollationProfile,
@@ -1352,7 +1353,7 @@ function wireDictionaryTab(): () => void {
           def.meanings_en.length > 0
             ? `<div class="meta-line"><strong>English</strong></div>
                <ol class="dict-meanings">
-                 ${def.meanings_en.slice(0, 5).map((m) => `<li>${escapeHtml(m.text)} <span class="section-hint">(${escapeHtml(m.pack_id)})</span></li>`).join("")}
+                 ${def.meanings_en.slice(0, 5).map((m) => `<li>${escapeHtml(m.text)} <span class="section-hint">(${renderLexiconMeaningRights(m)})</span></li>`).join("")}
                </ol>`
             : ""
         }
@@ -1361,7 +1362,7 @@ function wireDictionaryTab(): () => void {
           def.meanings_ta.length > 0
             ? `<div class="meta-line"><strong>தமிழ்</strong></div>
                <ol class="dict-meanings">
-                 ${def.meanings_ta.slice(0, 4).map((m) => `<li>${escapeHtml(m.text)} <span class="section-hint">(${escapeHtml(m.pack_id)})</span></li>`).join("")}
+                 ${def.meanings_ta.slice(0, 4).map((m) => `<li>${escapeHtml(m.text)} <span class="section-hint">(${renderLexiconMeaningRights(m)})</span></li>`).join("")}
                </ol>`
             : ""
         }
@@ -1380,6 +1381,8 @@ function wireDictionaryTab(): () => void {
               </div>`
             : ""
         }
+
+        ${renderLexiconSourceAttribution(def.sources)}
       </div>
     `;
   };
@@ -1546,7 +1549,11 @@ function wireDictionaryTab(): () => void {
       const manifestUrl = manifestInput.value.trim() || DEFAULT_LEXICON_MANIFEST_URL;
       saveLexiconPrefs({ profile, manifestUrl });
       setStatus(`Mounting ${profile} lexicon packs...`, "info");
+      const mountErrors: string[] = [];
       const mounted = await lexiconClient.mountProfile(profile, manifestUrl, {
+        onError: ({ packId, message }) => {
+          mountErrors.push(`${packId}: ${message}`);
+        },
         onProgress: (p) => {
           setStatus(
             p.done
@@ -1557,11 +1564,13 @@ function wireDictionaryTab(): () => void {
         },
       });
       renderPackStats();
-      if (searchInput.value.trim()) {
-        lastResult = lexiconClient.searchUnified(searchInput.value, 12);
-      }
+      lastResult = searchInput.value.trim()
+        ? lexiconClient.searchUnified(searchInput.value, 12)
+        : null;
       renderResults();
-      if (mounted.length === 0) {
+      if (mountErrors.length > 0) {
+        setStatus(mountErrors.join("; "), "error");
+      } else if (mounted.length === 0) {
         setStatus("No packs found in manifest for selected profile.", "info");
       }
     });
@@ -1586,9 +1595,9 @@ function wireDictionaryTab(): () => void {
       } else {
         setStatus(`Mounted ${batch.mounted.length} local .tlpack file(s).`, "success");
       }
-      if (searchInput.value.trim()) {
-        lastResult = lexiconClient.searchUnified(searchInput.value, 12);
-      }
+      lastResult = searchInput.value.trim()
+        ? lexiconClient.searchUnified(searchInput.value, 12)
+        : null;
       renderResults();
     });
   });

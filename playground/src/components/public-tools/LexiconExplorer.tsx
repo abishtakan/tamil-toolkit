@@ -35,6 +35,7 @@ import {
   buildV2SearchOptions,
   fetchTlpackManifest,
   formatCompactFacetCount,
+  scopedDomainFacets,
   isAsciiLatinQuery,
   isLocalPackEntry,
   lexiconV2Manager,
@@ -872,43 +873,10 @@ export function LexiconExplorer({
     [v2Stats.packs]
   );
 
-  const v2DomainCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    if (v2Stats.domain_counts) {
-      for (const [dom, count] of Object.entries(v2Stats.domain_counts)) {
-        const trimmed = dom.trim();
-        if (
-          trimmed &&
-          trimmed.length <= 48 &&
-          !trimmed.startsWith("/") &&
-          !trimmed.startsWith(".") &&
-          count > 0
-        ) {
-          counts[trimmed] = count;
-        }
-      }
-    }
-    return counts;
-  }, [v2Stats.domain_counts]);
-
-  const v2Domains = useMemo(() => {
-    const set = new Set<string>(Object.keys(v2DomainCounts));
-    for (const pack of v2Stats.packs) {
-      if (effectiveTier === "open" && pack.pack_tier !== "verified_open") continue;
-      for (const d of pack.domains) {
-        const trimmed = d.trim();
-        if (trimmed && trimmed.length <= 48 && !trimmed.startsWith("/") && !trimmed.startsWith(".")) {
-          set.add(trimmed);
-        }
-      }
-    }
-    return Array.from(set).sort((a, b) => {
-      const ca = v2DomainCounts[a] ?? 0;
-      const cb = v2DomainCounts[b] ?? 0;
-      if (ca !== cb) return cb - ca;
-      return a.localeCompare(b);
-    });
-  }, [v2Stats.packs, v2DomainCounts, effectiveTier]);
+  const { domains: v2Domains, counts: v2DomainCounts } = useMemo(
+    () => scopedDomainFacets(v2Stats.packs, v2Stats.domain_counts, effectiveTier),
+    [v2Stats.packs, v2Stats.domain_counts, effectiveTier],
+  );
 
   const v2CategoryCounts = useMemo(() => {
     if (
@@ -930,6 +898,7 @@ export function LexiconExplorer({
   const v2Regions = useMemo(() => {
     const set = new Set<string>();
     for (const pack of v2Stats.packs) {
+      if (effectiveTier === "open" && pack.pack_tier !== "verified_open") continue;
       for (const raw of pack.regions) {
         for (const tok of raw.split(/[,;]/)) {
           const clean = tok.trim();
@@ -938,7 +907,7 @@ export function LexiconExplorer({
       }
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [v2Stats.packs]);
+  }, [v2Stats.packs, effectiveTier]);
 
   const v2OpenManifestPacks = useMemo(
     () =>
@@ -1005,9 +974,13 @@ export function LexiconExplorer({
           register: selectedRegister,
           limit: 50,
         });
-        englishHits = searchLexiconEnglishV2(trimmed, englishOpts).hits;
+        const result = searchLexiconEnglishV2(trimmed, englishOpts);
+        englishHits = result.hits;
+        setV2NextCursor(result.next_cursor);
+        setV2HasMore(Boolean(result.has_more && result.next_cursor));
       } catch {
-        englishHits = [];
+        setV2NextCursor(undefined);
+        setV2HasMore(false);
       }
 
       const candidates = transliterateSuggest(trimmed, "phonetic-v1", 5);
@@ -1041,8 +1014,6 @@ export function LexiconExplorer({
       setV2BrowseHits(
         mergeEnglishAndTanglishHits(trimmed, englishHits, tanglishHits)
       );
-      setV2NextCursor(undefined);
-      setV2HasMore(false);
       setV2CanonicalPrefix(trimmed);
       return;
     }
@@ -1073,7 +1044,7 @@ export function LexiconExplorer({
   }, [
     ready,
     v2Stats.pack_count,
-    v2Stats.total_entries,
+    v2Stats.packs,
     v2BrowsePrefix,
     isAsciiQuery,
     isNonTamilNonAsciiQuery,
@@ -1099,11 +1070,20 @@ export function LexiconExplorer({
         domain: v2Domain,
         region: selectedRegion,
         register: selectedRegister,
-        limit: 200,
+        limit: isAsciiQuery ? 50 : 200,
         after_key: v2NextCursor,
       });
-      const res = searchLexiconV2(v2BrowsePrefix, opts);
+      const res = isAsciiQuery
+        ? searchLexiconEnglishV2(query.trim(), opts)
+        : searchLexiconV2(v2BrowsePrefix, opts);
       setV2BrowseHits((prev) => {
+        if (isAsciiQuery) {
+          return mergeEnglishAndTanglishHits(
+            query.trim(),
+            [...prev.filter((hit) => hit.matchSource === "english"), ...res.hits],
+            prev.filter((hit) => hit.matchSource === "tanglish"),
+          );
+        }
         const seen = new Set(prev.map((h) => h.headword));
         const appended = res.hits.filter((h) => !seen.has(h.headword));
         return [...prev, ...appended];
@@ -1120,6 +1100,7 @@ export function LexiconExplorer({
     v2HasMore,
     v2NextCursor,
     v2LoadingMore,
+    isAsciiQuery,
     effectiveTier,
     selectedCategory,
     v2Folded,
@@ -1133,6 +1114,7 @@ export function LexiconExplorer({
 
   // Unified Word Definition (`lexicon_define`) for activeWord whenever v2 packs are mounted
   useEffect(() => {
+    const seq = ++defineRequestSeqRef.current;
     if (!ready || v2Stats.pack_count === 0) {
       setV2Definition(null);
       return;
@@ -1142,7 +1124,6 @@ export function LexiconExplorer({
       setV2Definition(null);
       return;
     }
-    const seq = ++defineRequestSeqRef.current;
     const t0 = performance.now();
     const qOpts = buildV2QueryOptions({
       tier: effectiveTier,
@@ -1174,8 +1155,7 @@ export function LexiconExplorer({
   }, [
     ready,
     v2Stats.pack_count,
-    v2Stats.total_entries,
-    v2Stats.total_relations,
+    v2Stats.packs,
     activeWord,
     effectiveTier,
     selectedCategory,
@@ -1194,10 +1174,10 @@ export function LexiconExplorer({
     setV2Error(null);
     try {
       await lexiconV2Manager.fetchAndMountTier(v2Manifest, tier);
-      setV2Stats(lexiconV2Manager.syncFromEngine());
     } catch (err: unknown) {
       setV2Error(err instanceof Error ? err.message : String(err));
     } finally {
+      setV2Stats(lexiconV2Manager.syncFromEngine());
       setV2LoadingAction(null);
     }
   };
@@ -1245,6 +1225,8 @@ export function LexiconExplorer({
   const handleUnloadAllV2 = () => {
     if (!ready) return;
     lexiconV2Manager.clearAll();
+    defineRequestSeqRef.current++;
+    setV2Progress(null);
     setV2Stats(lexiconV2Manager.syncFromEngine());
     setV2Definition(null);
     setV2Error(null);

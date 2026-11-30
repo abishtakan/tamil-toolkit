@@ -14,6 +14,7 @@ import {
   type LexiconWordDefinition,
   type UnifiedSearchResult,
 } from "../../engine/lexicon-client.js";
+import { renderLexiconMeaningRights, renderLexiconSourceAttribution } from "../../../../shared/lexicon-attribution.js";
 
 export interface DictionaryTabContext {
   strings: () => UiStrings;
@@ -118,7 +119,7 @@ export function mountDictionaryTab(
                   ${enMeanings
                     .map(
                       (m) =>
-                        `<li>${escapeHtml(m.text)} <span class="muted">(${escapeHtml(m.pack_id)})</span></li>`
+                        `<li>${escapeHtml(m.text)} <span class="muted">(${renderLexiconMeaningRights(m)})</span></li>`
                     )
                     .join("")}
                 </ol>
@@ -134,7 +135,7 @@ export function mountDictionaryTab(
                   ${taMeanings
                     .map(
                       (m) =>
-                        `<li>${escapeHtml(m.text)} <span class="muted">(${escapeHtml(m.pack_id)})</span></li>`
+                        `<li>${escapeHtml(m.text)} <span class="muted">(${renderLexiconMeaningRights(m)})</span></li>`
                     )
                     .join("")}
                 </ol>
@@ -164,6 +165,8 @@ export function mountDictionaryTab(
               </div>`
             : ""
         }
+
+        ${renderLexiconSourceAttribution(def.sources)}
       </div>
     `;
   }
@@ -311,10 +314,24 @@ export function mountDictionaryTab(
       </details>
     `;
 
-    wireEvents();
+    wirePersistentEvents();
+    wireSettingsEvents();
+    wireResultEvents();
   }
 
-  function wireEvents(): void {
+  function refreshVisibleLexiconState(): void {
+    try {
+      stats = lexiconClient.getStats();
+      result = query.trim() ? lexiconClient.searchUnified(query, 12) : null;
+    } catch (err) {
+      if (!statusMessage) {
+        statusMessage = err instanceof Error ? err.message : String(err);
+        statusKind = "warn";
+      }
+    }
+  }
+
+  function wirePersistentEvents(): void {
     const s = ctx.strings();
     const queryEl = container.querySelector("#dict-query") as HTMLInputElement | null;
     const profileEl = container.querySelector("#dict-profile") as HTMLSelectElement | null;
@@ -394,7 +411,6 @@ export function mountDictionaryTab(
       render();
       try {
         const batch = await lexiconClient.mountLocalFiles(localInput.files);
-        stats = lexiconClient.getStats();
         if (batch.errors.length > 0) {
           statusMessage = batch.errors.map((e) => `${e.fileName}: ${e.message}`).join("; ");
           statusKind = "warn";
@@ -402,16 +418,19 @@ export function mountDictionaryTab(
           statusMessage = `Mounted ${batch.mounted.length} local pack(s).`;
           statusKind = "ok";
         }
-        await runSearch(false);
       } catch (err) {
         statusMessage = err instanceof Error ? err.message : String(err);
         statusKind = "warn";
       } finally {
         isMounting = false;
+        refreshVisibleLexiconState();
         render();
       }
     });
 
+  }
+
+  function wireSettingsEvents(): void {
     container.querySelectorAll(".dict-unload-pack").forEach((btn) => {
       btn.addEventListener("click", () => {
         const packId = (btn as HTMLElement).dataset.pack;
@@ -421,8 +440,14 @@ export function mountDictionaryTab(
         void runSearch();
       });
     });
+  }
 
-    container.querySelectorAll(".dict-pick-word").forEach((btn) => {
+  function wireResultEvents(): void {
+    const s = ctx.strings();
+    const resultsEl = container.querySelector("#dict-results");
+    if (!resultsEl) return;
+
+    resultsEl.querySelectorAll(".dict-pick-word").forEach((btn) => {
       btn.addEventListener("click", () => {
         const word = (btn as HTMLElement).dataset.word;
         if (!word) return;
@@ -431,7 +456,7 @@ export function mountDictionaryTab(
       });
     });
 
-    container.querySelectorAll(".dict-insert-term").forEach((btn) => {
+    resultsEl.querySelectorAll(".dict-insert-term").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const term = (btn as HTMLElement).dataset.term;
         if (!term) return;
@@ -442,7 +467,7 @@ export function mountDictionaryTab(
       });
     });
 
-    container.querySelectorAll(".dict-copy-term").forEach((btn) => {
+    resultsEl.querySelectorAll(".dict-copy-term").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const term = (btn as HTMLElement).dataset.term;
         if (!term) return;
@@ -470,7 +495,7 @@ export function mountDictionaryTab(
         const resultsEl = container.querySelector("#dict-results");
         if (resultsEl) {
           resultsEl.innerHTML = renderResultsBody();
-          wireEvents();
+          wireResultEvents();
         } else {
           render();
         }
@@ -506,6 +531,7 @@ export function mountDictionaryTab(
     statusMessage = s.dictMounting;
     statusKind = "muted";
     render();
+    const mountErrors: string[] = [];
     try {
       const saved = await updatePreferences({
         lexiconProfile: profile,
@@ -513,6 +539,9 @@ export function mountDictionaryTab(
       });
       manifestUrl = saved.lexiconManifestUrl;
       await lexiconClient.mountProfile(profile, manifestUrl, {
+        onError: ({ packId, message }) => {
+          mountErrors.push(`${packId}: ${message}`);
+        },
         onProgress: (p) => {
           statusMessage = p.done
             ? ""
@@ -521,18 +550,23 @@ export function mountDictionaryTab(
           if (badge && statusMessage) badge.textContent = statusMessage;
         },
       });
-      stats = lexiconClient.getStats();
-      statusMessage = s.dictStatsSummary(
-        stats.pack_count,
-        stats.packs.reduce((sum, p) => sum + p.distinct_headwords, 0)
-      );
-      statusKind = "ok";
-      await runSearch(false);
+      if (mountErrors.length > 0) {
+        statusMessage = mountErrors.join("; ");
+        statusKind = "warn";
+      } else {
+        stats = lexiconClient.getStats();
+        statusMessage = s.dictStatsSummary(
+          stats.pack_count,
+          stats.packs.reduce((sum, p) => sum + p.distinct_headwords, 0)
+        );
+        statusKind = "ok";
+      }
     } catch (err) {
       statusMessage = err instanceof Error ? err.message : String(err);
       statusKind = "warn";
     } finally {
       isMounting = false;
+      refreshVisibleLexiconState();
       render();
     }
   }
