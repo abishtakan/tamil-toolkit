@@ -16,7 +16,12 @@ from tools.lexicon_organize import (
     DEFAULT_HISTORICAL_PIN,
     DEFAULT_OUT_DIR,
     EXPECTED_HISTORICAL_TOTAL_ROWS,
+    _apply_technical_spacing_reviews,
+    _build_local_phrases,
     _clean_domain_value,
+    _load_identical_sense_reviews,
+    _load_technical_spacing_reviews,
+    _load_phrase_spacing_corrections,
     clean_technical_parens,
     normalize_dialect_region,
     normalize_domain,
@@ -742,7 +747,7 @@ def test_real_corpus_organized_outputs_and_determinism(tmp_path: Path) -> None:
     assert audit["open"]["tawiktionary_quarantined_mojibake_count"] == 7
     assert audit["open"]["tawiktionary_quarantined_mojibake_defs_count"] == 10
     assert audit["open"]["tawiktionary_routed_ascii_defs"] == 10208
-    assert audit["open"]["packs"]["ta_wiktionary"]["entry_count"] == 85882
+    assert audit["open"]["packs"]["ta_wiktionary"]["entry_count"] == 85860
 
     real_gate = run_quality_gate(DEFAULT_OUT_DIR)
     assert real_gate["status"] == "pass"
@@ -773,6 +778,18 @@ def test_real_corpus_organized_outputs_and_determinism(tmp_path: Path) -> None:
         "entry_count", "sense_count", "relation_count", "distinct_headwords",
     }
 
+    reviews = _load_identical_sense_reviews()
+    assert sum(map(len, reviews.values())) == 76
+    spacing_path = Path(__file__).resolve().parents[2] / "lexicon/corroborated-spacing-reviews.csv"
+    with spacing_path.open(encoding="utf-8", newline="") as stream:
+        corroborated = list(csv.DictReader(stream))
+    assert len(corroborated) == 239
+    with spacing_path.with_name("shared-meaning-spacing-reviews.csv").open(
+        encoding="utf-8", newline=""
+    ) as stream:
+        shared_meaning = list(csv.DictReader(stream))
+    assert len(shared_meaning) == 22
+    omitted = set()
     for pack_dir in sorted(
         [*(DEFAULT_OUT_DIR / "open").iterdir(), *(DEFAULT_OUT_DIR / "local").iterdir()]
     ):
@@ -791,6 +808,22 @@ def test_real_corpus_organized_outputs_and_determinism(tmp_path: Path) -> None:
 
         prev_key: tuple[str, str] | None = None
         seen_ids: set[str] = set()
+        pack_reviews = reviews.get(pack_dir.name, [])
+        reviewed_ids = {
+            rule[role]["entry_id"] for rule in pack_reviews for role in ("keep", "duplicate")
+        }
+        spacing_rows = [
+            row for row in corroborated + shared_meaning if row["pack"] == pack_dir.name
+        ]
+        reviewed_ids.update(row["entry_id"] for row in spacing_rows)
+        witness_aliases = [
+            (row["original"], witness["entry_id"])
+            for row in shared_meaning
+            for witness in json.loads(row["witnesses"])
+            if witness["pack"] == pack_dir.name
+        ]
+        reviewed_ids.update(entry_id for _, entry_id in witness_aliases)
+        reviewed_entries = {}
         line_count = 0
         with entries_path.open(encoding="utf-8") as fh:
             for line in fh:
@@ -803,11 +836,32 @@ def test_real_corpus_organized_outputs_and_determinism(tmp_path: Path) -> None:
                 eid = obj["entry_id"]
                 assert eid not in seen_ids
                 seen_ids.add(eid)
+                if eid in reviewed_ids:
+                    reviewed_entries[eid] = obj
                 key = (obj["headword"], eid)
                 if prev_key is not None:
                     assert key >= prev_key
                 prev_key = key
         assert line_count == manifest["entry_count"]
+        for rule in pack_reviews:
+            keeper = reviewed_entries[rule["keep"]["entry_id"]]
+            assert keeper["senses"].count(rule["sense"]) == 1
+            duplicate_id = rule["duplicate"]["entry_id"]
+            assert rule["duplicate"]["entry_omitted"] == (duplicate_id not in reviewed_entries)
+            if duplicate_id not in reviewed_entries:
+                omitted.add((pack_dir.name, duplicate_id))
+            elif duplicate_id != keeper["entry_id"]:
+                assert rule["sense"] not in reviewed_entries[duplicate_id]["senses"]
+            spelling = rule["duplicate"]["headword"]
+            if spelling != keeper["headword"]:
+                assert {"role": "variant", "text": spelling} in keeper["forms"]
+        for row in spacing_rows:
+            entry = reviewed_entries[row["entry_id"]]
+            assert entry["source_locator"] == row["source_locator"]
+            assert entry["headword"] == row["canonical"]
+            assert {"role": "variant", "text": row["original"]} in entry["forms"]
+        for spelling, entry_id in witness_aliases:
+            assert {"role": "variant", "text": spelling} in reviewed_entries[entry_id]["forms"]
 
         prev_rel: tuple[str, str, str, str] | None = None
         rel_count = 0
@@ -821,6 +875,7 @@ def test_real_corpus_organized_outputs_and_determinism(tmp_path: Path) -> None:
                 prev_rel = rkey
         assert rel_count == manifest["relation_count"]
 
+    assert len(omitted) == 42
     # Second run to tmp_path must be byte-identical across all generated files
     second_out = tmp_path / "organized_run2"
     organize_lexicon(second_out, track="all")
@@ -935,3 +990,93 @@ def test_lexicon_quality_gate_rejects_defects(tmp_path: Path) -> None:
         "--expected-historical-rows",
         "100",
     ]) == 1
+
+
+
+def test_reviewed_technical_spacing_keeps_records_and_pins() -> None:
+    pins = json.loads(DEFAULT_HISTORICAL_PIN.read_text(encoding="utf-8"))
+    reviews = _load_technical_spacing_reviews(pins)
+    locators = (
+        "secondary_phrases_mwes.csv:2147",
+        "secondary_specialized_technical_terms.csv:7590",
+    )
+    assert len(reviews) == 14
+    entries = [
+        {
+            "entry_id": str(i), "source_locator": locator,
+            "headword": reviews[locator][0], "domain": "Information Technology",
+            "senses": [{"gloss_en": "computer all, purpose"}], "forms": [],
+        }
+        for i, locator in enumerate(locators)
+    ]
+    assert _apply_technical_spacing_reviews(entries, reviews) == list(locators)
+    assert {entry["headword"] for entry in entries} == {reviews[locators[0]][2]}
+    assert {entry["entry_id"] for entry in entries} == {"0", "1"}
+    for entry in entries:
+        assert entry["forms"] == [{"role": "variant", "text": reviews[locators[0]][3]}]
+    assert _load_technical_spacing_reviews([]) == {}
+    with pytest.raises(ValueError, match="no longer matches"):
+        _apply_technical_spacing_reviews(entries, reviews)
+
+
+def test_phrase_source_spacing_corrections_preserve_source_and_lookup(tmp_path: Path) -> None:
+    pins = verify_historical_sources()
+    corrections = _load_phrase_spacing_corrections(DEFAULT_HISTORICAL_DIR, pins)
+    assert len(corrections) == 3376
+    assert _load_phrase_spacing_corrections(DEFAULT_HISTORICAL_DIR, []) == {}
+    original = "\u0b85\u0b95\u0bcd \u0b95\u0bbe\u0bb0\u0b95\u0bcd \u0b95\u0bbf\u0bb4\u0b99\u0bcd\u0b95\u0bc1"
+    canonical = "\u0b85\u0b95\u0bcd\u0b95\u0bbe\u0bb0\u0b95\u0bcd \u0b95\u0bbf\u0bb4\u0b99\u0bcd\u0b95\u0bc1"
+    assert corrections[22]["original"] == original
+    assert corrections[22]["corrected"] == canonical
+    assert corrections[56]["source_code"] == "glued_phrase_deconstruction"
+    assert corrections[56]["term_id"] == "71"
+    assert corrections[98]["term_id"] == "224"
+    assert corrections[2060]["term_id"] == "7335"
+    assert corrections[4447]["term_id"] == "16174"
+    _, _, stats, _ = _build_local_phrases(
+        DEFAULT_HISTORICAL_DIR, tmp_path, [],
+        spacing_reviews=_load_technical_spacing_reviews(pins),
+        source_corrections=corrections,
+    )
+    entries = [json.loads(line) for line in
+               (tmp_path / "local_phrases/entries.jsonl").read_text(encoding="utf-8").splitlines()]
+    by_locator = {entry["source_locator"]: entry for entry in entries}
+    _build_local_phrases(
+        DEFAULT_HISTORICAL_DIR, tmp_path / "baseline", [],
+        spacing_reviews=_load_technical_spacing_reviews(pins),
+        source_corrections={},
+    )
+    baseline_entries = [json.loads(line) for line in
+                        (tmp_path / "baseline/local_phrases/entries.jsonl").read_text(encoding="utf-8").splitlines()]
+    baseline = {entry["source_locator"]: entry for entry in baseline_entries}
+    assert stats["source_spacing_corrections"] == 3376
+    for row_number, correction in corrections.items():
+        entry = by_locator[f"secondary_phrases_mwes.csv:{row_number}"]
+        assert entry["headword"] == correction["corrected"]
+        assert entry["entry_id"] == f"loc_phr:{correction['phrase_id']}"
+        assert entry["rights_status"] == "unresolved"
+        assert entry["senses"] == baseline[entry["source_locator"]]["senses"]
+        assert {"role": "variant", "text": correction["original"]} in entry["forms"]
+        assert {"role": "raw_source", "text": correction["original"]} in entry["forms"]
+    # A classical phrase from a different source keeps its original boundary.
+    assert by_locator["secondary_phrases_mwes.csv:1"]["headword"] == "\u0b85\u0b83\u0ba4\u0bc1 \u0b85\u0b9f\u0bc1\u0b99\u0bcd\u0b95\u0bbe\u0bb2\u0bcd"
+    assert verify_historical_sources() == pins
+
+
+@pytest.mark.parametrize("defect", ["original", "gloss", "term_row", "duplicate"])
+def test_phrase_source_spacing_rejects_stale_evidence(tmp_path: Path, defect: str) -> None:
+    pins = json.loads(DEFAULT_HISTORICAL_PIN.read_text(encoding="utf-8"))
+    correction = dict(_load_phrase_spacing_corrections(DEFAULT_HISTORICAL_DIR, pins)[22])
+    if defect == "term_row":
+        correction[defect] = "0"
+    elif defect != "duplicate":
+        correction[defect] += "x"
+    path = tmp_path / "corrections.csv"
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(correction))
+        writer.writeheader()
+        writer.writerow(correction)
+        if defect == "duplicate":
+            writer.writerow(correction)
+    with pytest.raises(ValueError, match="Phrase spacing correction"):
+        _load_phrase_spacing_corrections(DEFAULT_HISTORICAL_DIR, pins, path)

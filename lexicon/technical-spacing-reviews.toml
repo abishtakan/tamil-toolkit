@@ -1,0 +1,49 @@
+# Reviewed spacing variants in owner-supplied historical data.
+# The first locator attests the display form. The second attests the alternate.
+# Source rights remain unresolved. The frozen CSVs are the evidence.
+
+[source_sha256]
+"secondary_phrases_mwes.csv" = "1a27b48ff6e656b775a77ab30f6cdd5910c554c1d75b932316ae71406d478ec6"
+"secondary_specialized_technical_terms.csv" = "5153aae564d46447a3ef32edc921ef0888c2394c376b57e297eb402f20d4f6c8"
+
+[[groups]]
+canonical = "அனைத்து நோக்குக் கணிப்பொறி"
+alternate = "அனைத்து நோ க்குக் கணிப்பொறி"
+locators = ["secondary_specialized_technical_terms.csv:7590", "secondary_phrases_mwes.csv:2147"]
+glosses = ["computer all, purpose", "computer all, purpose"]
+
+[[groups]]
+canonical = "ஆண்டான் அடிமை கணிப்பொறி முறைமை"
+alternate = "ஆண்டான்அடிமை கணிப்பொறி முறைமை"
+locators = ["secondary_specialized_technical_terms.csv:8206", "secondary_phrases_mwes.csv:2322"]
+glosses = ["master/slave computer system", "master/slave computer system"]
+
+[[groups]]
+canonical = "இடம்பெயர் தகு கணிப்பொறி"
+alternate = "இடம்பெயர்தகு கணிப்பொறி"
+locators = ["secondary_phrases_mwes.csv:2966", "secondary_specialized_technical_terms.csv:10403"]
+glosses = ["transportable computer", "transportable computer"]
+
+[[groups]]
+canonical = "இரு முகவரி கணிப்பொறி"
+alternate = "இருமுகவரி கணிப்பொறி"
+locators = ["secondary_phrases_mwes.csv:4157", "secondary_specialized_technical_terms.csv:15828"]
+glosses = ["two address computer", "two address computer"]
+
+[[groups]]
+canonical = "ஒற்றைப் பலகைக் கணிப்பொறி"
+alternate = "ஒற்றைப்பலகைக் கணிப்பொறி"
+locators = ["secondary_specialized_technical_terms.csv:31251", "secondary_specialized_technical_terms.csv:31274"]
+glosses = ["sbc- single board computer", "single-board-computer"]
+
+[[groups]]
+canonical = "கணிப்பொறி வழி உற்பத்தி"
+alternate = "கணிப்பொறிவழி உற்பத்தி"
+locators = ["secondary_specialized_technical_terms.csv:34639", "secondary_specialized_technical_terms.csv:34670"]
+glosses = ["cam - computer aided manufacturing", "computer aided manufacturing"]
+
+[[groups]]
+canonical = "சிறப்புப் பயன் கணிப்பொறி"
+alternate = "சிறப்புப்பயன் கணிப்பொறி"
+locators = ["secondary_specialized_technical_terms.csv:52810", "secondary_specialized_technical_terms.csv:52824"]
+glosses = ["special purpose computer", "computer, special purpose"]

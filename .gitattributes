@@ -11,6 +11,7 @@ tests/reference/lexicon/structural/sample_source/* -text
 
 # Lexicon table codecs require identical UTF-8 bytes and LF across platforms.
 /data/curation/tamil-lexicon/*.csv text eol=lf
+/lexicon/*.csv text eol=lf
 /lexicon/dictionary/*.csv text eol=lf
 /lexicon/dictionary/*.toml text eol=lf
 /lexicon/dictionary/*.md text eol=lf

@@ -843,6 +843,198 @@ def _make_sense(
     }
 
 
+def _load_identical_sense_reviews() -> dict[str, list[dict[str, Any]]]:
+    reviews: dict[str, list[dict[str, Any]]] = {}
+    for row in _read_historical_csv(ROOT / "lexicon/identical-sense-reviews.csv"):
+        reviews.setdefault(row["pack"], []).append({
+            "scope": row["scope"],
+            "pos": row["pos"] or None,
+            **{field: json.loads(row[field]) for field in ("sense", "keep", "duplicate")},
+        })
+    return reviews
+
+
+def _apply_identical_sense_reviews(
+    pack_id: str, entries: list[dict[str, Any]], reviews: list[dict[str, Any]]
+) -> None:
+    reviewed_ids = {
+        rule[role]["entry_id"] for rule in reviews for role in ("keep", "duplicate")
+    }
+    by_id = {entry["entry_id"]: entry for entry in entries if entry["entry_id"] in reviewed_ids}
+    removals: dict[str, dict[int, str]] = {}
+    retained: set[tuple[str, int]] = set()
+
+    for rule in reviews:
+        keep, duplicate = rule["keep"], rule["duplicate"]
+        if keep["entry_id"] not in by_id and duplicate["entry_id"] not in by_id:
+            continue
+        for member in (keep, duplicate):
+            entry = by_id.get(member["entry_id"])
+            index = member["sense_number"] - 1
+            if (
+                entry is None
+                or any(entry[field] != member[field] for field in ("headword", "source_id", "source_locator"))
+                or entry["pos"] != rule["pos"]
+                or not 0 <= index < len(entry["senses"])
+                or entry["senses"][index] != rule["sense"]
+            ):
+                raise ValueError(f"Stale sense review in {pack_id}: {member['entry_id']}")
+        keep_id, duplicate_id = keep["entry_id"], duplicate["entry_id"]
+        if "".join(keep["headword"].split()) != "".join(duplicate["headword"].split()):
+            raise ValueError(f"Sense review changes spelling characters in {pack_id}: {duplicate_id}")
+        retained.add((keep_id, keep["sense_number"]))
+        indices = removals.setdefault(duplicate_id, {})
+        if duplicate["sense_number"] in indices:
+            raise ValueError(f"Repeated sense removal in {pack_id}: {duplicate_id}")
+        indices[duplicate["sense_number"]] = keep_id
+
+    if any(number in removals.get(entry_id, {}) for entry_id, number in retained):
+        raise ValueError(f"Sense removal targets a retained sense in {pack_id}")
+
+    redundant_ids = set()
+    original_forms = {entry_id: list(by_id[entry_id]["forms"]) for entry_id in removals}
+    record_specific_fields = {"entry_id", "headword", "forms", "senses", "source_id", "source_locator", "permalink"}
+    for entry_id, indices in removals.items():
+        entry = by_id[entry_id]
+        all_removed = len(indices) == len(entry["senses"])
+        if all_removed:
+            redundant_ids.add(entry_id)
+        for keeper_id in sorted(set(indices.values())):
+            keeper = by_id[keeper_id]
+            forms = [{"role": "variant", "text": entry["headword"]}]
+            forms.extend(form for form in original_forms[entry_id] if all_removed or form["role"] == "variant")
+            if all_removed:
+                if any(
+                    entry.get(field) != keeper.get(field)
+                    for field in (entry.keys() | keeper.keys()) - record_specific_fields
+                ):
+                    raise ValueError(f"Sense review would discard record metadata in {pack_id}: {entry_id}")
+            for form in forms:
+                if form == {"role": "variant", "text": keeper["headword"]}:
+                    continue
+                if form not in keeper["forms"]:
+                    keeper["forms"].append(form)
+        entry["senses"] = [sense for number, sense in enumerate(entry["senses"], 1) if number not in indices]
+    entries[:] = [entry for entry in entries if entry["entry_id"] not in redundant_ids]
+
+
+def _set_reviewed_headword(entry: dict[str, Any], original: str, canonical: str) -> None:
+    entry["headword"] = canonical
+    entry["forms"] = [
+        form for form in entry["forms"] if form != {"role": "variant", "text": canonical}
+    ]
+    alternate = {"role": "variant", "text": original}
+    if alternate not in entry["forms"]:
+        entry["forms"].append(alternate)
+
+
+def _shared_meaning_glosses(entry: dict[str, Any], language: str) -> set[str]:
+    return {
+        " ".join(unicodedata.normalize("NFC", text).casefold().split())
+        for sense in entry["senses"]
+        for field in (f"gloss_{language}", f"definition_{language}")
+        if (text := sense.get(field))
+    }
+
+
+def _apply_shared_meaning_spacing_reviews(pack_id: str, entries: list[dict[str, Any]]) -> None:
+    rows = _read_historical_csv(ROOT / "lexicon/shared-meaning-spacing-reviews.csv")
+    reviews = {
+        row["entry_id"]: row
+        for row in rows
+        if row["pack"] == pack_id
+    }
+    witness_aliases: dict[str, list[tuple[dict[str, str], dict[str, str]]]] = {}
+    for row in rows:
+        for witness in json.loads(row["witnesses"]):
+            if witness["pack"] == pack_id:
+                witness_aliases.setdefault(witness["entry_id"], []).append((row, witness))
+    if not reviews and not witness_aliases:
+        return
+    for entry in entries:
+        row = reviews.get(entry["entry_id"])
+        for alignment, witness in witness_aliases.get(entry["entry_id"], []):
+            if (
+                entry["headword"] != alignment["canonical"]
+                or entry["source_id"] != witness["source_id"]
+                or entry["source_locator"] != witness["source_locator"]
+            ):
+                raise ValueError(f"Stale spacing alias witness: {entry['entry_id']}")
+            alias = {"role": "variant", "text": alignment["original"]}
+            if alias not in entry["forms"]:
+                entry["forms"].append(alias)
+        if row is None:
+            continue
+        original, canonical = row["original"], row["canonical"]
+        if (
+            row["reason"] not in {"two_source_headwords", "pinned_redirect"}
+            or entry["headword"] != original or original == canonical
+            or original.replace(" ", "") != canonical.replace(" ", "")
+            or entry["source_id"] != row["source_id"]
+            or entry["source_locator"] != row["source_locator"]
+            or (
+                row["reason"] == "two_source_headwords"
+                and row["shared_gloss"] not in _shared_meaning_glosses(entry, row["language"])
+            )
+        ):
+            raise ValueError(f"Stale shared-meaning spacing review: {entry['entry_id']}")
+        _set_reviewed_headword(entry, original, canonical)
+
+
+def _validate_shared_meaning_witnesses(out_dir: Path, tawikt_manifest_path: Path) -> None:
+    rows = _read_historical_csv(ROOT / "lexicon/shared-meaning-spacing-reviews.csv")
+    evidence = [(row, json.loads(row["witnesses"])) for row in rows]
+    wanted = {(row["pack"], row["entry_id"]) for row in rows}
+    wanted.update((w["pack"], w["entry_id"]) for _, witnesses in evidence for w in witnesses)
+    found = {}
+    for path in out_dir.glob("*/*/entries.jsonl"):
+        pack = path.parent.name
+        if not any(pack == pack_id for pack_id, _ in wanted):
+            continue
+        with path.open(encoding="utf-8") as stream:
+            for line in stream:
+                entry = json.loads(line)
+                key = pack, entry["entry_id"]
+                if key in wanted:
+                    found[key] = entry
+
+    for row, witnesses in evidence:
+        if (row["pack"], row["entry_id"]) not in found:
+            continue
+        is_redirect = row["reason"] == "pinned_redirect"
+        if is_redirect:
+            pin = json.loads(tawikt_manifest_path.read_text(encoding="utf-8"))
+            if pin["dump_sha256"] != row["redirect_snapshot_sha256"] or not any(
+                w["source_locator"] == row["redirect_target_locator"] for w in witnesses
+            ):
+                raise ValueError(f"Stale redirect evidence: {row['entry_id']}")
+        else:
+            source_collections = {
+                "core": "enwiktionary",
+                "names_taxa": "enwiktionary",
+                "ta_wiktionary": "tawiktionary",
+                "local_core": "historical",
+                "local_terminology": "historical",
+                "local_phrases": "historical",
+            }
+            families = {source_collections[w["pack"]] for w in witnesses}
+            families.discard(source_collections[row["pack"]])
+            if len(families) < 2:
+                raise ValueError(f"Insufficient source witnesses: {row['entry_id']}")
+        for witness in witnesses:
+            entry = found.get((witness["pack"], witness["entry_id"]))
+            if (
+                entry is None or entry["headword"] != row["canonical"]
+                or entry["source_id"] != witness["source_id"]
+                or entry["source_locator"] != witness["source_locator"]
+                or (
+                    not is_redirect
+                    and row["shared_gloss"] not in _shared_meaning_glosses(entry, row["language"])
+                )
+            ):
+                raise ValueError(f"Stale shared-meaning witness: {witness['entry_id']}")
+
+
 def _write_pack(
     pack_dir: Path,
     *,
@@ -857,6 +1049,10 @@ def _write_pack(
     fallback_source_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Write deterministic manifest.json, entries.jsonl, and relations.jsonl."""
+    reviews = _load_identical_sense_reviews().get(pack_id, [])
+    if reviews:
+        _apply_identical_sense_reviews(pack_id, entries, reviews)
+    _apply_shared_meaning_spacing_reviews(pack_id, entries)
     pack_dir.mkdir(parents=True, exist_ok=True)
     sorted_entries = sorted(entries, key=lambda e: (e["headword"], e["entry_id"]))
     sorted_relations = sorted(
@@ -1701,10 +1897,119 @@ def _build_local_core(
     return manifest, accounted, stats, set(hw_counter), core_lookup
 
 
+def _load_technical_spacing_reviews(
+    source_pins: list[dict[str, Any]],
+) -> dict[str, tuple[str, str, str, str]]:
+    with (ROOT / "lexicon/technical-spacing-reviews.toml").open("rb") as file:
+        data = tomllib.load(file)
+    pins = {item["file"]: item["sha256"] for item in source_pins}
+    if any(pins.get(name) != digest for name, digest in data["source_sha256"].items()):
+        return {}
+
+    reviews = {}
+    for group in data["groups"]:
+        canonical, alternate = group["canonical"], group["alternate"]
+        if canonical == alternate or canonical.replace(" ", "") != alternate.replace(" ", ""):
+            raise ValueError("Technical spacing review changes more than ASCII spaces")
+        for locator, original, gloss in zip(
+            group["locators"], (canonical, alternate), group["glosses"], strict=True
+        ):
+            if locator in reviews or locator.partition(":")[0] not in data["source_sha256"]:
+                raise ValueError(f"Invalid technical spacing review locator: {locator}")
+            reviews[locator] = (original, gloss, canonical, alternate)
+    return reviews
+
+
+def _apply_technical_spacing_reviews(
+    entries: list[dict[str, Any]],
+    reviews: dict[str, tuple[str, str, str, str]],
+) -> list[str]:
+    applied = []
+    for entry in entries:
+        locator = entry["source_locator"]
+        if locator not in reviews:
+            continue
+        original, gloss, canonical, alternate = reviews[locator]
+        if (
+            entry["headword"] != original
+            or entry["domain"] != "Information Technology"
+            or gloss not in {sense["gloss_en"] for sense in entry["senses"]}
+        ):
+            raise ValueError(f"Technical spacing review no longer matches {locator}")
+        entry["headword"] = canonical
+        entry["forms"] = [
+            form for form in entry["forms"]
+            if form != {"role": "variant", "text": canonical}
+        ]
+        variant = {"role": "variant", "text": alternate}
+        if variant not in entry["forms"]:
+            entry["forms"].append(variant)
+        applied.append(locator)
+    return applied
+
+
+def _apply_corroborated_spacing_reviews(
+    entries: list[dict[str, Any]], local_root: Path, reviews: list[dict[str, str]]
+) -> None:
+    if not reviews:
+        return
+    by_id = {entry["entry_id"]: entry for entry in entries}
+    witnesses = {}
+    for pack in {row["witness_pack"] for row in reviews}:
+        wanted = {row["witness_entry_id"] for row in reviews if row["witness_pack"] == pack}
+        with (local_root / pack / "entries.jsonl").open(encoding="utf-8") as stream:
+            for line in stream:
+                entry = json.loads(line)
+                if entry["entry_id"] in wanted:
+                    witnesses[pack, entry["entry_id"]] = entry
+
+    def normalize(text: str) -> str:
+        return " ".join(unicodedata.normalize("NFC", text).casefold().split())
+
+    def attests(entry: dict[str, Any], headword: str, locator: str, gloss: str, roman: str) -> bool:
+        return (
+            entry["headword"] == headword
+            and entry["source_locator"] == locator
+            and any(
+                normalize(item) == normalize(gloss)
+                for sense in entry["senses"]
+                for field in ("gloss_en", "definition_en")
+                if (item := sense.get(field))
+            )
+            and any(
+                form["role"] == "transliteration" and normalize(form["text"]) == normalize(roman)
+                for form in entry["forms"]
+            )
+        )
+
+    def gloss_keys(text: str) -> set[str]:
+        return {normalize(form) for form in (text, text.replace("-", ""), text.replace("-", " "))}
+
+    for row in reviews:
+        entry = by_id.get(row["entry_id"])
+        witness = witnesses.get((row["witness_pack"], row["witness_entry_id"]))
+        original, canonical = row["original"], row["canonical"]
+        left_roman = normalize(row["original_transliteration"]).replace(" ", "")
+        right_roman = normalize(row["witness_transliteration"]).replace(" ", "")
+        if (
+            entry is None or witness is None
+            or original == canonical
+            or original.replace(" ", "") != canonical.replace(" ", "")
+            or not left_roman or left_roman != right_roman
+            or not gloss_keys(row["original_gloss"]) & gloss_keys(row["witness_gloss"])
+            or not attests(entry, original, row["source_locator"], row["original_gloss"], row["original_transliteration"])
+            or not attests(witness, canonical, row["witness_locator"], row["witness_gloss"], row["witness_transliteration"])
+        ):
+            raise ValueError(f"Stale corroborated spacing review: {row['entry_id']}")
+        _set_reviewed_headword(entry, original, canonical)
+
+
 def _build_local_terminology(
     hist_dir: Path,
     local_root: Path,
     nfc_records: list[dict[str, str]],
+    spacing_reviews: dict[str, tuple[str, str, str, str]],
+    corroborated_reviews: list[dict[str, str]],
 ) -> tuple[dict[str, Any], dict[str, int], dict[str, Any], set[str]]:
     rows = _read_historical_csv(hist_dir / "secondary_specialized_technical_terms.csv")
 
@@ -1872,6 +2177,8 @@ def _build_local_terminology(
                 extra_sork_entries.append(ent)
 
     all_entries = tva_entries + extra_sork_entries
+    spacing_rows = _apply_technical_spacing_reviews(all_entries, spacing_reviews)
+    _apply_corroborated_spacing_reviews(all_entries, local_root, corroborated_reviews)
     manifest = _write_pack(
         local_root / "local_terminology",
         pack_id="local_terminology",
@@ -1886,6 +2193,7 @@ def _build_local_terminology(
     stats = {
         "input_rows": len(rows),
         "emitted_entries": len(all_entries),
+        "reviewed_spacing_rows": spacing_rows,
         "deduped_sorkuvai_merged": deduped_sorkuvai_merged,
         "mojibake_repaired_count": mojibake_repaired_count,
         "mojibake_flagged_unrepaired_count": mojibake_flagged_count,
@@ -1905,11 +2213,103 @@ def _build_local_terminology(
     )
 
 
+def _load_phrase_spacing_corrections(
+    hist_dir: Path,
+    source_pins: list[dict[str, Any]],
+    corrections_path: Path = ROOT / "lexicon/phrase-spacing-corrections.csv",
+) -> dict[int, dict[str, str]]:
+    """Validate generated phrase corrections against both frozen source rows."""
+    with (ROOT / "lexicon/technical-spacing-reviews.toml").open("rb") as file:
+        expected_pins = tomllib.load(file)["source_sha256"]
+    pins = {item["file"]: item["sha256"] for item in source_pins}
+    if any(pins.get(name) != digest for name, digest in expected_pins.items()):
+        return {}
+
+    phrases = _read_historical_csv(hist_dir / "secondary_phrases_mwes.csv")
+    terms = _read_historical_csv(hist_dir / "secondary_specialized_technical_terms.csv")
+    term_spelling_counts = Counter(term["term_ta"].replace(" ", "") for term in terms)
+    corrections = {}
+
+    def same_text(left: str, right: str) -> bool:
+        left = unicodedata.normalize("NFC", left)
+        right = unicodedata.normalize("NFC", right)
+        return " ".join(left.casefold().split()) == " ".join(right.casefold().split())
+
+    def same_technical_gloss(phrase_gloss: str, term_gloss: str) -> bool:
+        phrase_gloss = _clean_text_value(phrase_gloss.replace("&amp,", "&amp;"))
+        term_gloss = _clean_text_value(term_gloss.replace("&amp,", "&amp;"))
+        expanded = re.fullmatch(r"(.+?) \([a-zA-Z]{2,8}\)", term_gloss)
+        inverted = re.fullmatch(r"([A-Za-z]+), ([A-Za-z]+)", phrase_gloss)
+        return (
+            same_text(phrase_gloss, term_gloss)
+            or (expanded is not None and same_text(phrase_gloss, expanded[1]))
+            or (inverted is not None and same_text(f"{inverted[2]} {inverted[1]}", term_gloss))
+        )
+
+    for correction in _read_historical_csv(corrections_path):
+        phrase_row = int(correction["phrase_row"])
+        term_row = int(correction["term_row"])
+        if not (1 <= phrase_row <= len(phrases) and 1 <= term_row <= len(terms)):
+            raise ValueError("Phrase spacing correction source row is out of range")
+        phrase, term = phrases[phrase_row - 1], terms[term_row - 1]
+        original = phrase["phrase_ta"]
+        compact_spelling = original.replace(" ", "")
+        copied_technical_gloss = (
+            phrase["source_code"] in {
+                "technical_compound_deconstruction", "exhaustive_compound_deconstruction"
+            }
+            and (
+                same_text(phrase["english_gloss"], term["english_term"])
+                or (
+                    same_text(
+                        phrase["transliteration"].replace(" ", ""),
+                        term["transliteration"].replace(" ", ""),
+                    )
+                    and bool(term["transliteration"].strip())
+                    and same_technical_gloss(phrase["english_gloss"], term["english_term"])
+                )
+            )
+            and same_text(phrase["domain_category"], term["domain_field"])
+        )
+        explicit_decomposition = (
+            phrase["source_code"] == "glued_phrase_deconstruction"
+            and phrase["domain_category"] == "compound_phrase"
+            and phrase["english_gloss"] == "Glued compound decomposed into " + original
+            and term_spelling_counts[compact_spelling] == 1
+            and bool(term["english_term"].strip() and term["domain_field"].strip())
+            and bool(term["transliteration"].strip())
+            and same_text(
+                phrase["transliteration"].replace(" ", ""),
+                term["transliteration"].replace(" ", ""),
+            )
+        )
+        if (
+            phrase_row in corrections
+            or correction["original"] != phrase["phrase_ta"]
+            or correction["phrase_id"] != phrase["phrase_id"]
+            or correction["term_id"] != term["term_id"]
+            or correction["corrected"] != term["term_ta"]
+            or correction["transliteration"] != term["transliteration"]
+            or correction["gloss"] != phrase["english_gloss"]
+            or correction["domain"] != phrase["domain_category"]
+            or correction["source_code"] != phrase["source_code"]
+            or correction["original"] == correction["corrected"]
+            or compact_spelling != correction["corrected"].replace(" ", "")
+            or not (copied_technical_gloss or explicit_decomposition)
+        ):
+            raise ValueError(f"Phrase spacing correction no longer matches source row {phrase_row}")
+        corrections[phrase_row] = correction
+    return corrections
+
+
 def _build_local_phrases(
     hist_dir: Path,
     local_root: Path,
     nfc_records: list[dict[str, str]],
     *,
+    spacing_reviews: dict[str, tuple[str, str, str, str]],
+    source_corrections: dict[int, dict[str, str]],
+    corroborated_reviews: list[dict[str, str]] | None = None,
     dialect_lookup: dict[str, dict[str, str | None]] | None = None,
     core_lookup: dict[str, dict[str, str | None]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, int], dict[str, Any], set[str]]:
@@ -1924,9 +2324,21 @@ def _build_local_phrases(
     quarantined_ids: list[str] = []
 
     for row_num, row in enumerate(rows, 1):
+        correction = source_corrections.get(row_num)
+        if correction:
+            row = dict(
+                row,
+                phrase_ta=correction["corrected"],
+                transliteration=correction["transliteration"],
+            )
         raw_hw = _clean_text_value(row["phrase_ta"])
         hw_nfc, was_norm = _normalize_nfc(raw_hw)
         forms: list[dict[str, str]] = []
+        if correction:
+            forms.extend([
+                {"role": "raw_source", "text": correction["original"]},
+                {"role": "variant", "text": correction["original"]},
+            ])
         if was_norm:
             nfc_records.append({"pack": "local_phrases", "raw": raw_hw, "nfc": hw_nfc})
             forms.append({"role": "raw_source", "text": raw_hw})
@@ -2000,6 +2412,8 @@ def _build_local_phrases(
                 permalink=None,
             )
         )
+    spacing_rows = _apply_technical_spacing_reviews(entries, spacing_reviews)
+    _apply_corroborated_spacing_reviews(entries, local_root, corroborated_reviews or [])
     manifest = _write_pack(
         local_root / "local_phrases",
         pack_id="local_phrases",
@@ -2014,6 +2428,8 @@ def _build_local_phrases(
     stats = {
         "input_rows": len(rows),
         "emitted_entries": len(entries),
+        "source_spacing_corrections": len(source_corrections),
+        "reviewed_spacing_rows": spacing_rows,
         "tamil_domains_reclassified": tamil_domains_reclassified,
         "backfilled_glosses": backfilled_glosses,
         "quarantined_empty_senses": quarantined_empty_senses,
@@ -2431,7 +2847,14 @@ def build_local_track(
     expected_total_rows: int = EXPECTED_HISTORICAL_TOTAL_ROWS,
 ) -> tuple[dict[str, Any], set[str], dict[str, set[str]]]:
     """Verify and build all 8 local_historical packs under <out_dir>/local/."""
-    verify_historical_sources(historical_dir, historical_pin)
+    pins = verify_historical_sources(historical_dir, historical_pin)
+    spacing_reviews = _load_technical_spacing_reviews(pins)
+    phrase_corrections = _load_phrase_spacing_corrections(historical_dir, pins)
+    corroborated_reviews = (
+        _read_historical_csv(ROOT / "lexicon/corroborated-spacing-reviews.csv")
+        if pins == json.loads(DEFAULT_HISTORICAL_PIN.read_text(encoding="utf-8"))
+        else []
+    )
     local_root = out_dir / "local"
     nfc_records: list[dict[str, str]] = []
 
@@ -2444,7 +2867,10 @@ def build_local_track(
     pack_headwords["local_core"] = hw_core
     per_file_accounted.update(acc_core)
 
-    m_term, acc_term, term_stats, hw_term = _build_local_terminology(historical_dir, local_root, nfc_records)
+    m_term, acc_term, term_stats, hw_term = _build_local_terminology(
+        historical_dir, local_root, nfc_records, spacing_reviews,
+        [row for row in corroborated_reviews if row["pack"] == "local_terminology"],
+    )
     pack_manifests["local_terminology"] = m_term
     pack_headwords["local_terminology"] = hw_term
     per_file_accounted.update(acc_term)
@@ -2458,12 +2884,19 @@ def build_local_track(
         historical_dir,
         local_root,
         nfc_records,
+        spacing_reviews=spacing_reviews,
+        source_corrections=phrase_corrections,
+        corroborated_reviews=[row for row in corroborated_reviews if row["pack"] == "local_phrases"],
         dialect_lookup=dialect_lookup,
         core_lookup=core_lookup,
     )
     pack_manifests["local_phrases"] = m_phr
     pack_headwords["local_phrases"] = hw_phr
     per_file_accounted.update(acc_phr)
+    reviewed_rows = term_stats["reviewed_spacing_rows"] + phr_stats["reviewed_spacing_rows"]
+    if Counter(reviewed_rows) != Counter(spacing_reviews.keys()):
+        raise ValueError("Technical spacing review rows were missing or duplicated")
+
 
     m_lit, acc_lit, hw_lit = _build_local_literary(historical_dir, local_root, nfc_records)
     pack_manifests["local_literary"] = m_lit
@@ -2566,6 +2999,7 @@ def organize_lexicon(
         audit["local"] = local_audit
 
     if track == "all":
+        _validate_shared_meaning_witnesses(out_dir, tawikt_manifest_path)
         by_pack = {
             op_id: {
                 loc_id: len(op_set & loc_set)
