@@ -5,7 +5,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import wasm from "vite-plugin-wasm";
 import { VitePWA } from "vite-plugin-pwa";
-import { PLAYGROUND_ORIGIN, SEO_TOOL_PAGES } from "./src/lib/seo-pages";
+import { PLAYGROUND_ORIGIN, SEO_TOOL_PAGES } from "./src/lib/seo-pages.ts";
 
 const isPublicBeta =
   process.env.VITE_PUBLIC_BETA === "1" || process.env.VITE_PUBLIC_BETA === "true";
@@ -87,8 +87,8 @@ export default defineConfig({
     {
       name: "public-beta-exclude-historical",
       closeBundle() {
-        const distDir = path.resolve(__dirname, "dist");
-        const vercelCfg = path.resolve(__dirname, "vercel.json");
+        const distDir = path.resolve(import.meta.dirname, "dist");
+        const vercelCfg = path.resolve(import.meta.dirname, "vercel.json");
         if (fs.existsSync(distDir) && fs.existsSync(vercelCfg)) {
           fs.copyFileSync(vercelCfg, path.join(distDir, "vercel.json"));
         }
