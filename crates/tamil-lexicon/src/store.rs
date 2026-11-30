@@ -4,18 +4,95 @@
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(feature = "std-fs")]
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use fst::{Automaton, IntoStreamer, Streamer};
 use serde::{Deserialize, Serialize};
 use tamil_norm::{fold_for_search, normalize_nfc, FoldingProfile};
 
-use crate::lookup_v1::{LookupStatus, MAX_INPUT_BYTES};
+use crate::lookup_v1::{validate_v1_compatibility, LookupStatus, MAX_INPUT_BYTES};
 use crate::v1::{CompiledEntry, CompiledPackView, PACK_MAGIC};
 use crate::v2::{
     extract_english_tokens, split_facet_tokens, CompactEntry, CompactForm, CompactPackView,
-    CompactRelation, CompactSense, PackTier, PrefixPageResult, PACK_MAGIC_V2,
+    CompactRelation, CompactSense, PackTier, PrefixPageResult, PACK_MAGIC_V2, TAMIL_LETTER_START,
 };
+
+// Old cursors contain just an index key. An opaque continuation also carries the
+// last emitted headword whenever the page ends inside a key's posting list.
+const PREFIX_CURSOR_MARKER: &str = "tlpack-page:";
+
+fn split_prefix_cursor(cursor: &str) -> (&str, Option<&str>) {
+    if let Some((length, payload)) = cursor
+        .strip_prefix(PREFIX_CURSOR_MARKER)
+        .and_then(|value| value.split_once(':'))
+    {
+        if let Some((key, headword)) = length
+            .parse::<usize>()
+            .ok()
+            .and_then(|length| payload.split_at_checked(length))
+            .filter(|(key, headword)| !key.is_empty() && !headword.is_empty())
+        {
+            return (key, Some(headword));
+        }
+    }
+    (cursor, None)
+}
+
+fn prefix_key_in_scope(key: &str, prefix: &str, folded: bool, is_v2: bool) -> bool {
+    match (is_v2, folded, prefix) {
+        (true, _, "") => key >= TAMIL_LETTER_START,
+        (true, false, "#") => key < TAMIL_LETTER_START,
+        _ => key.starts_with(prefix),
+    }
+}
+
+// A headword can be indexed under several aliases, including aliases from
+// different packs. Check those keys before emitting the headword on a later page.
+fn prefix_headword_already_seen(
+    packs: &[&LoadedPack],
+    scope: &QueryScope,
+    prefix: &str,
+    headword: &str,
+    after_key: &str,
+    after_headword: Option<&str>,
+) -> Result<bool, String> {
+    for pack in packs {
+        let is_v2 = matches!(pack, LoadedPack::V2(_));
+        if scope.folded && !matches!(pack, LoadedPack::V2(view) if view.has_folded_index()) {
+            continue;
+        }
+        let precedes_cursor = |key: &str| {
+            let folded;
+            let key = if scope.folded {
+                folded = fold_for_search(key, FoldingProfile::Mayangoli);
+                folded.as_str()
+            } else {
+                key
+            };
+            prefix_key_in_scope(key, prefix, scope.folded, is_v2)
+                && (key < after_key
+                    || (key == after_key && after_headword.is_none_or(|last| headword <= last)))
+        };
+        if !is_v2 && !precedes_cursor(headword) {
+            continue;
+        }
+        for entry in pack.lookup_compact(headword, false)? {
+            if entry.headword == headword
+                && entry_matches_filter(&entry, scope)
+                && (precedes_cursor(headword)
+                    || (is_v2
+                        && entry.forms.iter().any(|form| {
+                            form.role == "variant"
+                                && !form.text.is_empty()
+                                && precedes_cursor(&form.text)
+                        })))
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
 
 /// Maximum results returned by a single prefix search call.
 pub const MAX_SEARCH_LIMIT: usize = 200;
@@ -448,7 +525,10 @@ pub struct WordDefinition {
 pub struct OwnedV1Pack {
     bytes: Arc<[u8]>,
     summary: CompactPackSummary,
+    relations: Arc<OnceLock<Result<V1Relations, String>>>,
 }
+
+type V1Relations = BTreeMap<String, Vec<CompactRelation>>;
 
 impl OwnedV1Pack {
     pub fn parse(bytes: impl Into<Arc<[u8]>>) -> Result<Self, String> {
@@ -490,7 +570,11 @@ impl OwnedV1Pack {
             regions: meta.coverage.region_codes.clone(),
             registers: meta.coverage.register_codes.clone(),
         };
-        Ok(Self { bytes, summary })
+        Ok(Self {
+            bytes,
+            summary,
+            relations: Arc::new(OnceLock::new()),
+        })
     }
 
     pub fn summary(&self) -> &CompactPackSummary {
@@ -532,33 +616,102 @@ impl OwnedV1Pack {
         Ok(out)
     }
 
+    fn lookup_relations(&self, headword: &str) -> Result<Vec<CompactRelation>, String> {
+        if !self.summary.has_relations {
+            return Ok(Vec::new());
+        }
+        let index = self.relations.get_or_init(|| self.build_relation_index());
+        Ok(index
+            .as_ref()
+            .map_err(Clone::clone)?
+            .get(&normalize_nfc(headword))
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn build_relation_index(&self) -> Result<V1Relations, String> {
+        let view = self.parse_view()?;
+        let entries = (0..view.header().entry_count)
+            .map(|ordinal| view.entry(ordinal))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut headwords = BTreeMap::new();
+        for entry in &entries {
+            headwords.insert(("entry", entry.entry_id.as_str()), &entry.headword);
+            for sense in &entry.senses {
+                headwords.insert(("sense", sense.sense_id.as_str()), &entry.headword);
+            }
+        }
+        let mut index = V1Relations::new();
+        for entry in &entries {
+            for relation in entry.senses.iter().flat_map(|sense| &sense.relations) {
+                let target = headwords
+                    .get(&(relation.target.kind.as_str(), relation.target.id.as_str()))
+                    .ok_or_else(|| {
+                        format!(
+                            "lexicon: missing relation endpoint '{}'",
+                            relation.target.id
+                        )
+                    })?;
+                let provenance = relation.provenance.first();
+                index
+                    .entry(entry.headword.clone())
+                    .or_default()
+                    .push(CompactRelation {
+                        source_headword: entry.headword.clone(),
+                        target_headword: (*target).clone(),
+                        relation_code: relation.code.clone(),
+                        directionality: relation.directionality.clone(),
+                        source_id: provenance.map(|p| p.source_id.clone()).unwrap_or_default(),
+                        source_locator: provenance.map(|p| p.locator.clone()).unwrap_or_default(),
+                    });
+            }
+        }
+        Ok(index)
+    }
+
     fn prefix_lookup_compact(
         &self,
         prefix: &str,
+        after_key: Option<&str>,
         limit: usize,
-    ) -> Result<Vec<(String, Vec<CompactEntry>)>, String> {
+        max_scan: usize,
+        mut predicate: impl FnMut(&CompactEntry) -> bool,
+    ) -> Result<PrefixPageResult, String> {
         let view = self.parse_view()?;
         let norm_prefix = normalize_nfc(prefix);
         let map = view.fst_map()?;
         let matcher = fst::automaton::Str::new(&norm_prefix).starts_with();
-        let mut stream = map.search(matcher).into_stream();
+        let mut builder = map.search(matcher);
+        if let Some(cursor) = after_key {
+            builder = builder.gt(cursor.as_bytes());
+        }
+        let mut stream = builder.into_stream();
         let mut results = Vec::new();
+        let mut scanned = 0;
         while let Some((key_bytes, ord)) = stream.next() {
-            let key_str = std::str::from_utf8(key_bytes)
-                .map_err(|err| format!("pack v1 fst utf8 error: {err}"))?
-                .to_owned();
-            let range = view.posting_range(ord)?;
-            let indices = view.posting_entry_indices(range)?;
-            let mut entries = Vec::with_capacity(indices.len());
-            for idx in indices {
-                entries.push(v1_entry_to_compact(&view.entry(idx)?));
+            if scanned >= max_scan {
+                return Ok((results, true));
             }
-            results.push((key_str, entries));
-            if results.len() >= limit {
-                break;
+            scanned += 1;
+            let range = view.posting_range(ord)?;
+            let mut entries = Vec::new();
+            for idx in view.posting_entry_indices(range)? {
+                let entry = v1_entry_to_compact(&view.entry(idx)?);
+                if predicate(&entry) {
+                    entries.push(entry);
+                }
+            }
+            if !entries.is_empty() {
+                if results.len() >= limit {
+                    return Ok((results, true));
+                }
+                let key = std::str::from_utf8(key_bytes)
+                    .map_err(|err| format!("pack v1 fst utf8 error: {err}"))?
+                    .to_owned();
+                results.push((key, entries));
             }
         }
-        Ok(results)
+        Ok((results, false))
     }
 }
 
@@ -687,7 +840,8 @@ impl LoadedPack {
                 if folded {
                     Ok(Vec::new())
                 } else {
-                    pack.prefix_lookup_compact(prefix, limit)
+                    pack.prefix_lookup_compact(prefix, None, limit, usize::MAX, |_| true)
+                        .map(|(rows, _)| rows)
                 }
             }
             Self::V2(view) => view.prefix_lookup(prefix, limit, folded),
@@ -711,27 +865,7 @@ impl LoadedPack {
                 if folded {
                     Ok((Vec::new(), false))
                 } else {
-                    let raw = pack.prefix_lookup_compact(prefix, max_scan.min(5_000))?;
-                    let mut out = Vec::new();
-                    let mut has_more = false;
-                    for (k, entries) in raw {
-                        if let Some(cursor) = after_key {
-                            if k.as_str() <= cursor {
-                                continue;
-                            }
-                        }
-                        let matched: Vec<CompactEntry> =
-                            entries.into_iter().filter(&mut predicate).collect();
-                        if matched.is_empty() {
-                            continue;
-                        }
-                        if out.len() >= limit {
-                            has_more = true;
-                            break;
-                        }
-                        out.push((k, matched));
-                    }
-                    Ok((out, has_more))
+                    pack.prefix_lookup_compact(prefix, after_key, limit, max_scan, &mut predicate)
                 }
             }
             Self::V2(view) => {
@@ -761,7 +895,7 @@ impl LoadedPack {
 
     pub fn lookup_relations(&self, headword: &str) -> Result<Vec<CompactRelation>, String> {
         match self {
-            Self::V1(_) => Ok(Vec::new()),
+            Self::V1(pack) => pack.lookup_relations(headword),
             Self::V2(view) => view.lookup_relations(headword),
         }
     }
@@ -848,6 +982,15 @@ pub trait LexiconStore: Send + Sync {
     /// Queries indexed lexical relations (`SYNONYM`, `ANTONYM`, `RELATED`, `HYPERNYM`).
     fn lookup_relations(&self, word: &str, scope: &QueryScope) -> Result<RelationsResult, String>;
 
+    #[doc(hidden)]
+    fn lookup_relations_with_sources(
+        &self,
+        word: &str,
+        scope: &QueryScope,
+    ) -> Result<(RelationsResult, Vec<WordSourceRef>), String> {
+        Ok((self.lookup_relations(word, scope)?, Vec::new()))
+    }
+
     /// Bounded Damerau-Levenshtein fuzzy search (`max_distance` 1..=2) for spellcheck & typo recovery.
     fn fuzzy_search(
         &self,
@@ -904,27 +1047,29 @@ pub trait LexiconStore: Send + Sync {
                 .unwrap_or_else(|| nfc_word.clone())
         };
 
-        // Respect scope.category: only fetch relations when no category filter is set,
-        // when category == Relations, or when the category itself matched at least one entry.
+        // Keep relation provenance inside the same pack, tier, and category scope.
         let should_fetch_relations = scope.category.is_none()
             || scope.category == Some(LexiconCategory::Relations)
             || lookup.total_entries > 0;
-        let rel_res = if should_fetch_relations {
+        let (rel_res, relation_sources) = if should_fetch_relations {
             let rel_scope = QueryScope {
-                packs: None,
+                packs: scope.packs.clone(),
                 tier: scope.tier,
-                category: None,
+                category: scope.category,
                 ..Default::default()
             };
-            self.lookup_relations(&headword, &rel_scope)?
+            self.lookup_relations_with_sources(&headword, &rel_scope)?
         } else {
-            RelationsResult {
-                status: LookupStatus::NotFound,
-                query: headword.clone(),
-                canonical_query: headword.clone(),
-                searched_packs: Vec::new(),
-                relations: Vec::new(),
-            }
+            (
+                RelationsResult {
+                    status: LookupStatus::NotFound,
+                    query: headword.clone(),
+                    canonical_query: headword.clone(),
+                    searched_packs: Vec::new(),
+                    relations: Vec::new(),
+                },
+                Vec::new(),
+            )
         };
 
         let mut categories_set: BTreeSet<LexiconCategory> = BTreeSet::new();
@@ -1034,6 +1179,9 @@ pub trait LexiconStore: Send + Sync {
                 }
             }
             for s in &e.senses {
+                if !sense_matches_facets(e, Some(s), scope) {
+                    continue;
+                }
                 let s_dom = s.domain.clone().or_else(|| e.domain.clone());
                 let s_reg = s.region.clone().or_else(|| e.region.clone());
                 let s_rgst = s.register.clone().or_else(|| e.register.clone());
@@ -1138,32 +1286,13 @@ pub trait LexiconStore: Send + Sync {
             || !ant_set.is_empty()
             || !rel_set.is_empty()
             || !hyp_set.is_empty();
-        // Record provenance & rights tier for contributing relation packs so local_relations
-        // is never surfaced without honest attribution.
-        if has_rels {
-            let rel_packs: Vec<CompactPackSummary> = self
-                .list_packs()
-                .into_iter()
-                .filter(|p| p.has_relations && scope.tier.matches(p.pack_tier))
-                .collect();
-            for rp in &rel_packs {
-                match rp.pack_tier {
-                    PackTier::VerifiedOpen => has_verified_open = true,
-                    PackTier::LocalHistorical => has_local_historical = true,
-                }
-                if let Some(first_rel) = rel_res.relations.first() {
-                    if seen_sources.insert((rp.pack_id.clone(), first_rel.source_locator.clone())) {
-                        sources.push(WordSourceRef {
-                            pack_id: rp.pack_id.clone(),
-                            category: rp.category,
-                            pack_tier: rp.pack_tier,
-                            rights_status: rp.rights_status.clone(),
-                            source_id: first_rel.source_id.clone(),
-                            source_locator: first_rel.source_locator.clone(),
-                            permalink: None,
-                        });
-                    }
-                }
+        for source in relation_sources {
+            match source.pack_tier {
+                PackTier::VerifiedOpen => has_verified_open = true,
+                PackTier::LocalHistorical => has_local_historical = true,
+            }
+            if seen_sources.insert((source.pack_id.clone(), source.source_locator.clone())) {
+                sources.push(source);
             }
         }
 
@@ -1459,14 +1588,11 @@ impl LexiconStore for PackRegistry {
             || options.scope.domain.is_some()
             || options.scope.region.is_some()
             || options.scope.register.is_some();
-        let max_candidates = if has_post_filter {
-            options.limit.saturating_mul(16).clamp(256, 2_000)
-        } else {
-            options.limit.saturating_mul(6).clamp(64, 800)
-        };
+        // Keep the candidate window stable across page sizes and cursors.
+        let max_candidates = if has_post_filter { 2_000 } else { 800 };
 
         struct EnAgg {
-            best_score: u8,
+            best_score: (u8, usize),
             best_tier: PackTier,
             matched_key: String,
             packs: BTreeSet<String>,
@@ -1485,8 +1611,21 @@ impl LexiconStore for PackRegistry {
                 if !entry_matches_filter(&entry, &options.scope) {
                     continue;
                 }
-                let (score, best_gloss) =
-                    score_english_entry(&entry, &canonical_query, &query_tokens);
+                let (base_score, best_gloss) =
+                    score_english_entry(&entry, &options.scope, &canonical_query, &query_tokens);
+                let overlap = if base_score == 0 {
+                    english_token_overlap(&entry, &options.scope, &query_tokens)
+                } else {
+                    0
+                };
+                if base_score == 0
+                    && overlap == 0
+                    && has_sense_facets(&options.scope)
+                    && !query_tokens.is_empty()
+                {
+                    continue;
+                }
+                let score = (base_score, overlap);
                 let tier = pack.pack_tier();
                 let agg = by_headword
                     .entry(entry.headword.clone())
@@ -1532,7 +1671,7 @@ impl LexiconStore for PackRegistry {
             }
         }
 
-        let mut ranked: Vec<(u8, PackTier, PrefixSearchHit)> = by_headword
+        let mut ranked: Vec<((u8, usize), PackTier, PrefixSearchHit)> = by_headword
             .into_iter()
             .map(|(headword, agg)| {
                 (
@@ -1559,9 +1698,22 @@ impl LexiconStore for PackRegistry {
                 .then_with(|| a.2.headword.cmp(&b.2.headword))
         });
 
-        let has_more = ranked.len() > options.limit;
-        ranked.truncate(options.limit);
-        let hits: Vec<PrefixSearchHit> = ranked.into_iter().map(|(_, _, h)| h).collect();
+        let start = match options.after_key.as_deref() {
+            None => 0,
+            Some(cursor) => ranked
+                .iter()
+                .position(|(_, _, hit)| hit.headword == cursor)
+                .map(|index| index + 1)
+                .ok_or_else(|| "lexicon: invalid English search cursor".to_owned())?,
+        };
+        let has_more = ranked.len() - start > options.limit;
+        let hits: Vec<PrefixSearchHit> = ranked
+            .into_iter()
+            .skip(start)
+            .take(options.limit)
+            .map(|(_, _, hit)| hit)
+            .collect();
+        let next_cursor = has_more.then(|| hits.last().expect("nonempty page").headword.clone());
 
         Ok(PrefixSearchResult {
             prefix: query.to_owned(),
@@ -1569,7 +1721,7 @@ impl LexiconStore for PackRegistry {
             folded: false,
             searched_packs,
             hits,
-            next_cursor: None,
+            next_cursor,
             has_more,
         })
     }
@@ -1607,11 +1759,34 @@ impl LexiconStore for PackRegistry {
             normalize_nfc(word)
         };
 
+        let v1_packs = selected
+            .iter()
+            .filter_map(|pack| match pack {
+                LoadedPack::V1(pack) if !scope.folded => Some(pack),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if v1_packs.len() > 1 {
+            let views = v1_packs
+                .iter()
+                .map(|pack| pack.parse_view())
+                .collect::<Result<Vec<_>, _>>()?;
+            let named_views = v1_packs
+                .iter()
+                .zip(&views)
+                .map(|(pack, view)| (pack.summary.pack_id.as_str(), view))
+                .collect::<Vec<_>>();
+            validate_v1_compatibility(&named_views)?;
+        }
+        let mut seen_v1 = BTreeSet::new();
         let mut entries = Vec::new();
         for pack in selected {
             let found = pack.lookup_compact(word, scope.folded)?;
             for entry in found {
-                if entry_matches_filter(&entry, scope) {
+                if entry_matches_filter(&entry, scope)
+                    && (!matches!(pack, LoadedPack::V1(_))
+                        || seen_v1.insert(entry.entry_id.clone()))
+                {
                     entries.push(AnnotatedEntry {
                         pack_id: pack.pack_id().to_owned(),
                         pack_tier: pack.pack_tier(),
@@ -1679,36 +1854,80 @@ impl LexiconStore for PackRegistry {
             entry_count: usize,
         }
         let mut by_headword: BTreeMap<String, Agg> = BTreeMap::new();
-        let has_post_filter = options.scope.pos.is_some()
-            || options.scope.domain.is_some()
-            || options.scope.region.is_some()
-            || options.scope.register.is_some();
-        // Use a generous adaptive scan budget when selective post-filters (pos/domain/region/register)
-        // are active so late-FST matches are never starved.
-        let max_scan = if has_post_filter {
-            30_000
-        } else {
-            options
-                .limit
-                .saturating_mul(2)
-                .clamp(64, MAX_SEARCH_LIMIT * 2)
+        let (after_key, after_headword) = options
+            .after_key
+            .as_deref()
+            .map(split_prefix_cursor)
+            .map_or((None, None), |(key, headword)| (Some(key), headword));
+        // Each pack contributes a complete window through its last scanned match.
+        // The smallest unfinished boundary determines which merged hits can be emitted.
+        let mut frontier: Option<String> = None;
+        let mut seen_before = BTreeMap::<String, bool>::new();
+        let mut previous_match_error = None;
+        let mut matches_new_entry = |entry: &CompactEntry| {
+            if !entry_matches_filter(entry, &options.scope) {
+                return false;
+            }
+            let Some(cursor) = after_key else { return true };
+            if let Some(seen) = seen_before.get(&entry.headword) {
+                return !*seen;
+            }
+            match prefix_headword_already_seen(
+                &selected,
+                &options.scope,
+                &canonical_prefix,
+                &entry.headword,
+                cursor,
+                after_headword,
+            ) {
+                Ok(seen) => {
+                    seen_before.insert(entry.headword.clone(), seen);
+                    !seen
+                }
+                Err(error) => {
+                    previous_match_error = Some(error);
+                    false
+                }
+            }
         };
-        let mut any_pack_has_more = false;
 
-        for pack in selected {
-            let (raw_hits, pack_more) = pack.prefix_lookup_filtered(
+        for &pack in &selected {
+            let (mut raw_hits, pack_more) = pack.prefix_lookup_filtered(
                 prefix,
-                options.after_key.as_deref(),
+                after_key,
                 options.limit,
-                max_scan,
+                usize::MAX,
                 options.scope.folded,
-                |entry| entry_matches_filter(entry, &options.scope),
+                &mut matches_new_entry,
             )?;
             if pack_more {
-                any_pack_has_more = true;
+                if let Some((last_key, _)) = raw_hits.last() {
+                    if frontier.as_ref().is_none_or(|known| last_key < known) {
+                        frontier = Some(last_key.clone());
+                    }
+                }
             }
+            if let Some((key, headword)) = after_key.zip(after_headword).filter(|(key, _)| {
+                prefix_key_in_scope(
+                    key,
+                    &canonical_prefix,
+                    options.scope.folded,
+                    matches!(pack, LoadedPack::V2(_)),
+                )
+            }) {
+                let entries = pack
+                    .lookup_compact(key, options.scope.folded)?
+                    .into_iter()
+                    .filter(|entry| entry.headword.as_str() > headword && matches_new_entry(entry))
+                    .collect();
+                raw_hits.insert(0, (key.to_owned(), entries));
+            }
+            let mut seen_entries = BTreeSet::new();
             for (matched_key, pack_entries) in raw_hits {
                 for entry in pack_entries {
+                    if !seen_entries.insert(entry.entry_id.clone()) {
+                        continue;
+                    }
                     let agg = by_headword
                         .entry(entry.headword.clone())
                         .or_insert_with(|| Agg {
@@ -1721,13 +1940,16 @@ impl LexiconStore for PackRegistry {
                             region: None,
                             entry_count: 0,
                         });
+                    if matched_key < agg.matched_key {
+                        agg.matched_key.clone_from(&matched_key);
+                    }
                     agg.packs.insert(pack.pack_id().to_owned());
                     agg.tiers.insert(pack.pack_tier());
                     if let Some(p) = &entry.pos {
                         agg.pos.insert(p.clone());
                     }
                     if agg.preview_gloss.is_none() {
-                        agg.preview_gloss = entry.preview_gloss();
+                        agg.preview_gloss = scoped_preview_gloss(&entry, &options.scope);
                     }
                     if agg.domain.is_none() {
                         agg.domain = entry.domain.clone();
@@ -1738,6 +1960,10 @@ impl LexiconStore for PackRegistry {
                     agg.entry_count += 1;
                 }
             }
+        }
+
+        if let Some(error) = previous_match_error {
+            return Err(error);
         }
 
         let mut hits: Vec<PrefixSearchHit> = by_headword
@@ -1755,24 +1981,34 @@ impl LexiconStore for PackRegistry {
             })
             .collect();
 
-        // Rank exact match (headword or folded matched_key) first, then ascending headword order.
-        hits.sort_by(|a, b| {
-            let a_exact = !canonical_prefix.is_empty()
-                && (a.headword == canonical_prefix || a.matched_key == canonical_prefix);
-            let b_exact = !canonical_prefix.is_empty()
-                && (b.headword == canonical_prefix || b.matched_key == canonical_prefix);
-            b_exact
-                .cmp(&a_exact)
-                .then_with(|| a.headword.cmp(&b.headword))
-        });
-        let truncated = hits.len() > options.limit;
-        hits.truncate(options.limit);
-        let has_more = truncated || any_pack_has_more;
+        // The ordering and continuation use the same index keys. The prefix itself,
+        // when present, sorts before longer keys without a separate ranking rule.
+        if let Some(boundary) = &frontier {
+            hits.retain(|hit| hit.matched_key <= *boundary);
+        }
+        hits.sort_by(|a, b| (&a.matched_key, &a.headword).cmp(&(&b.matched_key, &b.headword)));
+        let has_more = hits.len() > options.limit || frontier.is_some();
         let next_cursor = if has_more {
-            hits.last().map(|h| h.matched_key.clone())
+            hits.get(hits.len().min(options.limit).saturating_sub(1))
+                .map(|last| {
+                    if hits
+                        .get(options.limit)
+                        .is_some_and(|next| next.matched_key == last.matched_key)
+                    {
+                        format!(
+                            "{PREFIX_CURSOR_MARKER}{}:{}{}",
+                            last.matched_key.len(),
+                            last.matched_key,
+                            last.headword
+                        )
+                    } else {
+                        last.matched_key.clone()
+                    }
+                })
         } else {
             None
         };
+        hits.truncate(options.limit);
 
         Ok(PrefixSearchResult {
             prefix: prefix.to_owned(),
@@ -1786,6 +2022,15 @@ impl LexiconStore for PackRegistry {
     }
 
     fn lookup_relations(&self, word: &str, scope: &QueryScope) -> Result<RelationsResult, String> {
+        self.lookup_relations_with_sources(word, scope)
+            .map(|(result, _)| result)
+    }
+
+    fn lookup_relations_with_sources(
+        &self,
+        word: &str,
+        scope: &QueryScope,
+    ) -> Result<(RelationsResult, Vec<WordSourceRef>), String> {
         if word.len() > MAX_INPUT_BYTES {
             return Err("lexicon: input exceeds 65536 UTF-8 bytes".to_owned());
         }
@@ -1805,34 +2050,58 @@ impl LexiconStore for PackRegistry {
                 }
             }
         }
-        let mut relations = Vec::new();
+        let mut contributions = Vec::new();
         for pack in selected {
+            let summary = Arc::new(pack.summary());
             for key in &target_keys {
-                relations.extend(pack.lookup_relations(key)?);
+                contributions.extend(
+                    pack.lookup_relations(key)?
+                        .into_iter()
+                        .map(|relation| (relation, Arc::clone(&summary))),
+                );
             }
         }
-        relations.sort();
-        let mut seen_triples: BTreeSet<(String, String, String)> = BTreeSet::new();
-        relations.retain(|r| {
-            r.source_headword != r.target_headword
-                && seen_triples.insert((
-                    r.source_headword.clone(),
-                    r.target_headword.clone(),
-                    r.relation_code.clone(),
+        contributions
+            .sort_by(|(a, ap), (b, bp)| a.cmp(b).then_with(|| ap.pack_id.cmp(&bp.pack_id)));
+        let mut seen_triples = BTreeSet::new();
+        let mut relations = Vec::new();
+        let mut sources = Vec::new();
+        for (relation, pack) in contributions {
+            if relation.source_headword == relation.target_headword
+                || !seen_triples.insert((
+                    relation.source_headword.clone(),
+                    relation.target_headword.clone(),
+                    relation.relation_code.clone(),
                 ))
-        });
+            {
+                continue;
+            }
+            sources.push(WordSourceRef {
+                pack_id: pack.pack_id.clone(),
+                category: pack.category,
+                pack_tier: pack.pack_tier,
+                rights_status: pack.rights_status.clone(),
+                source_id: relation.source_id.clone(),
+                source_locator: relation.source_locator.clone(),
+                permalink: None,
+            });
+            relations.push(relation);
+        }
         let status = if relations.is_empty() {
             LookupStatus::NotFound
         } else {
             LookupStatus::Matched
         };
-        Ok(RelationsResult {
-            status,
-            query: word.to_owned(),
-            canonical_query,
-            searched_packs,
-            relations,
-        })
+        Ok((
+            RelationsResult {
+                status,
+                query: word.to_owned(),
+                canonical_query,
+                searched_packs,
+                relations,
+            },
+            sources,
+        ))
     }
 
     fn fuzzy_search(
@@ -1887,7 +2156,7 @@ impl LexiconStore for PackRegistry {
                         agg.pos.insert(p.clone());
                     }
                     if agg.preview_gloss.is_none() {
-                        agg.preview_gloss = entry.preview_gloss();
+                        agg.preview_gloss = scoped_preview_gloss(&entry, &options.scope);
                     }
                 }
             }
@@ -1994,15 +2263,41 @@ fn has_prefix_word(haystack_lower: &str, needle_lower: &str) -> bool {
         .any(|w| w.starts_with(needle_lower))
 }
 
+fn english_token_overlap(entry: &CompactEntry, scope: &QueryScope, tokens: &[String]) -> usize {
+    let indexed_words: BTreeSet<String> = entry
+        .senses
+        .iter()
+        .filter(|sense| sense_matches_facets(entry, Some(sense), scope))
+        .flat_map(|sense| [sense.gloss_en.as_deref(), sense.definition_en.as_deref()])
+        .chain(std::iter::once(entry.scientific_name.as_deref()))
+        .flatten()
+        .flat_map(extract_english_tokens)
+        .collect();
+    tokens
+        .iter()
+        .filter(|token| {
+            indexed_words
+                .range(token.to_string()..)
+                .next()
+                .is_some_and(|word| word.starts_with(token.as_str()))
+        })
+        .count()
+}
+
 fn score_english_entry(
     entry: &CompactEntry,
+    scope: &QueryScope,
     query_lower: &str,
     query_tokens: &[String],
 ) -> (u8, Option<String>) {
     let mut best_score = 0u8;
     let mut best_gloss: Option<String> = None;
 
-    for sense in &entry.senses {
+    for sense in entry
+        .senses
+        .iter()
+        .filter(|sense| sense_matches_facets(entry, Some(sense), scope))
+    {
         if let Some(g) = sense
             .gloss_en
             .as_deref()
@@ -2072,12 +2367,15 @@ fn score_english_entry(
                     && query_tokens.iter().all(|t| has_prefix_word(&s_lower, t)))
             {
                 best_score = 1;
-                best_gloss = entry.preview_gloss().or_else(|| Some(sci.to_owned()));
+                best_gloss = scoped_preview_gloss(entry, scope).or_else(|| Some(sci.to_owned()));
             }
         }
     }
 
-    (best_score, best_gloss.or_else(|| entry.preview_gloss()))
+    (
+        best_score,
+        best_gloss.or_else(|| scoped_preview_gloss(entry, scope)),
+    )
 }
 
 fn field_has_facet_token(raw: &str, target: &str) -> bool {
@@ -2086,60 +2384,65 @@ fn field_has_facet_token(raw: &str, target: &str) -> bool {
         .any(|tok| tok.eq_ignore_ascii_case(target))
 }
 
-/// Returns `true` if `entry` matches all active facet filters in `scope`.
+fn scoped_preview_gloss(entry: &CompactEntry, scope: &QueryScope) -> Option<String> {
+    entry.preview_gloss_where(|sense| sense_matches_facets(entry, Some(sense), scope))
+}
+
+fn has_sense_facets(scope: &QueryScope) -> bool {
+    scope.domain.is_some() || scope.region.is_some() || scope.register.is_some()
+}
+
+fn sense_matches_facets(
+    entry: &CompactEntry,
+    sense: Option<&CompactSense>,
+    scope: &QueryScope,
+) -> bool {
+    [
+        (
+            scope.domain.as_deref(),
+            sense
+                .and_then(|s| s.domain.as_deref())
+                .or(entry.domain.as_deref()),
+        ),
+        (
+            scope.region.as_deref(),
+            sense
+                .and_then(|s| s.region.as_deref())
+                .or(entry.region.as_deref()),
+        ),
+        (
+            scope.register.as_deref(),
+            sense
+                .and_then(|s| s.register.as_deref())
+                .or(entry.register.as_deref()),
+        ),
+    ]
+    .into_iter()
+    .all(|(wanted, actual)| {
+        wanted.is_none_or(|token| actual.is_some_and(|value| field_has_facet_token(value, token)))
+    })
+}
+
+/// Returns `true` if one sense satisfies the active facets, inheriting missing values from its entry.
 pub fn entry_matches_filter(entry: &CompactEntry, scope: &QueryScope) -> bool {
     if let Some(pos) = scope.pos.as_deref() {
-        let matched = entry
+        if !entry
             .pos
             .as_deref()
-            .is_some_and(|p| p.eq_ignore_ascii_case(pos));
-        if !matched {
+            .is_some_and(|p| p.eq_ignore_ascii_case(pos))
+        {
             return false;
         }
     }
-    if let Some(domain) = scope.domain.as_deref() {
-        let entry_match = entry
-            .domain
-            .as_deref()
-            .is_some_and(|d| field_has_facet_token(d, domain));
-        let sense_match = entry.senses.iter().any(|s| {
-            s.domain
-                .as_deref()
-                .is_some_and(|d| field_has_facet_token(d, domain))
-        });
-        if !entry_match && !sense_match {
-            return false;
+    !has_sense_facets(scope)
+        || if entry.senses.is_empty() {
+            sense_matches_facets(entry, None, scope)
+        } else {
+            entry
+                .senses
+                .iter()
+                .any(|sense| sense_matches_facets(entry, Some(sense), scope))
         }
-    }
-    if let Some(region) = scope.region.as_deref() {
-        let entry_match = entry
-            .region
-            .as_deref()
-            .is_some_and(|r| field_has_facet_token(r, region));
-        let sense_match = entry.senses.iter().any(|s| {
-            s.region
-                .as_deref()
-                .is_some_and(|r| field_has_facet_token(r, region))
-        });
-        if !entry_match && !sense_match {
-            return false;
-        }
-    }
-    if let Some(register) = scope.register.as_deref() {
-        let entry_match = entry
-            .register
-            .as_deref()
-            .is_some_and(|r| field_has_facet_token(r, register));
-        let sense_match = entry.senses.iter().any(|s| {
-            s.register
-                .as_deref()
-                .is_some_and(|r| field_has_facet_token(r, register))
-        });
-        if !entry_match && !sense_match {
-            return false;
-        }
-    }
-    true
 }
 
 fn v1_entry_to_compact(entry: &CompiledEntry) -> CompactEntry {

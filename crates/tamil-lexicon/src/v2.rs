@@ -216,7 +216,14 @@ pub struct CompactEntry {
 impl CompactEntry {
     /// Returns a concise preview gloss (prefers English gloss/def, falls back to Tamil gloss/def).
     pub fn preview_gloss(&self) -> Option<String> {
-        for sense in &self.senses {
+        self.preview_gloss_where(|_| true)
+    }
+
+    pub(crate) fn preview_gloss_where(
+        &self,
+        mut predicate: impl FnMut(&CompactSense) -> bool,
+    ) -> Option<String> {
+        for sense in self.senses.iter().filter(|sense| predicate(sense)) {
             if let Some(g) = sense.gloss_en.as_deref().filter(|s| !s.is_empty()) {
                 return Some(truncate_chars(g, 96));
             }
@@ -926,7 +933,7 @@ fn inflate_bytes(compressed: &[u8], expected_raw_len: u32) -> Result<Vec<u8>, St
 const BLOCK_CACHE_CAPACITY: usize = 32;
 
 /// First Tamil independent vowel (`அ`, `U+0B85`), used as default browse start on empty prefix.
-const TAMIL_LETTER_START: &str = "\u{0B85}";
+pub(crate) const TAMIL_LETTER_START: &str = "\u{0B85}";
 
 type BlockCache = Arc<RwLock<VecDeque<(u32, Arc<[u8]>)>>>;
 
@@ -1034,7 +1041,7 @@ impl CompactPackView {
 
         validate_v2_layout(&header, bytes.len())?;
 
-        // Verify full-file SHA-256 checksum.
+        // Verify the pack digest, excluding its own header slot.
         let mut hasher = Sha256::new();
         hasher.update(&bytes[..CHECKSUM_OFFSET_V2]);
         hasher.update(&bytes[HEADER_SIZE_V2..]);
@@ -1673,19 +1680,22 @@ impl CompactPackView {
         blocks: &[u8],
         block_idx: u32,
     ) -> Result<Arc<[u8]>, String> {
-        if let Ok(guard) = self.block_cache.read() {
-            if let Some((_, cached)) = guard.iter().find(|(idx, _)| *idx == block_idx) {
-                return Ok(Arc::clone(cached));
+        if let Ok(mut cache) = self.block_cache.write() {
+            if let Some(index) = cache.iter().position(|(idx, _)| *idx == block_idx) {
+                let block = cache.remove(index).expect("located cached block");
+                let bytes = Arc::clone(&block.1);
+                cache.push_back(block);
+                return Ok(bytes);
             }
         }
         let raw: Arc<[u8]> = decode_block_from_slices(block_index, blocks, block_idx)?.into();
-        if let Ok(mut guard) = self.block_cache.write() {
-            if !guard.iter().any(|(idx, _)| *idx == block_idx) {
-                if guard.len() >= BLOCK_CACHE_CAPACITY {
-                    guard.pop_front();
-                }
-                guard.push_back((block_idx, Arc::clone(&raw)));
+        if let Ok(mut cache) = self.block_cache.write() {
+            if let Some(index) = cache.iter().position(|(idx, _)| *idx == block_idx) {
+                cache.remove(index);
+            } else if cache.len() >= BLOCK_CACHE_CAPACITY {
+                cache.pop_front();
             }
+            cache.push_back((block_idx, Arc::clone(&raw)));
         }
         Ok(raw)
     }
@@ -2109,6 +2119,31 @@ mod tests {
             .search_english("liquid cascade", 10)
             .expect("union fallback");
         assert_eq!(fallback.len(), 2);
+
+        // Simulate a full cache and access its oldest block before loading block zero.
+        let capacity = u32::try_from(BLOCK_CACHE_CAPACITY).unwrap();
+        view.block_cache.write().unwrap().clear();
+        view.block_cache
+            .write()
+            .unwrap()
+            .extend((1..=capacity).map(|id| (id, Arc::<[u8]>::from([0]))));
+        view.get_or_decode_block(&[], &[], 1).unwrap();
+        let block_index = slice_section(
+            &view.bytes,
+            view.header.block_index_offset,
+            view.header.block_index_len,
+        )
+        .unwrap();
+        let blocks = slice_section(
+            &view.bytes,
+            view.header.blocks_offset,
+            view.header.blocks_len,
+        )
+        .unwrap();
+        view.get_or_decode_block(block_index, blocks, 0).unwrap();
+        let cache = view.block_cache.read().unwrap();
+        assert!(cache.iter().any(|(id, _)| *id == 1));
+        assert!(!cache.iter().any(|(id, _)| *id == 2));
     }
 
     #[test]

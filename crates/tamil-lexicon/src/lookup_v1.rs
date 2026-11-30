@@ -158,24 +158,12 @@ pub fn lookup_in_views<'a>(
 /// Runs exact lookup over already-resolved pack views matching `selected`.
 pub fn lookup_with_validated_packs<'a>(
     input: &str,
-    selected: &[String],
+    _selected: &[String],
     region_filter: Option<&str>,
     register_filter: Option<&str>,
     views: &[(&str, &'a CompiledPackView<'a>)],
 ) -> Result<LookupResponse, String> {
-    let mut opened = Vec::with_capacity(selected.len());
-    for (pack_id, view) in views {
-        let meta = view.metadata_ref()?;
-        if meta.pack_id != *pack_id {
-            return Err("lexicon: incompatible pack versions".to_owned());
-        }
-        opened.push(OpenedPack {
-            id: (*pack_id).to_owned(),
-            meta,
-            view,
-        });
-    }
-
+    let opened = open_views(views)?;
     let region_parents = validate_pack_compatibility(&opened)?;
     validate_filter_codes(&opened, &region_parents, region_filter, register_filter)?;
 
@@ -222,6 +210,31 @@ pub fn lookup_with_validated_packs<'a>(
         packs: pack_infos,
         entries,
     })
+}
+
+fn open_views<'a>(
+    views: &[(&str, &'a CompiledPackView<'a>)],
+) -> Result<Vec<OpenedPack<'a>>, String> {
+    let mut opened = Vec::with_capacity(views.len());
+    for (pack_id, view) in views {
+        let meta = view.metadata_ref()?;
+        if meta.pack_id != *pack_id {
+            return Err("lexicon: incompatible pack versions".to_owned());
+        }
+        opened.push(OpenedPack {
+            id: (*pack_id).to_owned(),
+            meta,
+            view,
+        });
+    }
+
+    Ok(opened)
+}
+
+pub(crate) fn validate_v1_compatibility<'a>(
+    views: &[(&str, &'a CompiledPackView<'a>)],
+) -> Result<(), String> {
+    validate_pack_compatibility(&open_views(views)?).map(|_| ())
 }
 
 fn dataset_version_compat_key(version: &str) -> Result<&str, String> {

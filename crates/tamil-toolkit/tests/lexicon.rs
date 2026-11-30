@@ -1363,6 +1363,18 @@ fn synthetic_multipack_dedup_and_incompatible_pack_versions() {
         vec!["ent_m.1", "ent_m.2"]
     );
 
+    use tamil_lexicon::{LexiconStore, PackRegistry, QueryScope};
+    let mut registry = PackRegistry::new();
+    registry.load_pack_bytes(core_bytes.clone()).unwrap();
+    registry.load_pack_bytes(term_bytes.clone()).unwrap();
+    assert_eq!(
+        registry
+            .lookup_compact(&shared.headword, &QueryScope::default())
+            .unwrap()
+            .total_entries,
+        2
+    );
+
     // Conflicting revision on same entry_id -> "lexicon: incompatible pack versions"
     let mut shared_conflict = shared.clone();
     shared_conflict.revision = rev_b;
@@ -1376,6 +1388,15 @@ fn synthetic_multipack_dedup_and_incompatible_pack_versions() {
         1,
     );
     let term_conflict_bytes = build_synthetic_tlpack(&term_conflict_meta, &term_conflict_entries);
+    registry
+        .load_pack_bytes(term_conflict_bytes.clone())
+        .unwrap();
+    assert_eq!(
+        registry
+            .lookup_compact(&shared.headword, &QueryScope::default())
+            .unwrap_err(),
+        "lexicon: incompatible pack versions"
+    );
     let term_conflict_view = CompiledPackView::parse(&term_conflict_bytes).unwrap();
     let err = lookup_in_views(
         &LookupRequest {
@@ -1411,6 +1432,83 @@ fn synthetic_multipack_dedup_and_incompatible_pack_versions() {
     )
     .unwrap_err();
     assert_eq!(err_ver, "lexicon: incompatible pack versions");
+}
+
+#[test]
+fn runtime_v1_pagination_and_relations() {
+    use tamil_lexicon::{LexiconStore, PackRegistry, PrefixSearchOptions, QueryScope};
+
+    let mut entries: Vec<_> = (0..70)
+        .map(|i| {
+            sample_entry(
+                &format!("ent_v1.{i}"),
+                &"1".repeat(64),
+                &format!("\u{0B85}{i:02}"),
+                scope_unknown(),
+                register_unknown(),
+                vec![sample_sense(
+                    &format!("sen_v1.{i}"),
+                    1,
+                    "example",
+                    scope_unknown(),
+                    register_unknown(),
+                    vec![],
+                )],
+                false,
+            )
+        })
+        .collect();
+    entries[0].senses[0].relations.push(Relation {
+        relation_id: "rel_v1.1".into(),
+        code: "synonym".into(),
+        directionality: "undirected".into(),
+        source: Endpoint {
+            kind: "sense".into(),
+            id: "sen_v1.0".into(),
+        },
+        target: Endpoint {
+            kind: "entry".into(),
+            id: "ent_v1.1".into(),
+        },
+        provenance: vec![sample_provenance("rel1", true)],
+    });
+    let mut meta = sample_meta("core", &entries, vec![], vec![], "0.1.0+synth", 1);
+    meta.relation_count = 1;
+    let bytes = build_synthetic_tlpack(&meta, &entries);
+    let mut registry = PackRegistry::new();
+    registry.load_pack_bytes(bytes).unwrap();
+    let mut options = PrefixSearchOptions {
+        limit: 25,
+        ..Default::default()
+    };
+    let mut found = Vec::new();
+    loop {
+        let page = registry.prefix_search("\u{0B85}", &options).unwrap();
+        found.extend(page.hits.into_iter().map(|hit| hit.headword));
+        if !page.has_more {
+            break;
+        }
+        let next = page.next_cursor.expect("continuing cursor");
+        assert_ne!(Some(&next), options.after_key.as_ref());
+        options.after_key = Some(next);
+    }
+    assert_eq!(
+        found,
+        entries
+            .iter()
+            .map(|entry| entry.headword.clone())
+            .collect::<Vec<_>>()
+    );
+
+    let relations = registry
+        .lookup_relations(&entries[0].headword, &QueryScope::default())
+        .unwrap();
+    assert_eq!(relations.relations.len(), 1);
+    assert_eq!(relations.relations[0].target_headword, entries[1].headword);
+    assert_eq!(
+        relations.relations[0].source_locator,
+        entries[0].senses[0].relations[0].provenance[0].locator
+    );
 }
 
 #[test]

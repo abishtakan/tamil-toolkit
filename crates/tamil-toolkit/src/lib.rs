@@ -2485,6 +2485,7 @@ fn execute_lexicon_search_english(request: &Value, input: &Value) -> Result<Valu
                     | "region"
                     | "register"
                     | "limit"
+                    | "after_key"
             );
             if !ok {
                 return Err("lexicon: invalid options".to_owned());
@@ -2519,11 +2520,16 @@ fn execute_lexicon_search_english(request: &Value, input: &Value) -> Result<Valu
             usize::try_from(n).map_err(|_| "lexicon: invalid limit".to_owned())?
         }
     };
+    let after_key = match merged_obj.get("after_key") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(cursor)) if !cursor.is_empty() => Some(cursor.clone()),
+        _ => return Err("lexicon: after_key must be a nonempty string".to_owned()),
+    };
     let res = lexicon::search_english_runtime(
         &query,
         &lexicon::PrefixSearchOptions {
             limit,
-            after_key: None,
+            after_key,
             scope,
         },
     )?;

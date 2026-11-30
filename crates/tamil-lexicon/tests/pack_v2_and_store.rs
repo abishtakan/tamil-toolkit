@@ -386,3 +386,316 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn definition_relations_respect_pack_scope_and_source() {
+    let open = sample_open_input();
+    let local = sample_local_input();
+    let word = &local.relations[0].source_headword;
+    let mut unrelated = sample_local_input();
+    unrelated.pack_id = "unrelated".into();
+    unrelated.relations[0].source_headword = "\u{0B85}".into();
+    unrelated.relations[0].source_locator = "other:1".into();
+
+    let mut registry = PackRegistry::default();
+    for pack in [&open, &local, &unrelated] {
+        registry
+            .load_pack_bytes(build_compact_pack(pack).unwrap())
+            .unwrap();
+    }
+    let scoped = registry
+        .define(
+            word,
+            &QueryScope {
+                packs: Some(vec![open.pack_id.clone()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(scoped.relations.synonyms.is_empty());
+    assert!(!scoped.has_local_historical);
+
+    let combined = registry.define(word, &QueryScope::default()).unwrap();
+    assert!(combined.has_local_historical);
+    assert!(combined
+        .sources
+        .iter()
+        .any(|source| source.pack_id == local.pack_id
+            && source.source_locator == local.relations[0].source_locator));
+    assert!(!combined
+        .sources
+        .iter()
+        .any(|source| source.pack_id == unrelated.pack_id));
+}
+
+#[test]
+fn sparse_filter_reaches_past_old_scan_budget() {
+    let mut input = sample_open_input();
+    input.build_folded_index = false;
+    input.entries = (0..=30_000)
+        .map(|i| CompactEntry {
+            entry_id: format!("sparse_{i:05}"),
+            headword: format!("\u{0B85}{i:05}"),
+            domain: (i == 30_000).then(|| "target domain".to_owned()),
+            ..Default::default()
+        })
+        .collect();
+    let mut registry = PackRegistry::new();
+    registry
+        .load_pack_bytes(build_compact_pack(&input).unwrap())
+        .unwrap();
+    let result = registry
+        .prefix_search(
+            "\u{0B85}",
+            &PrefixSearchOptions {
+                limit: 1,
+                scope: QueryScope {
+                    domain: Some("target domain".into()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(result.hits.len(), 1);
+    assert_eq!(result.hits[0].headword, "\u{0B85}30000");
+    assert!(!result.has_more);
+}
+
+#[test]
+fn english_search_pages_in_relevance_order() {
+    let mut input = sample_open_input();
+    input.entries = ["water bird", "water", "water tank"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, gloss)| CompactEntry {
+            entry_id: format!("english_{i}"),
+            headword: format!("\u{0B85}{i}"),
+            senses: vec![CompactSense {
+                gloss_en: Some(gloss.into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .collect();
+    let mut registry = PackRegistry::new();
+    registry
+        .load_pack_bytes(build_compact_pack(&input).unwrap())
+        .unwrap();
+    let mut options = PrefixSearchOptions {
+        limit: 1,
+        ..Default::default()
+    };
+    let first = registry.search_english("water", &options).unwrap();
+    assert_eq!(first.hits[0].headword, "\u{0B85}1");
+    assert!(first.has_more);
+    options.after_key = first.next_cursor;
+    options.limit = 2;
+    let next = registry.search_english("water", &options).unwrap();
+    let headwords: Vec<_> = next.hits.iter().map(|hit| hit.headword.as_str()).collect();
+    assert_eq!(headwords, ["\u{0B85}0", "\u{0B85}2"]);
+    assert!(!next.has_more);
+    assert!(next.next_cursor.is_none());
+}
+
+#[test]
+fn prefix_pages_keep_all_headwords_from_shared_variant_keys_and_packs() {
+    let alias = |id: &str, headword: &str, variant: &str| CompactEntry {
+        entry_id: id.into(),
+        headword: headword.into(),
+        forms: vec![CompactForm {
+            role: "variant".into(),
+            text: variant.into(),
+        }],
+        ..Default::default()
+    };
+    let mut first = sample_open_input();
+    first.entries = vec![
+        alias("al_01", "\u{0BB5}", "\u{0B85}1"),
+        alias("al_02", "\u{0B95}", "\u{0B85}2"),
+    ];
+    let mut second = sample_open_input();
+    second.pack_id = "second_test".into();
+    second.entries = vec![
+        alias("al_03", "\u{0BAE}", "\u{0B85}1"),
+        alias("al_04", "\u{0BA4}", "\u{0B85}3"),
+        alias("al_05", "\u{0BB5}", "\u{0B85}4"),
+    ];
+    let mut registry = PackRegistry::new();
+    for pack in [&first, &second] {
+        registry
+            .load_pack_bytes(build_compact_pack(pack).unwrap())
+            .unwrap();
+    }
+    for limit in [1, 2, 3] {
+        let mut options = PrefixSearchOptions {
+            limit,
+            ..Default::default()
+        };
+        let mut results = Vec::new();
+        loop {
+            let page = registry.prefix_search("\u{0B85}", &options).unwrap();
+            assert!(page.hits.len() <= limit);
+            results.extend(page.hits.into_iter().map(|hit| hit.headword));
+            if !page.has_more {
+                break;
+            }
+            let cursor = page.next_cursor.expect("continuation");
+            assert_ne!(Some(&cursor), options.after_key.as_ref());
+            options.after_key = Some(cursor);
+        }
+        assert_eq!(results, ["\u{0BAE}", "\u{0BB5}", "\u{0B95}", "\u{0BA4}"]);
+    }
+}
+
+#[test]
+fn definition_relation_category_is_preserved() {
+    let open = sample_open_input();
+    let mut local = sample_local_input();
+    local.pack_id = "local_relations".into();
+    let word = &local.relations[0].source_headword;
+    let mut registry = PackRegistry::new();
+    for pack in [&open, &local] {
+        registry
+            .load_pack_bytes(build_compact_pack(pack).unwrap())
+            .unwrap();
+    }
+    let dictionary = registry
+        .define(
+            word,
+            &QueryScope {
+                category: Some(LexiconCategory::Dictionary),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(dictionary.status, LookupStatus::Matched);
+    assert!(dictionary.relations.related.is_empty());
+    assert!(!dictionary.has_local_historical);
+    let relations = registry
+        .define(
+            word,
+            &QueryScope {
+                category: Some(LexiconCategory::Relations),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(relations.relations.related.len(), 1);
+    assert!(relations.has_local_historical);
+}
+
+#[test]
+fn facet_filters_match_one_sense_with_entry_fallback() {
+    let mut input = sample_open_input();
+    let word = "\u{0B85}";
+    input.entries = vec![CompactEntry {
+        entry_id: "facets_01".into(),
+        headword: word.into(),
+        register: Some("formal".into()),
+        senses: vec![
+            CompactSense {
+                gloss_en: Some("water".into()),
+                domain: Some("physics".into()),
+                region: Some("TN".into()),
+                ..Default::default()
+            },
+            CompactSense {
+                gloss_en: Some("plant".into()),
+                domain: Some("botany".into()),
+                region: Some("SL".into()),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    }];
+    let mut registry = PackRegistry::new();
+    registry
+        .load_pack_bytes(build_compact_pack(&input).unwrap())
+        .unwrap();
+    let mut options = PrefixSearchOptions {
+        scope: QueryScope {
+            domain: Some("physics".into()),
+            region: Some("SL".into()),
+            register: Some("formal".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert_eq!(
+        registry
+            .lookup_compact(word, &options.scope)
+            .unwrap()
+            .status,
+        LookupStatus::NotFound
+    );
+    assert!(registry
+        .prefix_search(word, &options)
+        .unwrap()
+        .hits
+        .is_empty());
+    assert!(registry
+        .search_english("water", &options)
+        .unwrap()
+        .hits
+        .is_empty());
+    options.scope.domain = Some("botany".into());
+    let botanical = registry.prefix_search(word, &options).unwrap();
+    assert_eq!(botanical.hits[0].preview_gloss.as_deref(), Some("plant"));
+
+    options.scope.domain = Some("physics".into());
+    options.scope.region = Some("TN".into());
+    let definition = registry.define(word, &options.scope).unwrap();
+    assert_eq!(
+        definition
+            .meanings_en
+            .iter()
+            .map(|meaning| meaning.text.as_str())
+            .collect::<Vec<_>>(),
+        ["water"]
+    );
+    assert_eq!(
+        registry
+            .search_english("water", &options)
+            .unwrap()
+            .hits
+            .len(),
+        1
+    );
+    assert!(registry
+        .search_english("plant", &options)
+        .unwrap()
+        .hits
+        .is_empty());
+}
+
+#[test]
+fn english_fallback_ranks_token_overlap_across_packs() {
+    let mut registry = PackRegistry::new();
+    for (id, suffix, gloss) in [("core_test", 0, "fish"), ("other", 9, "red bird")] {
+        let mut input = sample_open_input();
+        input.pack_id = id.into();
+        input.entries = vec![CompactEntry {
+            entry_id: format!("{id}_01"),
+            headword: format!("\u{0B85}{suffix}"),
+            senses: vec![CompactSense {
+                gloss_en: Some(gloss.into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }];
+        registry
+            .load_pack_bytes(build_compact_pack(&input).unwrap())
+            .unwrap();
+    }
+    let mut options = PrefixSearchOptions {
+        limit: 1,
+        ..Default::default()
+    };
+    let first = registry.search_english("red bird fish", &options).unwrap();
+    assert_eq!(first.hits[0].headword, "\u{0B85}9");
+    options.after_key = first.next_cursor;
+    let second = registry.search_english("red bird fish", &options).unwrap();
+    assert_eq!(second.hits[0].headword, "\u{0B85}0");
+    assert!(!second.has_more);
+}

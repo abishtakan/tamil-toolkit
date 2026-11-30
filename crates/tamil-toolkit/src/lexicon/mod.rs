@@ -75,8 +75,8 @@ pub fn load_profile_from_dir(
 
 /// Initializes the runtime registry with `profile` from `dir` (or auto-discovered pack directory).
 ///
-/// When `replace` is `true`, clears previously mounted packs first so the registry reflects
-/// exactly the requested profile.
+/// When `replace` is `true`, a successful load replaces the mounted packs with
+/// exactly the requested profile. Failed loads preserve the existing registry.
 pub fn init_runtime(
     profile: LexiconProfile,
     dir: Option<&Path>,
@@ -92,10 +92,12 @@ pub fn init_runtime(
     let mut guard = runtime_registry_lock()
         .write()
         .map_err(|_| "lexicon: runtime registry lock poisoned".to_owned())?;
-    if replace {
-        guard.clear();
-    }
-    let loaded = guard.load_profile_from_dir(&resolved, profile)?;
+    let mut staged = if replace {
+        PackRegistry::new()
+    } else {
+        guard.clone()
+    };
+    let loaded = staged.load_profile_from_dir(&resolved, profile)?;
     if loaded.is_empty() {
         return Err(format!(
             "lexicon: no packs matching profile '{}' in '{}'",
@@ -103,6 +105,7 @@ pub fn init_runtime(
             resolved.display()
         ));
     }
+    *guard = staged;
     Ok((resolved, loaded))
 }
 

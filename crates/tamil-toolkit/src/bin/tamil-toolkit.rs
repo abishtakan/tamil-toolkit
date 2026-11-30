@@ -1300,7 +1300,7 @@ SUBCOMMANDS:
                 Raw entry lookup over external TMLPACK1/TMLPACK2 packs (auto-discovers packs if --pack-dir omitted)
     search <PREFIX> [--profile open-lite|open|local|full] [--category CAT] [--pack-dir DIR] [--pack ID]... [--tier open|local|all] [--pos POS] [--domain DOM] [--region ID] [--register ID] [--folded] [--limit N] [--after KEY]
                 FST prefix search / autocomplete over external packs with cursor pagination
-    search-en <QUERY> [--profile open-lite|open|local|full] [--category CAT] [--pack-dir DIR] [--pack ID]... [--tier open|local|all] [--pos POS] [--domain DOM] [--region ID] [--register ID] [--limit N] [--json]
+    search-en <QUERY> [--profile open-lite|open|local|full] [--category CAT] [--pack-dir DIR] [--pack ID]... [--tier open|local|all] [--pos POS] [--domain DOM] [--region ID] [--register ID] [--limit N] [--after KEY] [--json]
                 Reverse English-to-Tamil gloss/definition search over external TMLPACK2 packs
     pull [--profile open-lite|open|full|local] [--pack ID]... [--dir DIR] [--manifest-url URL] [--force]
                 Download and SHA-256-verify .tlpack v2 bundles using curl
@@ -2272,14 +2272,16 @@ fn verify_pack_bytes_and_checksum(
     Ok(summary)
 }
 
+fn install_staging_path(dest: &Path) -> PathBuf {
+    let mut name = dest.as_os_str().to_owned();
+    name.push(format!(".{}.tmp", std::process::id()));
+    PathBuf::from(name)
+}
+
 fn atomic_replace_file(tmp: &Path, dest: &Path) -> Result<(), String> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)
             .map_err(|err| format!("failed to create '{}': {err}", parent.display()))?;
-    }
-    if dest.exists() {
-        fs::remove_file(dest)
-            .map_err(|err| format!("failed to replace '{}': {err}", dest.display()))?;
     }
     fs::rename(tmp, dest).map_err(|err| {
         format!(
@@ -2371,7 +2373,8 @@ fn handle_lexicon_pull(args: &[String]) {
         exit(1);
     }
 
-    let manifest_tmp = target_dir.join("MANIFEST.json.tmp");
+    let manifest_dest = target_dir.join("MANIFEST.json");
+    let manifest_tmp = install_staging_path(&manifest_dest);
     if let Err(err) = run_curl_download(&manifest_url, &manifest_tmp) {
         let _ = fs::remove_file(&manifest_tmp);
         eprintln!("Error fetching manifest: {err}");
@@ -2444,101 +2447,76 @@ fn handle_lexicon_pull(args: &[String]) {
         exit(1);
     }
 
-    for item in selected {
-        let rel_file = item["file"].as_str().unwrap_or_else(|| {
-            let _ = fs::remove_file(&manifest_tmp);
-            eprintln!("Error: Manifest pack entry missing 'file'.");
-            exit(1);
-        });
-        let summary = &item["summary"];
-        let pack_id = summary["pack_id"].as_str().unwrap_or("unknown");
-        let expected_sha = summary["checksum_sha256"].as_str().unwrap_or_else(|| {
-            let _ = fs::remove_file(&manifest_tmp);
-            eprintln!("Error: Manifest entry for '{pack_id}' missing 'checksum_sha256'.");
-            exit(1);
-        });
-        let expected_file_sha = item.get("file_sha256").and_then(serde_json::Value::as_str);
-        let rel_path = validate_safe_rel_path(rel_file).unwrap_or_else(|err| {
-            let _ = fs::remove_file(&manifest_tmp);
-            eprintln!("Error: {err}");
-            exit(1);
-        });
-        let dest = target_dir.join(&rel_path);
-
-        if dest.is_file() && !force {
-            if let Ok(existing_bytes) = fs::read(&dest) {
-                if verify_pack_bytes_and_checksum(&existing_bytes, expected_sha, expected_file_sha)
-                    .is_ok()
-                {
-                    println!(
-                        "Skipping {pack_id} (already up to date at {})",
-                        dest.display()
-                    );
-                    continue;
+    let mut staged = Vec::new();
+    let result = (|| -> Result<(), String> {
+        for item in selected {
+            let rel_file = item["file"]
+                .as_str()
+                .ok_or("manifest pack entry missing 'file'")?;
+            let summary = &item["summary"];
+            let pack_id = summary["pack_id"]
+                .as_str()
+                .ok_or("manifest pack entry missing pack_id")?;
+            let expected_sha = summary["checksum_sha256"]
+                .as_str()
+                .ok_or_else(|| format!("manifest entry for '{pack_id}' missing checksum_sha256"))?;
+            let expected_file_sha = item.get("file_sha256").and_then(serde_json::Value::as_str);
+            let dest = target_dir.join(validate_safe_rel_path(rel_file)?);
+            let verify = |file: &Path| {
+                let bytes =
+                    fs::read(file).map_err(|err| format!("reading '{}': {err}", file.display()))?;
+                let verified =
+                    verify_pack_bytes_and_checksum(&bytes, expected_sha, expected_file_sha)?;
+                if verified.pack_id != pack_id {
+                    return Err(format!(
+                        "expected pack '{pack_id}', got '{}'",
+                        verified.pack_id
+                    ));
                 }
+                Ok(verified)
+            };
+            if !force && dest.is_file() && verify(&dest).is_ok() {
+                println!(
+                    "Skipping {pack_id} (already up to date at {})",
+                    dest.display()
+                );
+                continue;
             }
-        }
 
-        let tmp_dest = PathBuf::from(format!("{}.tmp", dest.display()));
-        let explicit_url = item.get("url").and_then(serde_json::Value::as_str);
-        let candidate_urls = manifest_pack_urls(&manifest_url, rel_file, explicit_url);
-        let mut last_err = String::new();
-        let mut downloaded = false;
-        for url in &candidate_urls {
-            match run_curl_download(url, &tmp_dest) {
-                Ok(()) => {
-                    downloaded = true;
+            let tmp_dest = install_staging_path(&dest);
+            let explicit_url = item.get("url").and_then(serde_json::Value::as_str);
+            let mut outcome = Err("no download URL".to_owned());
+            for url in manifest_pack_urls(&manifest_url, rel_file, explicit_url) {
+                outcome = run_curl_download(&url, &tmp_dest).and_then(|()| verify(&tmp_dest));
+                if outcome.is_ok() {
                     break;
                 }
-                Err(err) => {
-                    last_err = err;
-                }
             }
-        }
-        if !downloaded {
-            let _ = fs::remove_file(&tmp_dest);
-            let _ = fs::remove_file(&manifest_tmp);
-            eprintln!("Error downloading pack '{pack_id}': {last_err}");
-            exit(1);
+            let verified = outcome.map_err(|err| {
+                let _ = fs::remove_file(&tmp_dest);
+                format!("downloading or verifying pack '{pack_id}': {err}")
+            })?;
+            staged.push((tmp_dest, dest, verified));
         }
 
-        let bytes = fs::read(&tmp_dest).unwrap_or_else(|err| {
-            let _ = fs::remove_file(&tmp_dest);
-            let _ = fs::remove_file(&manifest_tmp);
-            eprintln!(
-                "Error reading downloaded pack '{}': {err}",
-                tmp_dest.display()
+        for (tmp_dest, dest, verified) in &staged {
+            atomic_replace_file(tmp_dest, dest)?;
+            println!(
+                "Installed {} ({} entries, {} bytes) -> {}",
+                verified.pack_id,
+                verified.entry_count,
+                verified.byte_len,
+                dest.display()
             );
-            exit(1);
-        });
-        let verified_summary =
-            match verify_pack_bytes_and_checksum(&bytes, expected_sha, expected_file_sha) {
-                Ok(s) => s,
-                Err(err) => {
-                    let _ = fs::remove_file(&tmp_dest);
-                    let _ = fs::remove_file(&manifest_tmp);
-                    eprintln!("Error verifying downloaded pack '{pack_id}': {err}");
-                    exit(1);
-                }
-            };
-        if let Err(err) = atomic_replace_file(&tmp_dest, &dest) {
-            let _ = fs::remove_file(&tmp_dest);
-            let _ = fs::remove_file(&manifest_tmp);
-            eprintln!("Error installing pack '{pack_id}': {err}");
-            exit(1);
         }
-        println!(
-            "Installed {} ({} entries, {} bytes) -> {}",
-            verified_summary.pack_id,
-            verified_summary.entry_count,
-            verified_summary.byte_len,
-            dest.display()
-        );
-    }
-
-    if let Err(err) = atomic_replace_file(&manifest_tmp, &target_dir.join("MANIFEST.json")) {
+        atomic_replace_file(&manifest_tmp, &manifest_dest)
+    })();
+    if let Err(err) = result {
+        for (tmp_dest, _, _) in &staged {
+            let _ = fs::remove_file(tmp_dest);
+        }
         let _ = fs::remove_file(&manifest_tmp);
-        eprintln!("Error saving MANIFEST.json: {err}");
+        eprintln!("Error installing lexicon packs: {err}");
         exit(1);
     }
 }
@@ -2850,6 +2828,7 @@ fn handle_lexicon_search_en(args: &[String]) {
     let mut region: Option<String> = None;
     let mut register: Option<String> = None;
     let mut limit: Option<u64> = None;
+    let mut after_key = None;
     let mut json_mode = false;
 
     let mut i = 0usize;
@@ -2909,6 +2888,10 @@ fn handle_lexicon_search_en(args: &[String]) {
                 }));
                 i += 2;
             }
+            "--after" if i + 1 < args.len() => {
+                after_key = Some(args[i + 1].clone());
+                i += 2;
+            }
             "--json" => {
                 json_mode = true;
                 i += 1;
@@ -2959,6 +2942,10 @@ fn handle_lexicon_search_en(args: &[String]) {
     }
     if let Some(l) = limit {
         req.insert("limit".to_owned(), json!(l));
+    }
+
+    if let Some(key) = after_key {
+        req.insert("after_key".to_owned(), json!(key));
     }
 
     if json_mode {
@@ -3039,5 +3026,30 @@ fn main() {
             print_usage();
             exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod installer_tests {
+    use super::*;
+
+    #[test]
+    fn failed_rename_keeps_installed_file() {
+        let dir = std::env::temp_dir().join(format!("tamil-install-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let installed = dir.join("MANIFEST.json");
+        let staging = install_staging_path(&installed);
+        fs::write(&installed, b"original").unwrap();
+
+        assert!(atomic_replace_file(&staging, &installed).is_err());
+        assert_eq!(fs::read(&installed).unwrap(), b"original");
+
+        fs::write(&staging, b"replacement").unwrap();
+        atomic_replace_file(&staging, &installed).unwrap();
+        assert_eq!(fs::read(&installed).unwrap(), b"replacement");
+        assert!(!staging.exists());
+
+        fs::remove_file(&installed).unwrap();
+        fs::remove_dir(&dir).unwrap();
     }
 }
