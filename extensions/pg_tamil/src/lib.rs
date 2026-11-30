@@ -73,18 +73,12 @@ fn init_impl(dir: Option<&str>, profile: Option<&str>) -> Result<String, String>
     let resolved_dir = match dir.map(str::trim).filter(|s| !s.is_empty()) {
         Some(raw) => PathBuf::from(raw),
         None => auto_discover_pack_dir().ok_or_else(|| {
-            "pg_tamil: no .tlpack directory found (set TAMIL_LEXICON_DIR or pass dir)"
-                .to_owned()
+            "pg_tamil: no .tlpack directory found (set TAMIL_LEXICON_DIR or pass dir)".to_owned()
         })?,
     };
 
-    let mut guard = registry_lock()
-        .write()
-        .map_err(|_| "pg_tamil: lexicon registry lock poisoned".to_owned())?;
-    guard.registry.clear();
-    let loaded = guard
-        .registry
-        .load_profile_from_dir(&resolved_dir, parsed_profile)?;
+    let mut replacement = PackRegistry::new();
+    let loaded = replacement.load_profile_from_dir(&resolved_dir, parsed_profile)?;
     if loaded.is_empty() {
         return Err(format!(
             "pg_tamil: no packs matching profile '{}' in '{}'",
@@ -92,14 +86,12 @@ fn init_impl(dir: Option<&str>, profile: Option<&str>) -> Result<String, String>
             resolved_dir.display()
         ));
     }
-    guard.initialized = true;
-
     let total_entries: u64 = loaded.iter().map(|p| u64::from(p.entry_count)).sum();
     let total_senses: u64 = loaded.iter().map(|p| u64::from(p.sense_count)).sum();
     let total_relations: u64 = loaded.iter().map(|p| u64::from(p.relation_count)).sum();
     let total_bytes: usize = loaded.iter().map(|p| p.byte_len).sum();
 
-    serialize_json(&json!({
+    let result = serialize_json(&json!({
         "directory": resolved_dir.to_string_lossy(),
         "profile": parsed_profile.as_str(),
         "pack_count": loaded.len(),
@@ -108,7 +100,13 @@ fn init_impl(dir: Option<&str>, profile: Option<&str>) -> Result<String, String>
         "total_relations": total_relations,
         "total_bytes": total_bytes,
         "loaded": loaded,
-    }))
+    }))?;
+    let mut guard = registry_lock()
+        .write()
+        .map_err(|_| "pg_tamil: lexicon registry lock poisoned".to_owned())?;
+    guard.registry = replacement;
+    guard.initialized = true;
+    Ok(result)
 }
 
 fn stats_impl() -> Result<String, String> {
@@ -132,11 +130,16 @@ fn define_impl(word: &str, folded: Option<bool>) -> Result<String, String> {
     serialize_json(&def)
 }
 
-fn search_impl(prefix: &str, limit: Option<i32>, folded: Option<bool>) -> Result<String, String> {
+fn search_impl(
+    prefix: &str,
+    limit: Option<i32>,
+    folded: Option<bool>,
+    after_key: Option<&str>,
+) -> Result<String, String> {
     ensure_registry_ready()?;
     let options = PrefixSearchOptions {
         limit: parse_limit(limit)?,
-        after_key: None,
+        after_key: after_key.map(str::to_owned),
         scope: QueryScope {
             folded: folded.unwrap_or(false),
             ..QueryScope::default()
@@ -149,11 +152,15 @@ fn search_impl(prefix: &str, limit: Option<i32>, folded: Option<bool>) -> Result
     serialize_json(&res)
 }
 
-fn search_english_impl(query: &str, limit: Option<i32>) -> Result<String, String> {
+fn search_english_impl(
+    query: &str,
+    limit: Option<i32>,
+    after_key: Option<&str>,
+) -> Result<String, String> {
     ensure_registry_ready()?;
     let options = PrefixSearchOptions {
         limit: parse_limit(limit)?,
-        after_key: None,
+        after_key: after_key.map(str::to_owned),
         scope: QueryScope::default(),
     };
     let guard = registry_lock()
@@ -192,11 +199,26 @@ fn tamil_define(word: &str, folded: Option<bool>) -> String {
 /// Runs FST prefix search (exact NFC or Mayangoli `folded`) and returns JSON `LexiconPrefixSearchResult`.
 #[pg_extern]
 fn tamil_lexicon_search(prefix: &str, limit: Option<i32>, folded: Option<bool>) -> String {
-    unwrap_or_pg_error(search_impl(prefix, limit, folded))
+    unwrap_or_pg_error(search_impl(prefix, limit, folded, None))
 }
 
 /// Runs reverse English-to-Tamil gloss/definition search and returns JSON `LexiconPrefixSearchResult`.
 #[pg_extern]
 fn tamil_lexicon_search_english(query: &str, limit: Option<i32>) -> String {
-    unwrap_or_pg_error(search_english_impl(query, limit))
+    unwrap_or_pg_error(search_english_impl(query, limit, None))
+}
+
+#[pg_extern(name = "tamil_lexicon_search")]
+fn tamil_lexicon_search_after(
+    prefix: &str,
+    limit: Option<i32>,
+    folded: Option<bool>,
+    after_key: &str,
+) -> String {
+    unwrap_or_pg_error(search_impl(prefix, limit, folded, Some(after_key)))
+}
+
+#[pg_extern(name = "tamil_lexicon_search_english")]
+fn tamil_lexicon_search_english_after(query: &str, limit: Option<i32>, after_key: &str) -> String {
+    unwrap_or_pg_error(search_english_impl(query, limit, Some(after_key)))
 }

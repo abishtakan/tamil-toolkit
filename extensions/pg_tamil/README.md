@@ -63,6 +63,10 @@ Rust/Python/WASM/Dart SDKs does not require a PostgreSQL toolchain.
 - `tamil_lexicon_search_english(query TEXT, limit INT DEFAULT 25) -> TEXT`
   Runs reverse English-to-Tamil gloss/definition search and returns JSON `LexiconPrefixSearchResult`.
 
+Both search functions also accept an additional final `after_key TEXT`
+argument. Pass the previous response's `next_cursor` unchanged to continue.
+A failed `tamil_lexicon_init` leaves any previously mounted packs available.
+
 ## SQL Query Examples
 
 ```sql
