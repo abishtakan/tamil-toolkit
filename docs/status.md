@@ -1,5 +1,140 @@
 # Project handoff
 
+## Shared-meaning spacing review (Unreleased)
+
+- Reviewed 620 groups with shared normalized meaning text. Aligned 22 entries
+  backed by two source collections or a pinned Tamil Wiktionary redirect.
+  The [cleanup log](audits/lexicon-spacing-cleanup.md#shared-meaning-spacing-review)
+  links to the source ledger and rollback steps.
+- The rescan found 598 shared-meaning groups and 3,074 spacing groups overall.
+  All 44 exact lookup checks passed and the local Playground served the
+  rebuilt manifest.
+- The alias follow-up indexes the original spelling on each recorded witness.
+  With both tiers enabled, either spelling finds both tiers for the reviewed
+  redirect entry.
+
+## Corroborated spacing review (Unreleased)
+
+- Aligned 239 historical headwords using a verified primary lemma or
+  terminology witness. The [cleanup log](audits/lexicon-spacing-cleanup.md#corroborated-spacing-review)
+  records the matching criteria, source ledger and rollback steps.
+- The rescan found 3,095 remaining spacing groups across 12 packs. The pack
+  quality gate and all 478 pack-scoped lookups passed. The local Playground
+  served the rebuilt manifest.
+
+## Identical sense cleanup (Unreleased)
+
+- Consolidated 76 duplicate senses in five packs. The rebuild omits 42
+  redundant entries and keeps alternate spellings searchable.
+- The [cleanup log](audits/lexicon-spacing-cleanup.md#identical-sense-cleanup)
+  links to the full source ledger and rollback steps.
+
+## Follow-up spacing review (Unreleased)
+
+- The [spacing cleanup log](audits/lexicon-spacing-cleanup.md) records each
+  pass, exact batch membership, source evidence, verification and rollback.
+- Corrected 477 more generated phrase source rows. Of those, 471 have a
+  unique terminology witness with matching Tamil scalars and transliteration
+  apart from spaces. Six have matching domains and transliterations with
+  corroborated gloss variations. The correction table now covers 3,376 rows.
+- The rebuilt packs pass the quality gate with 274,100 entries and all
+  307,243 historical rows accounted for. Eleven organizer tests,
+  `just agent-post-edit`, and 954 Node/WASM exact lookups passed. The
+  Playground served the updated manifest.
+- The follow-up audit found 3,361 residual spacing groups across all packs,
+  including 919 involving `local_phrases`. Lists are in
+  `target/lexicon/duplicate-audit-follow-up/`.
+
+## Phrase source spacing corrections (Unreleased)
+
+- Confirmed generated deconstruction rows in the historical phrase source
+  have spacing differences from the terminology source. Added 2,899 additional
+  row corrections in `lexicon/phrase-spacing-corrections.csv`, alongside four
+  overlapping phrase rows already covered by the seven earlier reviewed groups.
+- The organizer validates each phrase and terminology witness against frozen
+  source IDs, spellings, glosses, domains and source pins, then corrects phrase
+  source fields before entry construction. The attested terminology spelling
+  and transliteration are used, with original spellings retained as raw source
+  forms and exact lookup variants. Frozen source snapshots retain their hashes.
+- Rebuilt and synced all 12 packs to the Playground. Quality gate retained
+  274,100 entries and exact accounting for 307,243 historical rows. Eleven
+  organizer tests, 5,798 real Node/WASM lookups, and `just agent-post-edit` passed.
+- Post-correction inventory has 3,838 spacing groups, including 907 with shared
+  meaning text. Evidence and updated lists are in
+  `target/lexicon/duplicate-audit-after-source-fix/README.md`.
+- Final gate components passed with 293 Rust tests, 529 harness tests, 40,551
+  active golden vectors in Rust/Python/WASM, and 40,586 WASM tests. The initial
+  WASM run timed out in a calendar convenience test; the unchanged complete
+  WASM suite passed on retry. Logs are in `target/lexicon/phrase-spacing-*.log`.
+
+## Whole dictionary duplicate inventory (before phrase corrections)
+
+- Audited all 274,100 entries in the 12 pre-correction packs against their manifest
+  entry counts. The inventory contains 6,721 remaining whitespace variant
+  groups, including 3,799 with a shared normalized meaning, and 24,809 repeated
+  NFC headwords. These categories overlap and require source and sense review.
+- Complete CSV lists, per-record provenance, snapshot hashes, and methodology
+  are in `target/lexicon/duplicate-audit/README.md`. The seven previously
+  corrected groups are listed separately. This audit makes no new merge decisions.
+
+## Reviewed technical spellings (Unreleased)
+
+- Seven spacing pairs from the historical phrase and terminology sources now
+  share display headwords without losing either source, sense, or searchable
+  spelling. The reviewed rows and frozen source checksums are recorded in
+  `lexicon/technical-spacing-reviews.toml`.
+- `just lexicon-build` rebuilt all 12 packs. The quality gate passed with
+  274,100 entries and all 307,243 historical source rows accounted for.
+  The local Playground serves the rebuilt manifest. The full `computer`
+  search verified all seven headwords and both source rows per pair.
+  Six organizer tests and 173 Playground tests passed.
+
+## Playground Vite config (Unreleased)
+
+- The Playground config uses an explicit TypeScript import and resolves build
+  paths from `import.meta.dirname` for native Vite config loading.
+- The native production build generated all nine SEO pages. Playground
+  type checking and 172 tests passed.
+
+## Lexicon audit fixes (Unreleased)
+
+- Follow-up fixes preserve all headwords sharing a prefix index key and avoid
+  repeating a headword through a later alias. Clearing Playground packs stops
+  pending loads from remounting them. CLI, Python, and Dart installers stage
+  into separate temporary files and verify the complete download before
+  replacing the installed packs and manifest. Python can repair a corrupt
+  pack automatically. The browser loader caches the last usable manifest and
+  treats Cache API failures as recoverable.
+- Follow-up search regressions cover category-scoped relations, same-sense
+  facet filtering, and English fallback ranking by token overlap. Playground
+  domain choices reflect the selected tier, and partial loads refresh pack
+  state. The isolated PostgreSQL extension has cursor overloads and preserves
+  the previous registry on failed reinitialization. Its SQL smoke test
+  requires a PostgreSQL/pgrx host.
+- Browser Extension and Word Add-in refresh results after partial loads,
+  verify downloaded pack revisions, and display rights and source locators.
+  The extension keeps one handler per persistent Dictionary control.
+- Follow-up verification passed `just agent-pre-stop-gate` with 293 Rust
+  tests, 523 harness tests, and 40,551 active golden vectors. Dart passed
+  40,581 tests. Python lexicon regressions passed 11 tests and the Playground
+  passed 56. Chrome, Firefox, and Word builds used freshly built WASM, with
+  23 extension tests and 20 Word tests passing.
+- Pack consumers distinguish the TMLPACK2 internal digest from a separate
+  whole-file SHA-256. Python, Node/WASM, Dart, and Playground regressions use
+  valid pack bytes.
+- The Rust store preserves explicit definition pack scope, attributes each
+  returned relation to its source, resolves V1 relation endpoints, and
+  restores V1 compatibility checks. Prefix scans advance from the cursor and
+  continue through sparse matches. English search exposes a ranked cursor,
+  and the V2 block cache updates recency on hits.
+- The cross-runtime installer regression uses a small synthetic pack built by
+  the CLI when the release pack assets are absent. Pluricentric source gaps
+  for Batticaloa, Vanni, and Up-Country remain data-curation work.
+- Verification passed across 288 Rust workspace tests, 523 harness tests,
+  40,551 active golden vectors in rebuilt Rust, Python and WASM runtimes,
+  40,580 Dart tests, and 54 focused Playground tests with rebuilt browser WASM.
+  The harness rerun included the corrected 0.3.0 release-file inventory check.
+
 ## Release `0.3.0` Published & Playground Deployed (2026-11-28)
 
 - **Published registries (`0.3.0`, source commit `f2462d821e2ade27c0295e6d122c04a93bbc4348`, artifact run [`46068603212`](https://github.com/abishtakan/tamil-toolkit/actions/runs/46068603212), Core Rust CI [`46068599068`](https://github.com/abishtakan/tamil-toolkit/actions/runs/46068599068)):**

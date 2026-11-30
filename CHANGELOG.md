@@ -3,6 +3,57 @@
 
 ## Unreleased
 
+- Aligned 22 more dictionary headwords using matching source titles and glosses
+  or a pinned Wiktionary redirect. Both spellings find the aligned entries and
+  their recorded source witnesses.
+
+- Aligned 239 more historical headwords with corroborated source spellings.
+  The original spellings remain searchable.
+
+- Consolidated 76 reviewed identical lexicon senses. Preserved alternate
+  searches and recorded both source references for every pair in the
+  [cleanup log](docs/audits/lexicon-spacing-cleanup.md#identical-sense-cleanup).
+
+- Corrected another 477 generated phrase spellings using unique terminology
+  witnesses or corroborated gloss variations. The
+  [spacing cleanup log](docs/audits/lexicon-spacing-cleanup.md) records the
+  affected rows, source evidence, verification and rollback steps.
+
+- Corrected 2,899 generated phrase spellings during source import using matching
+  terminology rows, preserving original spellings, senses and provenance.
+
+- Inventoried the full dictionary's repeated headwords and whitespace variants
+  with review lists and source evidence in the local duplicate audit report.
+
+- Consolidated seven reviewed technical spacing pairs into single dictionary
+  headwords while preserving alternate spellings and source records.
+
+- Made the Playground Vite config compatible with native config loading.
+
+- Fixed Tamil prefix paging for shared variant keys and duplicate aliases.
+- Kept Playground packs unloaded when a pending download finishes after
+  Unload All. Isolated temporary files and verified every download before
+  replacing packs in CLI, Python, and Dart profile installs.
+- Kept definition relations inside the requested category, applied combined
+  facets to individual senses, and preserved English fallback overlap ranking.
+- Scoped Playground domain options to the selected pack tier and refreshed
+  pack state after partial loads. Added SQL search continuation and preserved
+  the mounted PostgreSQL registry on failed reloads.
+- Recovered corrupt Python packs with auto-download and kept the mounted
+  registry available after a failed initialization. Browser pack loading
+  recovers offline from its cache and survives Cache API failures.
+- Fixed repeated Dictionary event handlers in the browser extension. The
+  extension and Word add-in verify pack revisions, refresh after partial
+  loads, and display rights and source attribution with results.
+
+- Fixed official lexicon pack verification in Python, JavaScript, and Dart.
+  The Playground now verifies hosted packs before mounting and keeps Full
+  selected packs available when switching dataset scope during a download.
+- Fixed definition relation scope and provenance, sparse V2 prefix search,
+  and V1 pagination, relation lookup, and revision deduplication.
+- Added ranked English search continuation to the shared API, CLI, bindings,
+  and Playground. Fixed V2 block cache eviction to honor access recency.
+
 ## 0.3.0 / Python 0.3.0 - 2026-11-28
 
 - **Lexicon Deep Cleaning, Reverse English Search, Pack Distribution & Platform Rollout:**

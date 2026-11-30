@@ -27,7 +27,7 @@ Consumers MUST NEVER present `"local_historical"` records as `"verified_open"` o
 
 ## 3. Binary Format `TMLPACK2` (`index_format_version = 2`)
 
-Deterministic little-endian binary container validated on load (magic, bounds, section contiguity, and full-file SHA-256 checksum).
+Deterministic little-endian binary container. Loading validates the magic, bounds, section contiguity, and SHA-256 of the bytes outside the checksum slot.
 
 ### 3.1 Header (`224` bytes, little-endian)
 
@@ -104,3 +104,76 @@ To make both local CLI/SDK development and browser Playground UX intuitive witho
 4. **Zero-Config Pack Auto-Discovery (`auto_discover_pack_dir` / `op = "lexicon_init"`)**:
    - Searches in deterministic order: `TAMIL_LEXICON_DIR` → `./dist/lexicon-packs` & `./lexicon-packs` (walking up to 3 parent directories) → `~/.tamil-toolkit/lexicon-packs`.
    - `tamil-toolkit lexicon doctor` reports discovered directory, available profiles, categories, counts, and setup hints.
+
+
+## Pack scope, verification, and search continuation
+
+Definition relations respect explicit pack selection and the selected rights
+tier. Each returned relation contributes provenance from the pack and source
+that supplied it. Manifest pack checksums use the binary format's internal
+digest. An optional file digest covers the complete download.
+
+Prefix search advances from the supplied cursor for both pack versions.
+A selective filter must not imply that another page is available without
+providing a way to reach it. English search uses its relevance order when
+continuing ranked results. Supply a nonempty cursor from the previous page.
+Candidate collection stays bounded per pack and uses the same bound on each page.
+
+## Reviewed technical spacing variants
+
+The shared-meaning review ledger contains source-specific display
+alignments backed by matching headwords and glosses in two source
+collections or by a redirect in the pinned Tamil Wiktionary snapshot.
+Full pack builds check the recorded witness entries. These alignments
+preserve the source record and index its previous spelling on both the
+aligned entry and its recorded witnesses for lookup.
+
+The corroborated spacing ledger aligns selected historical terminology and
+generated phrase headwords with an attested primary lemma or terminology
+spelling. Each decision records both source locators, the shared English
+gloss evidence, and the spacing-only Tamil and transliteration match.
+The organizer validates both records against the pinned source build.
+The affected record retains its own senses, forms and source attribution,
+and its original headword remains searchable as a variant.
+
+The sense review ledger records exact duplicate senses within individual
+packs, including across reviewed whitespace variants. The organizer checks
+both source records and sense positions before retaining the reviewed copy.
+A redundant record with no unique sense is omitted from the compiled pack.
+Its searchable spelling and forms are carried forward, and the ledger
+preserves its source attribution.
+
+Generated phrase source rows covered by `lexicon/phrase-spacing-corrections.csv`
+use the attested terminology spelling before phrase entries are constructed.
+Each correction names both frozen source rows, their IDs, the original phrase,
+the replacement, and the phrase's English gloss, domain, and generation source.
+Both files must match their recorded source pins. Only ASCII space placement
+may change, and the two source records must have the same normalized English
+gloss and domain. Reviewed gloss differences limited to ampersand encoding,
+a parenthesized abbreviation, or an inverted two-word index term also require
+matching transliterations apart from spaces. The phrase keeps its original
+row identity and rights. Its
+original spelling is retained as a raw source form and searchable variant.
+For a `glued_phrase_deconstruction` row whose gloss simply repeats its
+generated spelling, a unique terminology row with the same non-space Tamil
+scalars and matching non-space transliteration supplies the spelling instead.
+That witness must have a substantive English gloss and domain. The
+terminology source supplies the corrected transliteration. Unlisted rows
+keep their existing processing. This curation applies across recorded domains.
+
+The local phrase and terminology packs share one display headword for each
+reviewed spacing pair in `lexicon/technical-spacing-reviews.toml`. The review
+names the frozen source rows and witnesses their English glosses. Each row
+retains its entry ID, category, senses, rights, and source locator. Both Tamil
+forms remain searchable through the exact index. This is a local historical
+curation rule with no dialect-specific inference. Terms that share an English
+gloss retain separate headwords unless a source-reviewed pair covers them.
+
+Tamil prefix pages follow the matching index key and then canonical headword.
+A continuation may resume within one index key when it matches several
+headwords. Pass the returned cursor back unchanged.
+
+Definition relations keep the requested category. A sense must satisfy all
+selected domain, region, and register filters together. A sense without its own
+facet value inherits that value from its entry. English fallback results rank
+greater query-token overlap before tier and headword when match scores tie at zero.
