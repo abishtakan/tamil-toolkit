@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+- Audited Sri Lankan and Jaffna Wiktionary coverage in the open packs and
+  recovered three Sri Lanka-tagged definitions from the pinned source snapshot
+  by recognizing Wiktionary's `lbl` template alias.
+
 - Aligned 22 more dictionary headwords using matching source titles and glosses
   or a pinned Wiktionary redirect. Both spellings find the aligned entries and
   their recorded source witnesses.

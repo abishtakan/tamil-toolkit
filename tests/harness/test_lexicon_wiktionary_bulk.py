@@ -11,6 +11,7 @@ import unicodedata
 import pytest
 
 from tools.lexicon import allocate_id
+from tools.lexicon_organize import _parse_open_canonical_pack
 from tools.lexicon_packs import validate_canonical_dir
 from tools.lexicon_tables import read_rows
 from tools.lexicon_wiktionary_bulk import (
@@ -97,6 +98,45 @@ def test_pos_homograph_separation_and_non_tamil_isolation() -> None:
     assert "TEMPLATE_TA_IPA_EXCLUDED" in reasons
     assert "USAGE_EXAMPLE_OR_SYNONYM_EXCLUDED" in reasons
     assert "CONJUGATION_TEMPLATE_EXCLUDED" in reasons
+
+
+def test_lbl_alias_recovers_three_pinned_sri_lankan_senses() -> None:
+    expected = {
+        8370742: (76368895, "(Sri Lanka) tavern"),
+        8370756: (78439445, "(Sri Lanka) office"),
+        8371722: (88358820, "(Sri Lanka) Doctor of Philosophy (Ph.D.)"),
+    }
+    root = Path(__file__).resolve().parents[2]
+    snapshot = root / "data/sources/enwiktionary-tamil/pages.jsonl.gz"
+    with gzip.open(snapshot, "rt", encoding="utf-8") as handle:
+        pages = {p["pageid"]: p for p in map(json.loads, handle) if p["pageid"] in expected}
+    assert pages.keys() == expected.keys()
+    regional_entries, _, _ = _parse_open_canonical_pack("regional", root / "lexicon/packs/regional", [])
+
+    for pageid, (revid, definition) in expected.items():
+        page = pages[pageid]
+        assert page["revid"] == revid
+        (entry,) = parse_wiktionary_page(page)["entries"]
+        assert entry["pack_id"] == "regional"
+        assert [
+            sense["meaning_en"]
+            for sense in entry["senses"]
+            if any(q["dimension"] == "region" and q["code"] == "SL" for q in sense["qualifiers"])
+        ] == [definition]
+        (recovered,) = [record for record in regional_entries if record["headword"] == page["title"]]
+        locator = json.loads(recovered["source_locator"].removeprefix("enwiktionary:"))
+        assert (locator["pageid"], locator["revid"]) == (pageid, revid)
+        (sense,) = recovered["senses"]
+        assert (sense["definition_en"], sense["region"]) == (definition, "SL")
+
+
+def test_lbl_alias_preserves_label_scope_and_language_rules() -> None:
+    page = _make_page(wikitext="==Tamil==\n===Noun===\n{{ta-noun}} {{lbl|ta|Jaffna}}\n# a noun")
+    (entry,) = parse_wiktionary_page(page)["entries"]
+    assert [q["code"] for q in entry["entry_qualifiers"]] == ["JAFFNA"]
+    assert entry["senses"][0]["qualifiers"] == []
+    assert clean_sense_line("# {{lbl|ta|outside|Sri Lanka}} speech")["qualifiers"] == []
+    assert clean_sense_line("# {{lbl|en|Sri Lanka}} speech")["reason_code"] == "UNSUPPORTED_LB_LANG:lbl"
 
 
 def test_kalaichol_placeholder_and_html_rejected() -> None:

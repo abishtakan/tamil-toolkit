@@ -227,7 +227,7 @@ distributed in:
   - `lexicon/packs/names_taxa/ATTRIBUTION_AND_TERMS.md`
   - `lexicon/packs/names_taxa/notices/ATTRIBUTION_AND_LICENSE.md`
   - `lexicon/packs/names_taxa/notices/CC-BY-SA-4.0.md`
-- `regional` (`lexicon/packs/regional/`): dataset `0.1.0+b97b5f21230d`, manifest SHA-256 `b97b5f21230daec5aa1d53a26cfee468fd50e5ae81817a74e11cc68f202e9910`
+- `regional` (`lexicon/packs/regional/`): dataset `0.1.0+f776a83ecf00`, manifest SHA-256 `f776a83ecf00577bdc6a380a7272bbe68aaa76154cf6919c882563c39c98ca1a`
   - `lexicon/packs/regional/ATTRIBUTION_AND_TERMS.md`
   - `lexicon/packs/regional/notices/ATTRIBUTION_AND_LICENSE.md`
   - `lexicon/packs/regional/notices/CC-BY-SA-4.0.md`

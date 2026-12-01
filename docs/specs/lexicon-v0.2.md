@@ -119,6 +119,15 @@ providing a way to reach it. English search uses its relevance order when
 continuing ranked results. Supply a nonempty cursor from the previous page.
 Candidate collection stays bounded per pack and uses the same bound on each page.
 
+## Wiktionary label aliases
+
+The English Wiktionary importer accepts `lbl` with the same Tamil language,
+qualifier, and negation rules as `label`. A label on a definition applies to
+that sense. A label on a headword line applies to its part-of-speech section.
+For the three pinned Sri Lanka recoveries, the regional pack adds only the
+attested senses. The existing core senses for page 8371722 retain their
+separate entry and source attribution.
+
 ## Reviewed technical spacing variants
 
 The shared-meaning review ledger contains source-specific display

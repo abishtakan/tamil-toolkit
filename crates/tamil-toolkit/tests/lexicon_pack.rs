@@ -456,7 +456,7 @@ fn embedded_feature_profile_respects_defaults_and_approval_boundary() {
         assert!(!unapproved_enabled_packs().contains(&"regional"));
         assert!(available_packs().iter().any(|p| p.id == "regional"));
         let view = open_available_pack("regional").expect("open approved embedded regional pack");
-        assert_eq!(view.header().entry_count, 272);
+        assert_eq!(view.header().entry_count, 275);
     }
 
     assert_eq!(

@@ -185,6 +185,7 @@ sense,sen_1866bdf3-1baf-52c4-8100-e1343c0d24b0,register,attested,dialectal,ast_0
 sense,sen_1868004a-d680-50d8-a2b5-7d69eb0485a6,domain,attested,chemistry,ast_36014c9e-cf5e-5491-82a0-2e72b3847330,dec_9d1b24c6-fe0e-5367-a89e-99350de0eecc
 sense,sen_1b123eca-41ce-5647-b8a2-056a28f70512,region,attested,JAFFNA,ast_706e8e56-ee0c-5bd2-a31f-497a6d31b74e,dec_2cc60a97-f01b-5a41-b316-f9bbb28a38fe
 sense,sen_1d06f968-2282-5d9b-96a8-e45180ef47b2,register,attested,formal,ast_d59652e3-02dc-5ace-807a-7deaf330b5d9,dec_782bf6a7-4312-5c18-b27f-aedc2691b09f
+sense,sen_1e06c6ce-c097-5b32-b97b-8cabc0bc7f9a,region,attested,SL,ast_39ffd6ca-6129-5028-acb7-20f0dd24eec8,dec_9a578502-7cc4-5966-812a-d558b569cfe8
 sense,sen_1e2a8828-5326-5380-94d1-319aeb4a41a4,grammar_system,attested,transitive,ast_4831a57f-3b3d-5a64-9f9d-5a4a4970669a,dec_a79a93e0-0564-5d62-a29e-b2978ffbc672
 sense,sen_1e2a8828-5326-5380-94d1-319aeb4a41a4,region,attested,KONGU,ast_6f2340e2-82fd-5c6b-9ea0-517cee8b57b1,dec_8bb2d944-a8d3-5243-8f3c-03a59864d0a4
 sense,sen_1ee4c8ac-7753-5018-b481-9418dca9a7e9,region,attested,NELLAI,ast_a5a4ebd7-5268-5914-bc4a-8112b09b005e,dec_061a0769-a7f0-554c-9dd6-cdfb3c34f551
@@ -407,6 +408,7 @@ sense,sen_9a2db91d-2856-5460-9e2f-b102d0afc4fc,domain,attested,logic,ast_e8359d7
 sense,sen_9a2db91d-2856-5460-9e2f-b102d0afc4fc,period,attested,rare,ast_128fe8bb-92ea-5a61-912d-3c38602b60f9,dec_8cbac7aa-aba9-510f-bf77-731edefdfddd
 sense,sen_9a43541e-978d-5f26-a5c6-b94333f69a23,period,attested,dated,ast_15b4c4e0-40f3-51b3-97d9-556610137517,dec_e8c886ee-bd82-53ed-9db2-8842bc45771d
 sense,sen_9a43541e-978d-5f26-a5c6-b94333f69a23,period,attested,rare,ast_44dcaafb-cb78-53f4-950c-2d1744fd29e0,dec_92fb1521-be41-53c6-9161-90d2ce26f06b
+sense,sen_9a6aaf51-ab7f-5629-bb70-299d02d6af9d,region,attested,SL,ast_a9a37db0-bdd4-5b63-bec9-c081c2630fd4,dec_d0602989-bf62-5f6f-87aa-80d0b0d47d6e
 sense,sen_9a8bd4a4-d908-54f1-af39-b9f63e0a3625,register,attested,colloquial,ast_2838aaf3-4738-5c3e-a173-48200a110bc4,dec_430f4c61-728f-506e-9c09-8ec8c33e6ad0
 sense,sen_9add85e9-e75f-5df7-9be3-a266a50ecb98,region,attested,KONGU,ast_d1679318-ea06-5110-8366-ea6038d58983,dec_993c63e8-184f-5417-b8bc-372a44c4e9b8
 sense,sen_9b81b0fe-d920-5135-ba3e-967d12deb83b,region,attested,SL,ast_faa843fc-edd2-5a1f-b44b-e8d5da5268c0,dec_fec4119d-e381-5bf7-83ce-61567934b6dd
@@ -424,6 +426,7 @@ sense,sen_a3f1d9e1-6c4e-54ee-ae66-b48c2916d1c8,domain,attested,grammar,ast_98003
 sense,sen_a3f1d9e1-6c4e-54ee-ae66-b48c2916d1c8,grammar_system,attested,intransitive,ast_cdf5e3f7-a33e-5013-b7da-bc3d7f9f01ab,dec_674e5b28-b963-57bf-9429-7e7bf7c1ae70
 sense,sen_a64ef6b2-7de3-515e-862a-a08ed2a0e8b0,region,attested,KONGU,ast_07a621e3-328b-55d9-bbae-2496e14acfe9,dec_24b56aa3-c8bc-584a-a76c-4755ba7da7b5
 sense,sen_a7352126-9524-5c42-9a5b-1e5a4190426e,region,attested,JAFFNA,ast_b9fad9c6-46b0-5654-87f9-0d00fe604ee7,dec_8229a06d-2cc4-5146-baa7-e4c1c02803df
+sense,sen_a7ed3de4-d63b-58ea-ae0c-6ebe70f02d8d,region,attested,SL,ast_89af67b9-1358-565a-b3ba-86554a2d2acd,dec_bc669bcc-d588-5646-9237-f37fea60f87c
 sense,sen_a90a3217-bb45-5fa0-9eff-8113318cc134,region,attested,KONGU,ast_23d42945-01e3-5ec1-bff5-b5b934cb95ab,dec_bcf09de2-f567-5660-81c6-5fd6031f9825
 sense,sen_aa1c2645-4752-5ba8-bf26-225a6f8f128d,region,attested,SL,ast_6b3a78fe-127c-5ee4-9124-674d4929f36e,dec_bc43c3c1-7a91-5f22-8a90-ca7438badee5
 sense,sen_aa7b945b-f4a0-5ac8-b5f9-ea1f6056aef4,region,attested,SL,ast_7e1fe811-226e-58c4-a3c8-e1bcce907fd8,dec_0a860dea-e077-5beb-834a-571f36114720

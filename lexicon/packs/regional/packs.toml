@@ -1,29 +1,30 @@
 schema_version = 1
 pack_id = "regional"
-dataset_version = "0.1.0+b97b5f21230d"
+dataset_version = "0.1.0+f776a83ecf00"
 description = "Pluricentric regional variety lexicon pack"
 vocabulary_version = "1"
 l3_pack_eligible = true
 l2_structural_accepted = false
 index_format_version = 1
-manifest_sha256 = "b97b5f21230daec5aa1d53a26cfee468fd50e5ae81817a74e11cc68f202e9910"
-entry_count = 272
-sense_count = 1009
-form_count = 272
-text_count = 1009
+manifest_sha256 = "f776a83ecf00577bdc6a380a7272bbe68aaa76154cf6919c882563c39c98ca1a"
+entry_count = 275
+sense_count = 1012
+form_count = 275
+text_count = 1012
 relation_count = 0
-assertion_count = 2098
+assertion_count = 2110
 omitted_relation_count = 0
 
 [coverage]
 language_ids = ["tam"]
 region_codes = ["CHENNAI", "JAFFNA", "KANYAKUMARI", "KONGU", "MADURAI", "NELLAI", "SL", "THANJAVUR", "TN"]
 register_codes = ["childish", "colloquial", "derogatory", "dialectal", "elevated", "endearing", "figurative", "formal", "honorific", "impolite", "informal", "literary", "non_honorific", "offensive", "poetic", "slang", "vulgar"]
-unknown_region_entries = 190
+unknown_region_entries = 193
 
 [entry_revisions]
 ent_00b71de0-ce87-5362-b10a-5a88b3267268 = "8d4caa24f2298b36de3d36fad5bb35b23c36b27cfe8e60cf158f91d46f2a26b4"
 ent_00e10f54-266b-5092-80f2-ac2f55e11416 = "38f6c7752ab984b72980aee74ba44ad7c509cad0a3174912a5a760800595a7d6"
+ent_016188b3-e33d-5ccd-be63-337c552c8bde = "8eb15794811f0af63a695baa8d8deb1f5752c95723ef99cb6417929dfd53a6eb"
 ent_018516cb-0a9f-5346-b4dd-8228e268daa6 = "ee5800e1e42f3db8af2472cc62859e8c1e6a3a1b4193d2c112f1a193f407cd3f"
 ent_01968888-4739-50e1-8ac9-446753d637aa = "6bc082607546e1b6382f2877f794de42b7a6310f52f1c0e3be8bcd8b87645069"
 ent_0251d68d-c416-527c-9781-e9fed9738b28 = "110f4c225e159d48ad9d1d875c060ecf5ce273dd9a6975f29f54c96528399818"
@@ -122,10 +123,12 @@ ent_63f68693-ccba-52ab-9782-48a713b4cd69 = "55c13933ea80f3117d4b22444e326a9acd94
 ent_64165f24-17f3-5b74-8b6c-fb0340c9e34e = "24812a0c9cb21a620149ac3729568c7cfe774fae515d1bf3ebc5a21423e7188c"
 ent_651c9d5a-f186-5520-8012-0f4f017d3f9e = "eae2193a5c17a2dc4146dfa424692beccce37c916948a64026c0bcae3e5101db"
 ent_6593c572-2046-5b41-86cf-767bedcab263 = "9622a2a13cc4e7107c69d9cd4b7d3dfcff65500d3430e12812a5ade4a1e2d663"
+ent_678dbb2b-4ce7-5f0f-81cc-1727e47296f1 = "84785cdd6febbc4e5d10b9237aaa3b03c9955f09fd393aa81afc70ce0b140eb1"
 ent_68680f5e-9bb7-5804-bb89-7d712724ca43 = "0b7ed64eedc55d97d111522c248f9563f54148d452aff03ee8b1e317e8b0774c"
 ent_687f51e9-705c-5219-8a12-eca40a095d30 = "9b1707df84a334b8e067c0b4e99204f01ab64ec382c16d1d550419f02cdd82c9"
 ent_699e32b6-6449-5c9f-991a-c055e5e409ba = "b053a43f02431752c503261e78f300a63243991e07c185670cff67c0a4a68cf2"
 ent_6a58e916-43ea-55f5-b35a-0fdac73f1890 = "51cbe54a82d46883e68fb3b3e9cf5f9d65e0bfe8595872e05084213d81c2b3a6"
+ent_6c67045b-05fd-516f-92fb-901aeb6df06e = "6469a9e89afee4c27c159a47ca4c702399225b127c65ada0cd040f361a5541ce"
 ent_6fcf3de1-f0b5-5832-905e-39fb9300bff5 = "6c1dba89ee2ea77a4456b5c83ad3c150fa153a4840e51662f11f86e9e3c43308"
 ent_7057ddbd-95e8-55c5-a550-cb0726ac3455 = "f8d6dcea32fab0ad0eedb2fd3ee51e54e18ffb1d196e4e5bb21bcf61040cf44a"
 ent_71030e18-2c61-5f97-8332-c7ba1ee2744f = "c6bfa4972cd79eef35cba934f22f9747dfc3e4c176fa3e7b5743d5e1352be8cc"
@@ -302,39 +305,39 @@ bytes = 1330
 
 [[files]]
 path = "assertions.csv"
-sha256 = "47c0fd5b413de24edcbedb9dd43d51e470a3dc7a04fc882e17a5e9fe033332d0"
-bytes = 558750
-rows = 2098
+sha256 = "e8af332ffbac85f50062f818466a3377b5fd0ed2900cf4ae97bebd0ce3be6813"
+bytes = 561883
+rows = 2110
 
 [[files]]
 path = "decisions.csv"
-sha256 = "e7392cae98b39f151fc81aa9413c6484d85abb8697b8280a97cddb418cf24280"
-bytes = 591801
-rows = 2098
+sha256 = "e8a96110fd49d5afdd349dd9494d40f7523d4abdca02851e95d7331b51bc993a"
+bytes = 595185
+rows = 2110
 
 [[files]]
 path = "entries.csv"
-sha256 = "d71d3a065d41ed55e9e59a9b2077959413fb0f26c00f637f78a2a4394a19481e"
-bytes = 56940
-rows = 272
+sha256 = "4526e1ea432fd5531252c6243cdc97ea8b0a0367aa7129360d1ac0d676a51059"
+bytes = 57567
+rows = 275
 
 [[files]]
 path = "evidence.csv"
-sha256 = "32f4dfa623646250986ff6e83cca3bbf0afef0741e4effe9c3b616419f70ef14"
-bytes = 1816469
-rows = 2098
+sha256 = "9a2b1cde23b21d37d3658d2b4b9a9fdb3258b41664b109b8da72faf3402900db"
+bytes = 1827042
+rows = 2110
 
 [[files]]
 path = "forms.csv"
-sha256 = "b050918d15f0da5171eda423a873add36ffd7cbdda902f27377f71a2ecb4eadd"
-bytes = 38703
-rows = 272
+sha256 = "3756cb3875a9e551a8d9a2420f7067401833082124534141429db499752cdaf6"
+bytes = 39129
+rows = 275
 
 [[files]]
 path = "identities.csv"
-sha256 = "021d62be9926d37a3775d552fed91efc163188e0a232897cda4414ed6d24e9bc"
-bytes = 336593
-rows = 2562
+sha256 = "a831a39080975992f16520c1fac4a0e7e38339de919052131fe6228a5f055370"
+bytes = 338150
+rows = 2574
 
 [[files]]
 path = "labels.csv"
@@ -344,7 +347,7 @@ rows = 59
 
 [[files]]
 path = "notices/ATTRIBUTION_AND_LICENSE.md"
-sha256 = "450a170d8afdc041cd27ae4e4fc8366b228dd816e26ec80923b03f5df5869303"
+sha256 = "353423980cf5aafff3490ad2370187e363da72ce714483aac84b33292d69c5bf"
 bytes = 1728
 
 [[files]]
@@ -354,9 +357,9 @@ bytes = 20449
 
 [[files]]
 path = "pack_members.csv"
-sha256 = "e08a836b6cd2fff504ef271881a604542ec4205208abf21d051d68ece16d3af3"
-bytes = 35693
-rows = 272
+sha256 = "70623f29d65d731c0ef4407b91d2b8ba4690df6b9b866ee5b543727822253d30"
+bytes = 36086
+rows = 275
 
 [[files]]
 path = "relations.csv"
@@ -371,15 +374,15 @@ bytes = 2661
 
 [[files]]
 path = "scopes.csv"
-sha256 = "ad3ad5ca0b4c8c3050dd34bc239f847b5f87c1225752bdd21e65252dda4943c8"
-bytes = 85388
-rows = 564
+sha256 = "2b849b4f15543713e3522aa23c28c245edd12fc3276c6bbb1f7bf4102bf899cd"
+bytes = 85832
+rows = 567
 
 [[files]]
 path = "senses.csv"
-sha256 = "713864d00314e8964a37f63dd6aeef0da646fb8241a8680acecad02578d7aaa5"
-bytes = 85928
-rows = 1009
+sha256 = "254e8896dfea9d998ecbb28b49408f2eb69922039d32ab5b4ae55fc506ef73d1"
+bytes = 86183
+rows = 1012
 
 [[files]]
 path = "sources.csv"
@@ -389,9 +392,9 @@ rows = 1
 
 [[files]]
 path = "texts.csv"
-sha256 = "cfe44ac9ddb8969491766dcee912385dca44a173374e9915346b70c77d81e560"
-bytes = 798222
-rows = 1009
+sha256 = "b6b471063ebc511bb3f333aca9fc05c5418f7ffb26bccb66fae54ec69c874610"
+bytes = 800653
+rows = 1012
 
 [[files]]
 path = "unicode_exceptions.csv"

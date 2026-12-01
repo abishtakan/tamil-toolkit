@@ -360,11 +360,11 @@ describe("LexiconExplorer: Rust WASM Lookup, Option Preservation, Unknown Scopes
         { entries: 0, senses: 0 }
       );
 
-      expect(availableSum.entries).toBe(11377);
-      expect(availableSum.senses).toBe(25742);
-      expect(FULL_PROFILE_SUMMARY.entries).toBe(11377);
-      expect(FULL_PROFILE_SUMMARY.senses).toBe(25742);
-      expect(FULL_PROFILE_SUMMARY.distinctForms).toBe(9410);
+      expect(availableSum.entries).toBe(11380);
+      expect(availableSum.senses).toBe(25745);
+      expect(FULL_PROFILE_SUMMARY.entries).toBe(11380);
+      expect(FULL_PROFILE_SUMMARY.senses).toBe(25745);
+      expect(FULL_PROFILE_SUMMARY.distinctForms).toBe(9412);
       expect(FULL_PROFILE_SUMMARY.excludedHistoricalRecords).toBe(307243);
       expect(CANONICAL_PACK_MANIFESTS.terminology.expected_in_full_profile).toBe(false);
 
@@ -376,9 +376,9 @@ describe("LexiconExplorer: Rust WASM Lookup, Option Preservation, Unknown Scopes
       expect(alignment.hasStaleMismatch).toBe(false);
       if (loadedPacks.length === 3) {
         expect(alignment.isFullCatalogVerified).toBe(true);
-        expect(alignment.verifiedLoadedEntries).toBe(11377);
-        expect(alignment.verifiedLoadedSenses).toBe(25742);
-        expect(alignment.verifiedDistinctHeadwords).toBe(9410);
+        expect(alignment.verifiedLoadedEntries).toBe(11380);
+        expect(alignment.verifiedLoadedSenses).toBe(25745);
+        expect(alignment.verifiedDistinctHeadwords).toBe(9412);
       }
     });
 

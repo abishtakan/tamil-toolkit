@@ -1190,7 +1190,7 @@ def _extract_headword_qualifiers(
             parts = _split_top_level_pipes(inner)
             tname, pos_args, _ = _positional_and_named_args(parts)
             tkey = tname.lower().replace("_", " ")
-            if tkey in {"tlb", "lb", "label"} and len(pos_args) >= 2 and pos_args[0] == "ta":
+            if tkey in {"tlb", "lb", "lbl", "label"} and len(pos_args) >= 2 and pos_args[0] == "ta":
                 negated_region = False
                 for raw_tok in pos_args[1:]:
                     if not raw_tok:
@@ -1287,7 +1287,7 @@ def _expand_safe_templates(text: str) -> tuple[bool, str, list[dict[str, Any]], 
                         unmapped_qualifiers.append(unmapped)
                 if tok_labels:
                     out.append(f"({', '.join(tok_labels)})")
-            elif tkey in {"lb", "label", "tlb"}:
+            elif tkey in {"tlb", "lb", "lbl", "label"}:
                 if len(pos_args) < 2 or pos_args[0] != "ta":
                     return False, "", qualifiers, unmapped_qualifiers, templates_used, component, f"UNSUPPORTED_LB_LANG:{tname}"
                 raw_tokens = [p for p in pos_args[1:] if p]

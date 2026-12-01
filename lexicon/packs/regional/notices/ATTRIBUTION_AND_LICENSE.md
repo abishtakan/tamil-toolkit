@@ -10,7 +10,7 @@
 - **Pack ID:** `regional` (separate `CC-BY-SA-4.0` data pack)
 - **Snapshot Date:** `2026-11-15` (`actor_type = automated`, method `wiktionary-bulk-v1`)
 - **Upstream Corpus:** English Wiktionary Tamil namespace (`10799` pinned pages, compressed archive SHA-256 `550b0e33d31f3b4ea4fc30e2458512b2de8b1b308e71c85ef05d327ab9982e87`)
-- **Promoted Pack Coverage:** `272` entries, `1009` senses
+- **Promoted Pack Coverage:** `275` entries, `1012` senses
 - **Per-Page Provenance:** Exact upstream `pageid`, pinned `oldid` (`revid`), revision `timestamp`, page `title`, `wikitext_sha256`, `permalink`, and revision `history_url` are preserved in every `evidence.csv` `locator_json` row.
 - **Attribution & ShareAlike:** Upstream English Wiktionary pages remain under `CC-BY-SA-4.0` (with upstream historical GFDL notice per Wikimedia Terms of Use Section 7).
 

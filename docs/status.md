@@ -1,5 +1,19 @@
 # Project handoff
 
+## Sri Lankan Tamil Wiktionary audit (2026-12-01)
+
+- Audited 100 English Wiktionary category pages against the rebuilt open packs.
+  The audit found 93 tagged definition senses in `regional`, seven in
+  `names_taxa`, and three omissions. The importer now accepts Wiktionary's
+  `lbl` alias and all three omitted senses are in the canonical `regional`
+  pack, which now has 275 entries and 1,012 senses.
+- The [coverage audit](audits/sri-lankan-wiktionary-coverage-2026-12-01.md)
+  links the source revisions, lists five relationship candidates, and records
+  the 400 Node/WASM lookup checks. No Batticaloa, Vanni, or Up-Country sense
+  evidence was found in the checked categories.
+- The 12-pack quality gate, full-profile pre-stop gate, Dart suite, and
+  24 focused Playground tests passed. Local Playground pack assets were synced.
+
 ## Shared-meaning spacing review (Unreleased)
 
 - Reviewed 620 groups with shared normalized meaning text. Aligned 22 entries
