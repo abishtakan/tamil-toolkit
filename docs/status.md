@@ -6,8 +6,9 @@
   - **crates.io** ([run `49099011445`](https://github.com/abishtakan/tamil-toolkit/actions/runs/49099011445)): all 13 slim `Apache-2.0` crates published at `0.4.0` (first public release for `tamil-morph`).
   - **npm** ([run `49099014506`](https://github.com/abishtakan/tamil-toolkit/actions/runs/49099014506)): `tamil-toolkit@0.4.0` published (`latest` dist-tag).
   - **PyPI** ([run `49099017437`](https://github.com/abishtakan/tamil-toolkit/actions/runs/49099017437)): `tamil-toolkit 0.4.0` published (Linux, Windows, macOS abi3 wheels + sdist).
+  - **Playground**: Deployed `0.4.0` (`full` channel, all 12 `.tlpack` v2 packs + Morphology workbench) to [`https://tamil-toolkit-playground.vercel.app`](https://tamil-toolkit-playground.vercel.app) (`dpl_g5Fv2hUhfyqFdpajhCbVeTcbgVTh`).
   - Recorded in [docs/releases/v0.4.0.md](releases/v0.4.0.md). Temporary `../tamil-toolkit-morph-candidate` worktree and `morph-v0.1-preactivation` branch removed.
-- **Next**: Deploy updated Playground (`0.4.0` WASM + Morphology workbench) if desired, or proceed to Phase 12 (`tamil-hyphen` compound-aware hyphenation, `pg_tamil` FTS dictionary).
+- **Next**: Proceed to Phase 12 (`tamil-hyphen` compound-aware hyphenation, `pg_tamil` FTS dictionary).
 
 ## Phase 11 (`tamil-morph`) activated & release-ready (T040–T041, 2026-12-13)
 
