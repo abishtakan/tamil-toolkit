@@ -184,7 +184,7 @@ fn main() {
         if fixture_pack.is_some() {
             tamil_toolkit::execute(&json!({
                 "op": "lexicon_unload_pack",
-                "input": {"pack_id": "morph_v01_fixture"}
+                "input": "morph_v01_fixture"
             }))
             .expect("unload morph fixture pack");
         }
