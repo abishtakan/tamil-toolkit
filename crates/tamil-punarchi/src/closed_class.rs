@@ -5,11 +5,14 @@ use crate::context::{
     AlterationKind, ContextSubtype, DerivationStep, GrammaticalRelation, LexicalClass,
     PunarchiContext,
 };
-use crate::phonology::{homorganic_nasal, is_independent_uyir, is_vallinam_initial_unit, unit_mei};
-use crate::pipeline::{BoundaryFlags, BoundaryState};
+use crate::fast_tamil::{
+    fast_classify_ugaram_nfc, fast_compose_uyirmei_nfc, fast_first_unit_nfc,
+    fast_is_independent_uyir_nfc, fast_split_uyirmei_nfc, fast_unit_mei_nfc,
+};
+use crate::phonology::{homorganic_nasal, is_vallinam_initial_unit, UgaramClass};
+use crate::pipeline::{BoundaryFlags, BoundaryState, RelationTrack};
 use crate::tables;
 use crate::uyireeru;
-use tamil_core::Letters;
 
 /// Execute Stage 1A -> 1B -> 1C returning one or more candidate `BoundaryState`s
 /// (plus any pre-finalized terminal states marked via `direct_surface` when a closed-class
@@ -41,20 +44,32 @@ pub fn apply_stage_1(first: &str, second: &str, context: &PunarchiContext) -> Ve
     let initial = BoundaryState::new(first.to_owned(), second.to_owned());
 
     // Stage 1A: Panpuppeyar `-மை` cascade (Sutra 136).
-    let after_1a = apply_stage_1a_panpuppeyar(initial, context);
-
-    // Stage 1B: Closed-class reductions (Numerals 188-199, Directions 186-187, Pronouns 247, Named stems).
-    let mut after_1b = Vec::new();
-    for item in after_1a {
-        if item.finalized {
-            after_1b.push(item);
-        } else {
-            after_1b.extend(apply_stage_1b_closed_class(item.state, context));
+    let after_1b = match apply_stage_1a_panpuppeyar(initial, context) {
+        Err(state) => match apply_stage_1b_closed_class(state, context) {
+            Err(state) => {
+                let states = apply_stage_1c_all(state, context);
+                return states.into_iter().map(Stage1Output::pending).collect();
+            }
+            Ok(out_1b) => out_1b,
+        },
+        Ok(after_1a) => {
+            let mut out = Vec::with_capacity(after_1a.len());
+            for item in after_1a {
+                if item.finalized {
+                    out.push(item);
+                } else {
+                    match apply_stage_1b_closed_class(item.state, context) {
+                        Ok(sub) => out.extend(sub),
+                        Err(s) => out.push(Stage1Output::pending(s)),
+                    }
+                }
+            }
+            out
         }
-    }
+    };
 
     // Stage 1C: Pre-elision Kurriyalugaram mutations (`183`, `184`, `185`).
-    let mut after_1c = Vec::new();
+    let mut after_1c = Vec::with_capacity(after_1b.len());
     for item in after_1b {
         if item.finalized {
             after_1c.push(item);
@@ -69,15 +84,197 @@ pub fn apply_stage_1(first: &str, second: &str, context: &PunarchiContext) -> Ve
     after_1c
 }
 
+/// Fast borrowed check whether Stage 1 (`136`, `1B`, `1C`) can modify `(first, second)` under `context`,
+/// while recording `Alvazhi` / `Vetrumai` relation sensitivity for base-context deduplication.
+pub(crate) fn stage_1_might_apply_and_track(
+    first: &str,
+    second: &str,
+    context: &PunarchiContext,
+    track: &mut RelationTrack,
+) -> bool {
+    if first.ends_with("மை") {
+        let is_panpu_stem = context.lexical_class == Some(LexicalClass::QualityNoun)
+            || context.subtype == Some(ContextSubtype::Panputhogai)
+            || tables::in_closed_class("panpuppeyar_mai_stems", first);
+        if is_panpu_stem {
+            track.needs_vetrumai = true;
+            let is_non_panpu = context.relation == GrammaticalRelation::Vetrumai
+                || matches!(context.subtype, Some(st) if st != ContextSubtype::Panputhogai);
+            let is_pure_case = matches!(
+                second,
+                "ஐ" | "ஆல்" | "ஆன்" | "ஒடு" | "ஓடு" | "கு" | "இன்" | "ஆது"
+            ) || (context.relation == GrammaticalRelation::Vetrumai
+                && tables::is_overt_case_suffix(second));
+            if !is_pure_case && !is_non_panpu && first.len() > "மை".len() {
+                return true;
+            }
+        }
+    }
+
+    if first == second
+        && matches!(
+            first,
+            "ஒன்று"
+                | "இரண்டு"
+                | "மூன்று"
+                | "நான்கு"
+                | "ஐந்து"
+                | "ஆறு"
+                | "ஏழு"
+                | "எட்டு"
+                | "ஒன்பது"
+                | "பத்து"
+        )
+    {
+        track.needs_vetrumai = true;
+        return true;
+    }
+
+    if matches!(
+        first,
+        "ஒன்று"
+            | "இரண்டு"
+            | "மூன்று"
+            | "நான்கு"
+            | "ஐந்து"
+            | "ஆறு"
+            | "ஏழு"
+            | "எட்டு"
+            | "ஒன்பது"
+            | "ஒன்பஃது"
+            | "பத்து"
+            | "தெங்கு"
+            | "வாழிய"
+            | "சாவ"
+            | "பல"
+            | "சில"
+            | "நிலா"
+            | "சுறா"
+            | "கனா"
+            | "இரா"
+            | "புறா"
+            | "விழா"
+            | "அன்றி"
+            | "இன்றி"
+            | "அது"
+            | "நாழி"
+            | "உரி"
+            | "ஆ"
+            | "ஆப்பி"
+            | "பனை"
+            | "அகம்"
+            | "இல்"
+    ) {
+        if first == "ஆறு" {
+            let r_vowel = fast_first_unit_nfc(second).is_some_and(fast_is_independent_uyir_nfc);
+            if !r_vowel {
+                track.needs_alvazhi = true;
+                track.needs_vetrumai = true;
+                return true;
+            }
+        } else if first == "ஆப்பி" {
+            track.needs_alvazhi = true;
+            return true;
+        } else if first == "பனை" {
+            track.needs_vetrumai = true;
+            if context.effective_relation() == GrammaticalRelation::Vetrumai {
+                return true;
+            }
+        } else if first == "அது" {
+            if context.poetic && second == "அன்று" {
+                return true;
+            }
+        } else {
+            return true;
+        }
+    }
+
+    if (first.ends_with("து") && tables::in_closed_class("decade_numerals", first))
+        || (first.ends_with("கு") && tables::in_closed_class("direction_stems", first))
+    {
+        return true;
+    }
+
+    if tables::oblique_forms("pronoun_oblique_stems", first).is_some() {
+        track.needs_alvazhi = true;
+        track.needs_vetrumai = true;
+        return true;
+    }
+
+    if first.ends_with('\u{0BC1}') {
+        if !tables::is_overt_case_suffix(second) {
+            let has_vet = tables::oblique_forms("menthodar_vanthodar_vetrumai", first).is_some();
+            let has_alv = tables::oblique_forms("menthodar_vanthodar_alvazhi", first).is_some();
+            if has_vet {
+                track.needs_vetrumai = true;
+            }
+            if has_alv {
+                track.needs_alvazhi = true;
+            }
+            if match context.effective_relation() {
+                GrammaticalRelation::Vetrumai => has_vet,
+                GrammaticalRelation::Alvazhi => has_alv,
+                GrammaticalRelation::Unspecified => false,
+            } {
+                return true;
+            }
+        }
+        if matches!(
+            (first, second),
+            ("பண்டு", "காலம்")
+                | ("இன்று", "நாள்")
+                | ("இன்று", "நலம்")
+                | ("அன்று", "கூலி")
+                | ("நேற்று", "பொழுது")
+                | ("நேற்று", "கூலி")
+        ) {
+            return true;
+        }
+        if (first.ends_with("டு") || first.ends_with("று"))
+            && matches!(
+                fast_classify_ugaram_nfc(first),
+                UgaramClass::NedilThodar | UgaramClass::UyirThodar
+            )
+        {
+            match context.effective_relation() {
+                GrammaticalRelation::Vetrumai => {
+                    if !uyireeru::is_sutra_183_vetrumai_exception(first, second) {
+                        return true;
+                    }
+                }
+                GrammaticalRelation::Alvazhi => {
+                    if uyireeru::is_sutra_183_alvazhi_doubler(first, second) {
+                        return true;
+                    }
+                }
+                GrammaticalRelation::Unspecified => {
+                    if uyireeru::is_sutra_183_alvazhi_doubler(first, second) {
+                        return true;
+                    }
+                    if !uyireeru::is_sutra_183_vetrumai_exception(first, second) {
+                        track.needs_vetrumai = true;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    false
+}
+
 /// Stage 1A (Sutra 136): 8-operation *Panpuppeyar* `-மை` cascade.
+#[allow(clippy::result_large_err)]
 fn apply_stage_1a_panpuppeyar(
     state: BoundaryState,
     context: &PunarchiContext,
-) -> Vec<Stage1Output> {
-    let is_panpu_stem = state.left.ends_with("மை")
-        && (context.lexical_class == Some(LexicalClass::QualityNoun)
-            || context.subtype == Some(ContextSubtype::Panputhogai)
-            || tables::in_closed_class("panpuppeyar_mai_stems", &state.left));
+) -> Result<Vec<Stage1Output>, BoundaryState> {
+    if !state.left.ends_with("மை") {
+        return Err(state);
+    }
+    let is_panpu_stem = context.lexical_class == Some(LexicalClass::QualityNoun)
+        || context.subtype == Some(ContextSubtype::Panputhogai)
+        || tables::in_closed_class("panpuppeyar_mai_stems", &state.left);
 
     let is_non_panputhogai_relation = context.relation == GrammaticalRelation::Vetrumai
         || matches!(context.subtype, Some(st) if st != ContextSubtype::Panputhogai);
@@ -88,19 +285,19 @@ fn apply_stage_1a_panpuppeyar(
     ) || (context.relation == GrammaticalRelation::Vetrumai
         && tables::is_overt_case_suffix(&state.right));
     if !is_panpu_stem || is_pure_case || is_non_panputhogai_relation {
-        return vec![Stage1Output::pending(state)];
+        return Err(state);
     }
 
     let Some(base) = state.left.strip_suffix("மை") else {
-        return vec![Stage1Output::pending(state)];
+        return Err(state);
     };
     if base.is_empty() {
-        return vec![Stage1Output::pending(state)];
+        return Err(state);
     }
 
-    let right_first = Letters::new(&state.right).next().unwrap_or("");
-    let right_is_vowel = is_independent_uyir(right_first);
-    let right_mei = unit_mei(right_first);
+    let right_first = fast_first_unit_nfc(&state.right).unwrap_or("");
+    let right_is_vowel = fast_is_independent_uyir_nfc(right_first);
+    let right_mei = fast_unit_mei_nfc(right_first);
 
     // Op 1: ஈறு போதல் (`-மை` drop).
     let mut s = state.clone();
@@ -133,9 +330,9 @@ fn apply_stage_1a_panpuppeyar(
                 before,
                 after: format!("{} + {}", s.left, s.right),
             });
-            return vec![Stage1Output::pending(s)];
+            return Ok(vec![Stage1Output::pending(s)]);
         }
-        if let Some(rm) = right_mei.as_deref() {
+        if let Some(rm) = right_mei {
             if let Some(nasal) = homorganic_nasal(rm) {
                 // Op 8 + Op 4 (`பசு -> பை`) + Op 7 (`இனமிகல்`: `பைந்`, `பைங்`).
                 let before4 = format!("{} + {}", s.left, s.right);
@@ -163,7 +360,7 @@ fn apply_stage_1a_panpuppeyar(
                 if let Some(last_step) = s.steps.last_mut() {
                     last_step.after = s.left.clone();
                 }
-                return vec![Stage1Output::done(s)];
+                return Ok(vec![Stage1Output::done(s)]);
             }
         }
     }
@@ -180,7 +377,7 @@ fn apply_stage_1a_panpuppeyar(
             before,
             after: format!("{} + {}", s.left, s.right),
         });
-        return vec![Stage1Output::pending(s)];
+        return Ok(vec![Stage1Output::pending(s)]);
     }
 
     // 2. `செம்` (< `செம்மை`) + `ஆ`/`ஆம்பல்`: Op 3 (`சேம்`) + Op 6 (`சேத்`) -> `சேதாம்பல்`/`சேதா`.
@@ -205,7 +402,7 @@ fn apply_stage_1a_panpuppeyar(
             before: before6,
             after: format!("{} + {}", s.left, s.right),
         });
-        return vec![Stage1Output::pending(s)];
+        return Ok(vec![Stage1Output::pending(s)]);
     }
 
     // 3. `நன்`/`வன்` (< `நன்மை`/`வன்மை`): Op 6 (`நன் -> நல்`, `வன் -> வல்`) -> Stage 3 `205`+`204` (`நல்லன்`) or `227` Panputhogai (`நற்குணம்`, `நற்றமிழ்`).
@@ -225,7 +422,7 @@ fn apply_stage_1a_panpuppeyar(
             before: before6,
             after: format!("{} + {}", s.left, s.right),
         });
-        return vec![Stage1Output::pending(s)];
+        return Ok(vec![Stage1Output::pending(s)]);
     }
 
     // 4. `சிறு`, `வெறு`, `நெடு`, `குறு`, `புது` + Vowel: Op 5 (`தன்னொற்று இரட்டல்`: `சிற்று`, `வெற்று`, `நெட்டு`, `குற்று`, `புத்து`) -> `164`+`204`.
@@ -248,7 +445,7 @@ fn apply_stage_1a_panpuppeyar(
             before: before5,
             after: format!("{} + {}", s.left, s.right),
         });
-        return vec![Stage1Output::pending(s)];
+        return Ok(vec![Stage1Output::pending(s)]);
     }
 
     // 5. `கரு`, `பெரு` + Vowel: Op 2 (`கரி`/`பெரி`, `கரியன்`, `பெரியன்`); for `பெரு` + non-`அன்` noun (`ஊர்`, `இன்பம்`), Op 3 `பேரு` primary (`பேரூர்`, `பேரின்பம்`).
@@ -279,7 +476,10 @@ fn apply_stage_1a_panpuppeyar(
             });
             s.optional_variant = true;
             s.priority_rank = 45;
-            return vec![Stage1Output::pending(s_long), Stage1Output::pending(s)];
+            return Ok(vec![
+                Stage1Output::pending(s_long),
+                Stage1Output::pending(s),
+            ]);
         }
         let mutated = if base == "கரு" {
             "கரி"
@@ -296,7 +496,7 @@ fn apply_stage_1a_panpuppeyar(
             before: before2,
             after: format!("{} + {}", s.left, s.right),
         });
-        return vec![Stage1Output::pending(s)];
+        return Ok(vec![Stage1Output::pending(s)]);
     }
 
     // 6. Qualitative vowel stems (`கரு, பெரு, பரு, குறு, நெடு, பழ, அரு, இள, கடு, கொடு`) + Vallinam stop: Op 7 (`இனமிகல்`).
@@ -313,7 +513,7 @@ fn apply_stage_1a_panpuppeyar(
             | "கடு"
             | "கொடு"
     ) {
-        if let Some(rm) = right_mei.as_deref() {
+        if let Some(rm) = right_mei {
             if is_vallinam_initial_unit(right_first) {
                 if let Some(nasal) = homorganic_nasal(rm) {
                     let before7 = format!("{} + {}", s.left, s.right);
@@ -326,7 +526,7 @@ fn apply_stage_1a_panpuppeyar(
                         before: before7,
                         after: s.left.clone(),
                     });
-                    return vec![Stage1Output::done(s)];
+                    return Ok(vec![Stage1Output::done(s)]);
                 }
             }
         }
@@ -336,7 +536,7 @@ fn apply_stage_1a_panpuppeyar(
     //    - Before `க், ச், த், ஞ், ந்` -> assimilate `ம்` (`செந்தாமரை`, `செங்கதிர்`, `செந்நீர்`).
     //    - Before `ப், ம்` and other consonants -> retain `ம்` cleanly without Stage 3 `219` elision (`செம்மலர்`, `வெம்மதி`, `செம்பொன்`).
     if base.ends_with("ம்") && !right_is_vowel {
-        if let Some(rm) = right_mei.as_deref() {
+        if let Some(rm) = right_mei {
             let stem_no_m = base.strip_suffix("ம்").unwrap_or(base);
             if matches!(rm, "க்" | "ச்" | "த்") {
                 if let Some(nasal) = homorganic_nasal(rm) {
@@ -350,7 +550,7 @@ fn apply_stage_1a_panpuppeyar(
                         before,
                         after: s.left.clone(),
                     });
-                    return vec![Stage1Output::done(s)];
+                    return Ok(vec![Stage1Output::done(s)]);
                 }
             }
             if matches!(rm, "ஞ்" | "ந்") {
@@ -364,50 +564,52 @@ fn apply_stage_1a_panpuppeyar(
                     before,
                     after: s.left.clone(),
                 });
-                return vec![Stage1Output::done(s)];
+                return Ok(vec![Stage1Output::done(s)]);
             }
             s.left = format!("{}{}", s.left, s.right);
             if let Some(last_step) = s.steps.last_mut() {
                 last_step.after = s.left.clone();
             }
-            return vec![Stage1Output::done(s)];
+            return Ok(vec![Stage1Output::done(s)]);
         }
     }
 
     // General Panpuppeyar fallback after `-மை` elision -> feed Stage 3.
-    vec![Stage1Output::pending(s)]
+    Ok(vec![Stage1Output::pending(s)])
 }
 
 /// Stage 1B: Priority-ordered closed-class stem reductions.
+#[allow(clippy::result_large_err)]
 fn apply_stage_1b_closed_class(
     state: BoundaryState,
     context: &PunarchiContext,
-) -> Vec<Stage1Output> {
+) -> Result<Vec<Stage1Output>, BoundaryState> {
+    let right_is_case = tables::is_overt_case_suffix(&state.right);
     // 1. Numerals (`199 > 194 > 198 > 196 > 197 > 195 > 188-193`) — skip if `right` is an overt case suffix (Stage 2 `249` handles those!).
-    if !tables::is_overt_case_suffix(&state.right) {
+    if !right_is_case {
         if let Some(num_out) = try_numerals_188_to_199(&state, context) {
-            return num_out;
+            return Ok(num_out);
         }
     }
 
     // 2. Cardinal Directions (`186`) & `தெங்கு + காய்` (`187`).
-    if !tables::is_overt_case_suffix(&state.right) {
+    if !right_is_case {
         if let Some(dir_out) = try_directions_186_187(&state) {
-            return dir_out;
+            return Ok(dir_out);
         }
     }
 
     // 3. Pronouns (`247` & `238` Vetrumai content-word delegation).
     if let Some(pro_out) = try_pronouns_247(&state, context) {
-        return pro_out;
+        return Ok(pro_out);
     }
 
     // 4. Named special stems (`168, 169, 170, 174, 177, 203, 222, 233`).
     if let Some(named_out) = try_named_stems_stage_1b(&state, context) {
-        return named_out;
+        return Ok(named_out);
     }
 
-    vec![Stage1Output::pending(state)]
+    Err(state)
 }
 
 fn try_numerals_188_to_199(
@@ -754,9 +956,9 @@ fn try_numerals_inner(
         return None;
     }
 
-    let r_first = Letters::new(r).next().unwrap_or("");
-    let r_vowel = is_independent_uyir(r_first);
-    let r_mei = unit_mei(r_first);
+    let r_first = fast_first_unit_nfc(r).unwrap_or("");
+    let r_vowel = fast_is_independent_uyir_nfc(r_first);
+    let r_mei = fast_unit_mei_nfc(r_first);
 
     match l {
         "ஒன்று" | "இரண்டு" => {
@@ -821,7 +1023,7 @@ fn try_numerals_inner(
                 s.left = "மூ".to_owned();
                 return Some(vec![Stage1Output::pending(s)]);
             }
-            if let Some(rm) = r_mei.as_deref() {
+            if let Some(rm) = r_mei {
                 let gem = if rm == "ய்" { "வ்" } else { rm };
                 let mut s = state.clone();
                 let surf = format!("மு{gem}{r}");
@@ -839,9 +1041,7 @@ fn try_numerals_inner(
         }
         "நான்கு" => {
             let new_stem = if r_vowel
-                || r_mei
-                    .as_deref()
-                    .is_some_and(|m| matches!(m, "ய்" | "ர்" | "ல்" | "வ்" | "ழ்" | "ள்"))
+                || r_mei.is_some_and(|m| matches!(m, "ய்" | "ர்" | "ல்" | "வ்" | "ழ்" | "ள்"))
             {
                 "நால்"
             } else if is_vallinam_initial_unit(r_first) {
@@ -860,10 +1060,10 @@ fn try_numerals_inner(
             });
             s.left = new_stem.to_owned();
             if new_stem == "நாற்" {
-                let final_right = if r_mei.as_deref() == Some("த்") {
-                    if let Ok(parts) = tamil_core::split_uyirmei(r_first) {
-                        if let Ok(ra_unit) = tamil_core::compose_uyirmei("ற்", &parts.uyir) {
-                            let tail: String = Letters::new(r).skip(1).collect();
+                let final_right = if r_mei == Some("த்") {
+                    if let Some((_, uyir)) = fast_split_uyirmei_nfc(r_first) {
+                        if let Some(ra_unit) = fast_compose_uyirmei_nfc("ற்", uyir) {
+                            let tail = &r[r_first.len()..];
                             let mutated_r = format!("{ra_unit}{tail}");
                             s.steps.push(DerivationStep {
                                 sutra: 237,
@@ -884,7 +1084,7 @@ fn try_numerals_inner(
                     r.to_owned()
                 };
                 s.left = format!("{new_stem}{final_right}");
-                if r_mei.as_deref() != Some("த்") {
+                if r_mei != Some("த்") {
                     if let Some(last) = s.steps.last_mut() {
                         last.after = s.left.clone();
                     }
@@ -894,7 +1094,7 @@ fn try_numerals_inner(
             return Some(vec![Stage1Output::pending(s)]);
         }
         "ஐந்து" => {
-            if r_vowel || matches!(r_mei.as_deref(), Some("ய்" | "வ்")) {
+            if r_vowel || matches!(r_mei, Some("ய்" | "வ்")) {
                 let mut s = state.clone();
                 s.steps.push(DerivationStep {
                     sutra: 192,
@@ -908,7 +1108,7 @@ fn try_numerals_inner(
                 s.flags.block_165 = true;
                 return Some(vec![Stage1Output::pending(s)]);
             }
-            if let Some(rm) = r_mei.as_deref() {
+            if let Some(rm) = r_mei {
                 let coda = if let Some(n) = homorganic_nasal(rm) {
                     n
                 } else if matches!(rm, "ஞ்" | "ந்" | "ம்") {
@@ -1065,13 +1265,13 @@ fn try_directions_186_187(state: &BoundaryState) -> Option<Vec<Stage1Output>> {
         return None;
     }
 
-    let r_first = Letters::new(r).next().unwrap_or("");
+    let r_first = fast_first_unit_nfc(r).unwrap_or("");
     // Before vowels (`வடக்கு + ஊர் -> வடக்கூர்`, `தெற்கு + ஊர் -> தெற்கூர்`), Sutra 186 `பிற` retains full Kurriyalugaram.
-    if is_independent_uyir(r_first) {
+    if fast_is_independent_uyir_nfc(r_first) {
         return None;
     }
 
-    let r_mei = unit_mei(r_first);
+    let r_mei = fast_unit_mei_nfc(r_first);
     let mut s = state.clone();
     match l {
         "வடக்கு" | "குடக்கு" | "குணக்கு" => {
@@ -1100,9 +1300,7 @@ fn try_directions_186_187(state: &BoundaryState) -> Option<Vec<Stage1Output>> {
             s.left = "தென்".to_owned();
             s.flags.block_209_stop = true;
             // `தென்கிழக்கு`, `தென்மேற்கு`, `தென்குமரி` keep `ன்` natural (`block` Vetrumai stop conversion via done if non-த/ந).
-            if r_mei
-                .as_deref()
-                .is_some_and(|m| matches!(m, "க்" | "ச்" | "ப்" | "ம்" | "வ்"))
+            if r_mei.is_some_and(|m| matches!(m, "க்" | "ச்" | "ப்" | "ம்" | "வ்"))
             {
                 s.left = format!("தென்{r}");
                 if let Some(last) = s.steps.last_mut() {
@@ -1114,7 +1312,7 @@ fn try_directions_186_187(state: &BoundaryState) -> Option<Vec<Stage1Output>> {
         }
         "மேற்கு" => {
             // Before `த`-initial (`மேற்கு + திசை -> மேற்றிசை`): retain `ற்` and block 229 deletion!
-            if r_mei.as_deref() == Some("த்") {
+            if r_mei == Some("த்") {
                 s.steps.push(DerivationStep {
                     sutra: 186,
                     rule_id: "nannool_186_direction_stem".to_owned(),
@@ -1137,10 +1335,7 @@ fn try_directions_186_187(state: &BoundaryState) -> Option<Vec<Stage1Output>> {
                 after: format!("மேல் + {r}"),
             });
             s.left = "மேல்".to_owned();
-            if r_mei
-                .as_deref()
-                .is_some_and(|m| matches!(m, "க்" | "ச்" | "ப்"))
-            {
+            if r_mei.is_some_and(|m| matches!(m, "க்" | "ச்" | "ப்")) {
                 s.left = format!("மேல்{r}");
                 if let Some(last) = s.steps.last_mut() {
                     last.after = s.left.clone();
@@ -1192,8 +1387,8 @@ fn try_pronouns_247(state: &BoundaryState, context: &PunarchiContext) -> Option<
 
     // Sutra 247.5 (`நான்கா றிரட்டல`): suppress 205 gemination before 4th case `கு` and 6th case `அது/ஆது/அ`.
     let suppress_205 = matches!(r, "கு" | "அது" | "ஆது" | "அ");
-    let r_first = Letters::new(r).next().unwrap_or("");
-    let block_209_stop = !is_case && is_vetrumai && !is_independent_uyir(r_first);
+    let r_first = fast_first_unit_nfc(r).unwrap_or("");
+    let block_209_stop = !is_case && is_vetrumai && !fast_is_independent_uyir_nfc(r_first);
 
     let mut out = Vec::new();
     for (idx, &obl) in forms.iter().enumerate() {
@@ -1227,7 +1422,6 @@ fn try_named_stems_stage_1b(
 ) -> Option<Vec<Stage1Output>> {
     let l = state.left.as_str();
     let r = state.right.as_str();
-    let rel = context.effective_relation();
 
     // Sutra 168: `வாழிய` -> optional `வாழி` (`block_165 = true`).
     if l == "வாழிய" {
@@ -1488,8 +1682,10 @@ fn try_named_stems_stage_1b(
     }
     if l == "ஆப்பி" {
         let mut s = state.clone();
-        let r_first = Letters::new(r).next().unwrap_or("");
-        if rel == GrammaticalRelation::Alvazhi && is_vallinam_initial_unit(r_first) {
+        let r_first = fast_first_unit_nfc(r).unwrap_or("");
+        if context.effective_relation() == GrammaticalRelation::Alvazhi
+            && is_vallinam_initial_unit(r_first)
+        {
             s.flags.block_165 = true;
             s.steps.push(DerivationStep {
                 sutra: 177,
@@ -1504,7 +1700,7 @@ fn try_named_stems_stage_1b(
     }
 
     // Sutra 203: `பனை` in Vetrumai.
-    if l == "பனை" && rel == GrammaticalRelation::Vetrumai {
+    if l == "பனை" && context.effective_relation() == GrammaticalRelation::Vetrumai {
         if r == "அட்டு" {
             let mut s = state.clone();
             s.left = "பனாட்டு".to_owned();
@@ -1521,10 +1717,10 @@ fn try_named_stems_stage_1b(
         if r == "கொடி" {
             return None; // Feeds Sutra 165 -> `பனைக்கொடி`.
         }
-        let r_first = Letters::new(r).next().unwrap_or("");
-        if let Some(rm) = unit_mei(r_first) {
+        let r_first = fast_first_unit_nfc(r).unwrap_or("");
+        if let Some(rm) = fast_unit_mei_nfc(r_first) {
             if is_vallinam_initial_unit(r_first) {
-                if let Some(nasal) = homorganic_nasal(&rm) {
+                if let Some(nasal) = homorganic_nasal(rm) {
                     let mut s_am = state.clone();
                     let surf = format!("பன{nasal}{r}");
                     s_am.left = surf.clone();
@@ -1613,9 +1809,9 @@ fn try_named_stems_stage_1b(
 
     // Sutra 233: `இல்` (NegationStem) in Panputhogai -> `இல்லைப்பொருள்`/`இல்லைபொருள்`, `இல்லாப்பொருள்`, `இல்பொருள்`.
     if l == "இல்" && context.lexical_class == Some(LexicalClass::NegationStem) {
-        let r_first = Letters::new(r).next().unwrap_or("");
+        let r_first = fast_first_unit_nfc(r).unwrap_or("");
         if is_vallinam_initial_unit(r_first) {
-            let rm = unit_mei(r_first).unwrap_or_default();
+            let rm = fast_unit_mei_nfc(r_first).unwrap_or("");
             let make_il = |surf: String, tr: AlterationKind, opt: bool, rank: u32| {
                 let mut s = state.clone();
                 s.left = surf.clone();
@@ -1645,6 +1841,9 @@ fn try_named_stems_stage_1b(
 
 /// Stage 1C: Pre-elision Kurriyalugaram mutations (`183`, `184`, `185`).
 fn apply_stage_1c_all(state: BoundaryState, context: &PunarchiContext) -> Vec<BoundaryState> {
+    if !state.left.ends_with('\u{0BC1}') {
+        return vec![state];
+    }
     let rel = context.effective_relation();
 
     // Sutra 184: Lexicon-gated Menthodar -> Vanthodar compound hardening (`மருந்து->மருத்து`, not overt case inflections).

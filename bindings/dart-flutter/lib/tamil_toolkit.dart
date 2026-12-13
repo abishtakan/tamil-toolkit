@@ -415,9 +415,10 @@ class TamilToolkit {
   TamilToolkit._(DynamicLibrary library)
       : _call = library.lookupFunction<_NativeCall,
             Pointer<Utf8> Function(Pointer<Utf8>)>('tamil_toolkit_call'),
-        _loadLexiconPack = library.lookupFunction<_NativeLoadLexiconPack,
-            Pointer<Utf8> Function(Pointer<Uint8>, int)>(
-            'tamil_toolkit_load_lexicon_pack'),
+        _loadLexiconPack = library.lookupFunction<
+            _NativeLoadLexiconPack,
+            Pointer<Utf8> Function(
+                Pointer<Uint8>, int)>('tamil_toolkit_load_lexicon_pack'),
         _free =
             library.lookupFunction<_NativeFree, void Function(Pointer<Utf8>)>(
                 'tamil_toolkit_free');
@@ -427,8 +428,7 @@ class TamilToolkit {
   Object? _decodeNativeResponse(Pointer<Utf8> output) {
     if (output == nullptr) throw StateError('Rust returned a null response');
     try {
-      final result =
-          jsonDecode(output.toDartString()) as Map<String, dynamic>;
+      final result = jsonDecode(output.toDartString()) as Map<String, dynamic>;
       if (result.containsKey('error')) throw ArgumentError(result['error']);
       return result['ok'];
     } finally {
@@ -444,6 +444,80 @@ class TamilToolkit {
       malloc.free(input);
     }
   }
+
+  /// Stem a surface form using the Rust morphological dispatcher.
+  Map<String, dynamic> morphStem(
+    String word, {
+    String profile = 'senthamizh-v1',
+    bool useLexicon = true,
+  }) =>
+      Map<String, dynamic>.from(execute({
+        'op': 'morph_stem',
+        'input': {
+          'word': word,
+          'profile': profile,
+          'use_lexicon': useLexicon,
+        },
+      }) as Map);
+
+  /// Analyze a surface form using the Rust morphological dispatcher.
+  Map<String, dynamic> morphAnalyze(
+    String word, {
+    String profile = 'senthamizh-v1',
+    int maxAnalyses = 8,
+    bool useLexicon = true,
+  }) =>
+      Map<String, dynamic>.from(execute({
+        'op': 'morph_analyze',
+        'input': {
+          'word': word,
+          'profile': profile,
+          'max_analyses': maxAnalyses,
+          'use_lexicon': useLexicon,
+        },
+      }) as Map);
+
+  /// Split a compound using the Rust morphological dispatcher.
+  Map<String, dynamic> morphSplitCompound(
+    String word, {
+    String profile = 'senthamizh-v1',
+    int maxDepth = 3,
+    int maxSplits = 8,
+    bool poetic = false,
+    bool useLexicon = true,
+  }) =>
+      Map<String, dynamic>.from(execute({
+        'op': 'morph_split_compound',
+        'input': {
+          'word': word,
+          'profile': profile,
+          'max_depth': maxDepth,
+          'max_splits': maxSplits,
+          'poetic': poetic,
+          'use_lexicon': useLexicon,
+        },
+      }) as Map);
+
+  /// Generate an inflected form using the Rust morphological dispatcher.
+  Map<String, dynamic> morphGenerate(
+    String lemma,
+    String pos,
+    Map<String, Object?> features, {
+    String? verbClass,
+    String profile = 'senthamizh-v1',
+    bool useLexicon = true,
+  }) =>
+      Map<String, dynamic>.from(execute({
+        'op': 'morph_generate',
+        'input': {
+          'lemma': lemma,
+          'pos': pos,
+          'features': features,
+          if (verbClass != null) 'verb_class': verbClass,
+          'profile': profile,
+          'use_lexicon': useLexicon,
+        },
+      }) as Map);
 
   List<WordToken> tokenizeWords(String text, {String? stopwordProfile}) =>
       (execute({

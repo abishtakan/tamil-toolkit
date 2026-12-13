@@ -162,7 +162,7 @@ Response:
 ```
 *(Contrast `கல்லடி` → `["கல்", "அடி"]`: `boundaries[0].projectable_break = false`, `break_byte = null`, `break_unit = null` because `ல் + அ` fuses into written unit `ல`, preventing Phase 12 hyphenation from splitting inside a fused ligature.)*
 
-### Example 4: `morph_generate` (`மரங்களிலும்` — 33 Bytes, 6 Written Units, Fused Boundary Units Marked)
+### Example 4: `morph_generate` (`மரங்களிலும்` — 33 Bytes, 7 Written Units, Fused Boundary Units Marked)
 
 Request:
 ```json
@@ -192,7 +192,7 @@ Response:
     { "slot": "case", "underlying": "இல்", "surface": "ளிலு", "gloss": "locative", "start_byte": 15, "end_byte": 27, "start_unit": 4, "end_unit": 6, "fused_left": true, "fused_right": true },
     { "slot": "clitic", "underlying": "உம்", "surface": "லும்", "gloss": "um", "start_byte": 21, "end_byte": 33, "start_unit": 5, "end_unit": 7, "fused_left": true, "fused_right": false }
   ],
-  "punarchi_rules": ["nannool_204_udalmel_uyir"]
+  "punarchi_rules": ["nannool_219_magara_nasal_assimilation", "nannool_204_udalmel_uyir"]
 }
 ```
 *(Exact byte/unit coordinates for every golden fixture are checked directly against the live Rust `tamil-oracle` / `tamil_core::Letters` iterator.)*
@@ -206,5 +206,5 @@ Response:
 | **CLI (`tamil-toolkit`)** | `tamil-toolkit morph stem <word>`, `tamil-toolkit morph analyze <word>`, `tamil-toolkit morph split <word>`, `tamil-toolkit morph generate --lemma <w> --pos <p> ...` |
 | **Python (`tamil_toolkit`)** | `morph_stem(word, ...)`, `morph_analyze(word, ...)`, `morph_split_compound(word, ...)`, `morph_generate(lemma, pos, features, ...)` |
 | **JS/TS WASM (`tamil-toolkit`)** | `morphStem(word, ...)`, `morphAnalyze(word, ...)`, `morphSplitCompound(word, ...)`, `morphGenerate(request)` (identical exports in `index.ts` and `web.ts`) |
-| **Dart (`tamil_toolkit`)** | `morphStem(word, ...)`, `morphAnalyze(word, ...)`, `morphSplitCompound(word, ...)`, `morphGenerate(request)` |
+| **Dart (`tamil_toolkit`)** | `morphStem(word, ...)`, `morphAnalyze(word, ...)`, `morphSplitCompound(word, ...)`, `morphGenerate(lemma, pos, features, ...)` |
 | **PostgreSQL (`pg_tamil`, Phase 12)** | Consumes `tamil-morph = { path = "../../crates/tamil-morph", default-features = false }`. PostgreSQL dictionary wrapper maps: stemmed Tamil word → `[lemma]`, configured stopword → `[]`, unsupported/non-Tamil/overflow token → `NULL` (pass to next dictionary in FTS config). Pins `(profile, lexicon_manifest_sha256)` between index & query paths. |

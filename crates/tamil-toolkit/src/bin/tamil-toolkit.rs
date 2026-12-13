@@ -5,6 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
+#[path = "tamil-toolkit/morph.rs"]
+mod morph;
+
 use serde_json::json;
 use tamil_hyphen::docx::process_docx_file;
 use tamil_hyphen::types::HyphenationConfig;
@@ -28,6 +31,7 @@ COMMANDS:
     calendar    Tamil calendar, solar-lunar conversion, and panchangam
     hyphen      Syllable breakdown, word hyphenation, and document processing
     lexicon     Exact compiled lexicon lookup and pack metadata
+    morph       Stem, analyze, split, and generate Tamil forms
     help        Print this message
 
 Run 'tamil-toolkit <COMMAND> --help' for command-specific options.
@@ -3018,6 +3022,12 @@ fn main() {
         "calendar" => handle_calendar(&args[2..]),
         "hyphen" => handle_hyphen(&args[2..]),
         "lexicon" => handle_lexicon(&args[2..]),
+        "morph" => {
+            if let Err(error) = morph::run(&args[2..]) {
+                eprintln!("{error}");
+                exit(1);
+            }
+        }
         "help" | "-h" | "--help" => {
             print_usage();
         }

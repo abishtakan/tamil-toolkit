@@ -174,6 +174,83 @@ export interface Translations {
       noCandidates: string;
       verifyInJoin: string;
     };
+    morphology: {
+      title: string;
+      desc: string;
+      tabAnalyze: string;
+      tabStem: string;
+      tabCompound: string;
+      tabGenerate: string;
+      wordInputLabel: string;
+      wordPlaceholder: string;
+      examplesLabel: string;
+      profileLabel: string;
+      useLexiconLabel: string;
+      maxAnalysesLabel: string;
+      maxDepthLabel: string;
+      maxSplitsLabel: string;
+      poeticLabel: string;
+      lemmaLabel: string;
+      lemmaPlaceholder: string;
+      posLabel: string;
+      stemSourceLabel: string;
+      strippedAffixesLabel: string;
+      noAffixesStripped: string;
+      changedLabel: string;
+      unchangedLabel: string;
+      analysesHeading: string;
+      truncatedNotice: string;
+      noAnalyses: string;
+      featuresHeading: string;
+      segmentsHeading: string;
+      punarchiRulesHeading: string;
+      constituentsHeading: string;
+      boundariesHeading: string;
+      wholeWordAttestedLabel: string;
+      attestedYes: string;
+      attestedNo: string;
+      attestedUnknown: string;
+      lexiconVerifiedBadge: string;
+      allVerifiedBadge: string;
+      projectableBreakBadge: string;
+      fusedBoundaryBadge: string;
+      noCompoundSplits: string;
+      sendToGenerate: string;
+      sendToAnalyze: string;
+      generateHeading: string;
+      posNoun: string;
+      posVerb: string;
+      posPronoun: string;
+      numberLabel: string;
+      caseLabel: string;
+      postpositionLabel: string;
+      verbClassLabel: string;
+      verbClassAuto: string;
+      constructionLabel: string;
+      moodLabel: string;
+      tenseLabel: string;
+      polarityLabel: string;
+      pngLabel: string;
+      auxiliariesLabel: string;
+      nominalizerLabel: string;
+      cliticsLabel: string;
+      noneOption: string;
+      advancedJsonToggle: string;
+      advancedJsonLabel: string;
+      applyAdvancedJson: string;
+      resetToForm: string;
+      generatedOutputLabel: string;
+      alternativesHeading: string;
+      verbClassUsedLabel: string;
+      copyJson: string;
+      fusedLeft: string;
+      fusedRight: string;
+      slotLabel: string;
+      underlyingLabel: string;
+      surfaceLabel: string;
+      glossLabel: string;
+      spanLabel: string;
+    };
     numeral: {
       title: string;
       desc: string;
@@ -812,6 +889,83 @@ export const translations: Record<Language, Translations> = {
         noCandidates: "இந்தச் சொல்லுக்குப் பொருந்தும் புணர்ச்சிப் பிரிப்பு இல்லை.",
         verifyInJoin: "இணைத்துப் பார்"
       },
+      morphology: {
+        title: "தமிழ் உருபனியல் (Morphology)",
+        desc: "தமிழ் சொற்களின் வேர்ச்சொல் (Stem) காணவும், பகுபத உறுப்புகளாகப் பகுக்கவும், கூட்டுச்சொற்களைப் பிரிக்கவும், பெயர்/வினை வடிவங்களை உருவாக்கவும்.",
+        tabAnalyze: "சொல் பகுப்பு",
+        tabStem: "வேர்ச்சொல் (Stem)",
+        tabCompound: "கூட்டுச்சொல் பிரிப்பு",
+        tabGenerate: "சொல்லாக்கம் (Generate)",
+        wordInputLabel: "தமிழ் சொல்",
+        wordPlaceholder: "எ.கா: படித்தார்கள், மரங்களிலும், மலர்க்கொத்து...",
+        examplesLabel: "எடுத்துக்காட்டுகள்:",
+        profileLabel: "இலக்கண வகை",
+        useLexiconLabel: "அகராதித் தரவு பயன்படுத்து",
+        maxAnalysesLabel: "அதிகபட்ச முடிவுகள்",
+        maxDepthLabel: "பிரிப்பு ஆழம்",
+        maxSplitsLabel: "அதிகபட்ச பிரிவுகள்",
+        poeticLabel: "செய்யுள் வழக்கு",
+        lemmaLabel: "வேர்ச்சொல் (Lemma)",
+        lemmaPlaceholder: "எ.கா: மரம், படி, அது...",
+        posLabel: "சொல் வகை (POS)",
+        stemSourceLabel: "ஆதார வகை",
+        strippedAffixesLabel: "பிரிக்கப்பட்ட ஒட்டுகள் (Affixes)",
+        noAffixesStripped: "ஒட்டுகள் எதுவும் பிரிக்கப்படவில்லை",
+        changedLabel: "மாறியது",
+        unchangedLabel: "மாறாதது",
+        analysesHeading: "உருபனியல் பகுப்பு முடிவுகள்",
+        truncatedNotice: "வரம்புக்கு ஏற்ப முதன்மை முடிவுகள் மட்டுமே காட்டப்படுகின்றன",
+        noAnalyses: "இந்த உள்ளீட்டிற்கு பகுப்பு முடிவுகள் இல்லை.",
+        featuresHeading: "இலக்கணக் கூறுகள்",
+        segmentsHeading: "உருபன் பிரிவுகள் (பகுபத உறுப்புகள்)",
+        punarchiRulesHeading: "பயன்பட்ட புணர்ச்சி விதிகள்",
+        constituentsHeading: "கூட்டுச்சொல் உறுப்புகள்",
+        boundariesHeading: "சந்தி எல்லைகள்",
+        wholeWordAttestedLabel: "முழுச் சொல் அகராதிச் சான்று",
+        attestedYes: "சான்று உள்ளது",
+        attestedNo: "சான்று இல்லை",
+        attestedUnknown: "அகராதி ஏற்றப்படவில்லை",
+        lexiconVerifiedBadge: "அகராதி உறுதி",
+        allVerifiedBadge: "அனைத்தும் உறுதி",
+        projectableBreakBadge: "பிரிவிடத் தகுதி",
+        fusedBoundaryBadge: "உயிர்மெய் இணைப்பு (பிரிக்க இயலாது)",
+        noCompoundSplits: "இந்தச் சொல்லுக்குப் பொருந்தும் கூட்டுச்சொல் பிரிவுகள் கிடைக்கவில்லை.",
+        sendToGenerate: "சொல்லாக்கத்தில் திற",
+        sendToAnalyze: "முழுப் பகுப்பில் பார்",
+        generateHeading: "இலக்கணக் கூறுகளிலிருந்து சொல் உருவாக்கம்",
+        posNoun: "பெயர்ச்சொல் (Noun)",
+        posVerb: "வினைச்சொல் (Verb)",
+        posPronoun: "மூவிடப் பெயர் (Pronoun)",
+        numberLabel: "எண் (Number)",
+        caseLabel: "வேற்றுமை (Case)",
+        postpositionLabel: "சொல்லுருபு (Postposition)",
+        verbClassLabel: "வினை வாய்பாடு (Verb Class)",
+        verbClassAuto: "தானியங்கி (அகராதி / விதி)",
+        constructionLabel: "வினை அமைப்பு (Construction)",
+        moodLabel: "வினை வகை (Mood)",
+        tenseLabel: "காலம் (Tense)",
+        polarityLabel: "நிலை (Polarity)",
+        pngLabel: "திணை-பால்-எண்-இடம் (PNG)",
+        auxiliariesLabel: "துணைவினைகள் (Auxiliaries, max 2)",
+        nominalizerLabel: "பெயராக்கி (Nominalizer)",
+        cliticsLabel: "இடைச்சொற்கள் / ஈற்றசை (Clitics, max 3)",
+        noneOption: "ஏதுமில்லை",
+        advancedJsonToggle: "மேம்பட்ட JSON கோரிக்கை",
+        advancedJsonLabel: "தனிப்பயன் MorphGenerateRequest JSON",
+        applyAdvancedJson: "JSON இயக்கு",
+        resetToForm: "படிவத்திற்கு மீட்டமை",
+        generatedOutputLabel: "உருவாக்கப்பட்ட சொல்",
+        alternativesHeading: "மாற்று வடிவங்கள்",
+        verbClassUsedLabel: "பயன்படுத்தப்பட்ட வினை வகுப்பு",
+        copyJson: "JSON நகலெடு",
+        fusedLeft: "இடது இணைப்பு",
+        fusedRight: "வலது இணைப்பு",
+        slotLabel: "உறுப்பு",
+        underlyingLabel: "மூல உருபன்",
+        surfaceLabel: "மேற்பரப்பு",
+        glossLabel: "குறிப்பு",
+        spanLabel: "அலகு / பைட்"
+      },
       numeral: {
         title: "எண் - சொல் & காசோலை வடிவம்",
         desc: "எண்களையும் காசோலைத் தொகைகளையும் அதிகாரப்பூர்வ தமிழ் சொற்களாகவும் பாரம்பரிய தமிழ் எண்களாகவும் மாற்றுக.",
@@ -1447,6 +1601,83 @@ export const translations: Record<Language, Translations> = {
         candidatesHeading: "Possible Word Splits",
         noCandidates: "No standard Punarchi split found for this word.",
         verifyInJoin: "Try Joining"
+      },
+      morphology: {
+        title: "Tamil Morphology",
+        desc: "Stem Tamil words to their citation lemma, inspect morpheme segments and grammatical features, split compound words, and generate inflected noun or verb forms.",
+        tabAnalyze: "Analyze",
+        tabStem: "Stem",
+        tabCompound: "Compound Split",
+        tabGenerate: "Generate",
+        wordInputLabel: "Tamil Word",
+        wordPlaceholder: "e.g. படித்தார்கள், மரங்களிலும், மலர்க்கொத்து...",
+        examplesLabel: "Examples:",
+        profileLabel: "Profile",
+        useLexiconLabel: "Use mounted lexicon",
+        maxAnalysesLabel: "Max analyses",
+        maxDepthLabel: "Max depth",
+        maxSplitsLabel: "Max splits",
+        poeticLabel: "Poetic forms",
+        lemmaLabel: "Lemma",
+        lemmaPlaceholder: "e.g. மரம், படி, அது...",
+        posLabel: "Part of Speech",
+        stemSourceLabel: "Stem Source",
+        strippedAffixesLabel: "Stripped Affixes",
+        noAffixesStripped: "No affixes stripped",
+        changedLabel: "Changed",
+        unchangedLabel: "Unchanged",
+        analysesHeading: "Morphological Analyses",
+        truncatedNotice: "Showing top results within analysis limit",
+        noAnalyses: "No morphological analyses returned for this input.",
+        featuresHeading: "Grammatical Features",
+        segmentsHeading: "Morpheme Segments",
+        punarchiRulesHeading: "Punarchi Rules Applied",
+        constituentsHeading: "Compound Constituents",
+        boundariesHeading: "Join Boundaries",
+        wholeWordAttestedLabel: "Whole-word lexicon attestation",
+        attestedYes: "Attested",
+        attestedNo: "Not attested",
+        attestedUnknown: "Lexicon not mounted",
+        lexiconVerifiedBadge: "Lexicon verified",
+        allVerifiedBadge: "All verified",
+        projectableBreakBadge: "Projectable break",
+        fusedBoundaryBadge: "Fused ligature boundary",
+        noCompoundSplits: "No compound split candidates found for this word.",
+        sendToGenerate: "Open in Generate",
+        sendToAnalyze: "Inspect in Analyze",
+        generateHeading: "Generate Inflected Tamil Form",
+        posNoun: "Noun",
+        posVerb: "Verb",
+        posPronoun: "Pronoun",
+        numberLabel: "Number",
+        caseLabel: "Case",
+        postpositionLabel: "Postposition",
+        verbClassLabel: "Verb Class",
+        verbClassAuto: "Auto (curated / lexicon)",
+        constructionLabel: "Construction",
+        moodLabel: "Mood",
+        tenseLabel: "Tense",
+        polarityLabel: "Polarity",
+        pngLabel: "Person / Number / Gender",
+        auxiliariesLabel: "Auxiliaries (max 2)",
+        nominalizerLabel: "Nominalizer",
+        cliticsLabel: "Clitics (max 3)",
+        noneOption: "None",
+        advancedJsonToggle: "Advanced Request JSON",
+        advancedJsonLabel: "Custom MorphGenerateRequest JSON",
+        applyAdvancedJson: "Apply JSON",
+        resetToForm: "Use Form Inputs",
+        generatedOutputLabel: "Generated Surface Form",
+        alternativesHeading: "Alternative Forms",
+        verbClassUsedLabel: "Verb Class Used",
+        copyJson: "Copy JSON",
+        fusedLeft: "Fused left",
+        fusedRight: "Fused right",
+        slotLabel: "Slot",
+        underlyingLabel: "Underlying",
+        surfaceLabel: "Surface",
+        glossLabel: "Gloss",
+        spanLabel: "Unit / Byte"
       },
       numeral: {
         title: "Numbers & Cheques",

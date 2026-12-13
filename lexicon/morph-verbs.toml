@@ -1,0 +1,3391 @@
+[metadata]
+profile = "senthamizh-v1"
+version = "0.1"
+verb_system = "graul-7"
+license = "Apache-2.0"
+sources = [
+  "M. Raghava Iyengar (1958), Vinaittiripu Vilakkam (வினைத்திரிபு விளக்கம்), Manamadurai (Classes 1-12 pp. 49-91 / PDF pp. 57-99; Ozhivu / Irregulars pp. 15, 28 / PDF pp. 23, 36; Sutras pp. 31-48 / PDF pp. 39-56)",
+  "Karl Graul (1855), Classification of Tamil Verbs (in J. P. Fabricius, Tamil and English Dictionary, 4th ed., Tranquebar, 1972, Preface, pp. vi-vii)",
+  "University of Madras, Tamil Lexicon (1924-1936), Table of Classification of Verbs According to Their Conjugation (Classes 1-12 + 13 Irregulars, Tamil Virtual Academy)",
+  "A. H. Arden (1942), A Progressive Grammar of the Tamil Language, 5th ed., CLS Madras",
+  "Thomas Lehmann (1993), A Grammar of Modern Tamil, 2nd ed., Pondicherry Institute of Linguistics and Culture, \u00A7\u00A71.27-1.31, \u00A7\u00A71.42-1.50, \u00A7\u00A73.9-3.29",
+  "Harold Schiffman, Tamil modal verbs and their sources, item 1 (https://ccat.sas.upenn.edu/~haroldfs/dravling/modals/tammodals.html)",
+  "Pavananti Munivar, Nannul Padaviyal (128-145) & Vinaiyiyal (320-351), Arumuka Navalar Kandigaiyurai (TVA bookid=6)",
+  "K. Sarveswaran, G. Dias & M. Butt (2021), ThamizhiMorph, Machine Translation (Springer)"
+]
+
+# =============================================================================
+# Exact 12-Row Graul 7-Class <-> University of Madras 12-Class Crosswalk
+# =============================================================================
+
+[[verb_class_paradigm]]
+graul_class = 1
+sub_class = "class1a"
+madras_class = 1
+strength = "weak"
+past_sandhi = ""
+past_idainilai = "த்"
+present_sandhi = ""
+present_idainilai = "கிறு"
+present_neut_pl = "கின்றன"
+future_sandhi = ""
+future_idainilai = "வ்"
+future_personal_participle = "ப்"
+future_neut_participle = "வ்"
+infinitive_suffix = "அ"
+avp_suffix = "து"
+neg_stem_suffix = "ஆ"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "தல்"
+source_ref = "Graul 1855 / Fabricius 1972 p. vi Class I (witness: செய்); Madras Lexicon Class 1 (செய்); Iyengar 1958 Class 1 (செய்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[verb_class_paradigm]]
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+strength = "weak"
+past_sandhi = ""
+past_idainilai = "ட்"
+present_sandhi = ""
+present_idainilai = "கிறு"
+present_neut_pl = "கின்றன"
+future_sandhi = ""
+future_idainilai = "வ்"
+future_personal_participle = "ப்"
+future_neut_participle = "வ்"
+infinitive_suffix = "அ"
+avp_suffix = "டு"
+neg_stem_suffix = "ஆ"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "தல்"
+source_ref = "Graul 1855 / Fabricius 1972 p. vi Class I (ள்+த்->ண்ட், witness: ஆள்); Madras Lexicon Class 2 (ஆள்); Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, pp. 53-54 / PDF pp. 61-62)"
+
+[[verb_class_paradigm]]
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+strength = "weak"
+past_sandhi = ""
+past_idainilai = "ற்"
+present_sandhi = ""
+present_idainilai = "கிறு"
+present_neut_pl = "கின்றன"
+future_sandhi = ""
+future_idainilai = "வ்"
+future_personal_participle = "ப்"
+future_neut_participle = "வ்"
+infinitive_suffix = "அ"
+avp_suffix = "று"
+neg_stem_suffix = "ஆ"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "தல்"
+source_ref = "Graul 1855 / Fabricius 1972 p. vi Class I (ல்+த்->ன்ற், witness: கொல்); Madras Lexicon Class 3 (கொல்); Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[verb_class_paradigm]]
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+strength = "weak"
+past_sandhi = "ந்"
+past_idainilai = "த்"
+present_sandhi = ""
+present_idainilai = "கிறு"
+present_neut_pl = "கின்றன"
+future_sandhi = ""
+future_idainilai = "வ்"
+future_personal_participle = "ப்"
+future_neut_participle = "வ்"
+infinitive_suffix = "அ"
+avp_suffix = "ந்து"
+neg_stem_suffix = "ஆ"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "தல்"
+source_ref = "Graul 1855 / Fabricius 1972 p. vi Class II (witness: அறி); Madras Lexicon Class 4 (அறி); Iyengar 1958 Class 4 (அறி-வாய்பாடு, pp. 55-59 / PDF pp. 63-67)"
+
+[[verb_class_paradigm]]
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+strength = "weak"
+past_sandhi = ""
+past_idainilai = "இன்"
+present_sandhi = ""
+present_idainilai = "கிறு"
+present_neut_pl = "கின்றன"
+future_sandhi = ""
+future_idainilai = "வ்"
+future_personal_participle = "ப்"
+future_neut_participle = "வ்"
+infinitive_suffix = "அ"
+avp_suffix = "இ"
+neg_stem_suffix = "ஆ"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "தல்"
+source_ref = "Graul 1855 / Fabricius 1972 p. vi Class III (witness: ஆக்கு); Madras Lexicon Class 5 (ஆக்கு); Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, pp. 59-73 / PDF pp. 67-81)"
+
+[[verb_class_paradigm]]
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+strength = "weak"
+past_sandhi = ""
+past_idainilai = "geminate"
+present_sandhi = ""
+present_idainilai = "கிறு"
+present_neut_pl = "கின்றன"
+future_sandhi = ""
+future_idainilai = "வ்"
+future_personal_participle = "ப்"
+future_neut_participle = "வ்"
+infinitive_suffix = "அ"
+avp_suffix = "geminate_u"
+neg_stem_suffix = "ஆ"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "தல்"
+source_ref = "Graul 1855 / Fabricius 1972 pp. vi-vii Class IV (கு->க்க்/டு->ட்ட்/று->ற்ற், witness: நகு; note d: விடு, பெறு); Madras Lexicon Class 6 (நடு); Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82)"
+
+[[verb_class_paradigm]]
+graul_class = 5
+sub_class = "class5a_nn"
+madras_class = 7
+strength = "middle"
+past_sandhi = ""
+past_idainilai = "ட்"
+present_sandhi = ""
+present_idainilai = "கிறு"
+present_neut_pl = "கின்றன"
+future_sandhi = ""
+future_idainilai = "ப்"
+future_personal_participle = "ப்"
+future_neut_participle = "ப்"
+infinitive_suffix = "அ"
+avp_suffix = "டு"
+neg_stem_suffix = "ஆ"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "தல்"
+source_ref = "Graul 1855 / Fabricius 1972 pp. vi-vii Class Va (ண்-final, witness: உண்); Madras Lexicon Class 7 (உண்); Iyengar 1958 Class 7 (உண்-வாய்பாடு, p. 74 / PDF p. 82)"
+
+[[verb_class_paradigm]]
+graul_class = 5
+sub_class = "class5a_n"
+madras_class = 8
+strength = "middle"
+past_sandhi = ""
+past_idainilai = "ற்"
+present_sandhi = ""
+present_idainilai = "கிறு"
+present_neut_pl = "கின்றன"
+future_sandhi = ""
+future_idainilai = "ப்"
+future_personal_participle = "ப்"
+future_neut_participle = "ப்"
+infinitive_suffix = "அ"
+avp_suffix = "று"
+neg_stem_suffix = "ஆ"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "தல்"
+source_ref = "Graul 1855 / Fabricius 1972 pp. vi-vii Class Va (ன்-final, witness: தின், என்); Madras Lexicon Class 8 (தின்); Iyengar 1958 Class 8 (தின்-வாய்பாடு, p. 75 / PDF p. 83)"
+
+[[verb_class_paradigm]]
+graul_class = 5
+sub_class = "class5c"
+madras_class = 9
+strength = "middle"
+past_sandhi = "ட்"
+past_idainilai = "ட்"
+present_sandhi = ""
+present_idainilai = "கிறு"
+present_neut_pl = "கின்றன"
+future_sandhi = ""
+future_idainilai = "ப்"
+future_personal_participle = "ப்"
+future_neut_participle = "ப்"
+infinitive_suffix = "க"
+avp_suffix = "ட்டு"
+neg_stem_suffix = "ஆ"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "தல்"
+source_ref = "Graul 1855 / Fabricius 1972 pp. vi-vii Class Vb (ள்->ட் strong-like, witness: கேள்); Madras Lexicon Class 9 (கேள்); Iyengar 1958 Class 9 (கேள்-வாய்பாடு, p. 75 / PDF p. 83)"
+
+[[verb_class_paradigm]]
+graul_class = 5
+sub_class = "class5b"
+madras_class = 10
+strength = "middle"
+past_sandhi = "ற்"
+past_idainilai = "ற்"
+present_sandhi = ""
+present_idainilai = "கிறு"
+present_neut_pl = "கின்றன"
+future_sandhi = ""
+future_idainilai = "ப்"
+future_personal_participle = "ப்"
+future_neut_participle = "ப்"
+infinitive_suffix = "க"
+avp_suffix = "ற்று"
+neg_stem_suffix = "ஆ"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "தல்"
+source_ref = "Graul 1855 / Fabricius 1972 pp. vi-vii Class Vb (ல்->ற் strong-like, witness: கல்); Madras Lexicon Class 10 (கல்); Iyengar 1958 Class 10 (கல்-வாய்பாடு, p. 75 / PDF p. 83)"
+
+[[verb_class_paradigm]]
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+strength = "strong"
+past_sandhi = "த்"
+past_idainilai = "த்"
+present_sandhi = "க்"
+present_idainilai = "கிறு"
+present_neut_pl = "க்கின்றன"
+future_sandhi = "ப்"
+future_idainilai = "ப்"
+future_personal_participle = "ப்ப்"
+future_neut_participle = "ப்ப்"
+infinitive_suffix = "க்க"
+avp_suffix = "த்து"
+neg_stem_suffix = "க்கா"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "த்தல்"
+source_ref = "Graul 1855 / Fabricius 1972 p. vi Class VI (strong, witness: தீர்); Madras Lexicon Class 11 (தீர்); Iyengar 1958 Class 11 (பார்-வாய்பாடு, pp. 76-90 / PDF pp. 84-98)"
+
+[[verb_class_paradigm]]
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+strength = "strong"
+past_sandhi = "ந்"
+past_idainilai = "த்"
+present_sandhi = "க்"
+present_idainilai = "கிறு"
+present_neut_pl = "க்கின்றன"
+future_sandhi = "ப்"
+future_idainilai = "ப்"
+future_personal_participle = "ப்ப்"
+future_neut_participle = "ப்ப்"
+infinitive_suffix = "க்க"
+avp_suffix = "ந்து"
+neg_stem_suffix = "க்கா"
+imperative_pl_suffix = "உங்கள்"
+verbal_noun_suffix = "த்தல்"
+source_ref = "Graul 1855 / Fabricius 1972 p. vi Class VII (strong-nasal, witness: நட); Madras Lexicon Class 12 (நட); Iyengar 1958 Class 12 (நட-வாய்பாடு, pp. 90-91 / PDF pp. 98-99)"
+
+# =============================================================================
+# Finite Person-Number-Gender (PNG) Vikuti Suffixes (Lehmann 1993 §1.43, Nannul)
+# =============================================================================
+
+[[png_suffix]]
+id = "png_1sg_een"
+form = "ஏன்"
+png = "first_sg"
+tense_filter = ["past", "present", "future", "negative"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43"
+
+[[png_suffix]]
+id = "png_1sg_en"
+form = "என்"
+png = "first_sg"
+tense_filter = ["past", "present", "future"]
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 331 (classical 1sg)"
+
+[[png_suffix]]
+id = "png_1pl_oom"
+form = "ஓம்"
+png = "first_pl"
+tense_filter = ["past", "present", "future", "negative"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43"
+
+[[png_suffix]]
+id = "png_1pl_eem"
+form = "ஏம்"
+png = "first_pl"
+tense_filter = ["past", "present", "future"]
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 332 (classical 1pl)"
+
+[[png_suffix]]
+id = "png_1pl_aam"
+form = "ஆம்"
+png = "first_pl"
+tense_filter = ["past", "present", "future"]
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 332 (classical 1pl)"
+
+[[png_suffix]]
+id = "png_2sg_aay"
+form = "ஆய்"
+png = "second_sg"
+tense_filter = ["past", "present", "future", "negative"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43"
+
+[[png_suffix]]
+id = "png_2sg_ai"
+form = "ஐ"
+png = "second_sg"
+tense_filter = ["past", "present", "future"]
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 335 (classical 2sg)"
+
+[[png_suffix]]
+id = "png_2pl_iirkal"
+form = "ஈர்கள்"
+png = "second_pl"
+tense_filter = ["past", "present", "future", "negative"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43"
+
+[[png_suffix]]
+id = "png_2pl_iir"
+form = "ஈர்"
+png = "second_pl"
+tense_filter = ["past", "present", "future"]
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 337; SL literary 2sg/2pl honorific (வந்தீர், செய்தீர்)"
+
+[[png_suffix]]
+id = "png_3sg_masc_aan"
+form = "ஆன்"
+png = "third_sg_masc"
+tense_filter = ["past", "present", "future", "negative"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43"
+
+[[png_suffix]]
+id = "png_3sg_masc_an"
+form = "அன்"
+png = "third_sg_masc"
+tense_filter = ["past", "present", "future"]
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 325 (classical 3sg masc)"
+
+[[png_suffix]]
+id = "png_3sg_fem_aal"
+form = "ஆள்"
+png = "third_sg_fem"
+tense_filter = ["past", "present", "future", "negative"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43"
+
+[[png_suffix]]
+id = "png_3sg_fem_al"
+form = "அள்"
+png = "third_sg_fem"
+tense_filter = ["past", "present", "future"]
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 325 (classical 3sg fem)"
+
+[[png_suffix]]
+id = "png_3sg_hon_aar"
+form = "ஆர்"
+png = "third_sg_hon"
+tense_filter = ["past", "present", "future", "negative"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43"
+
+[[png_suffix]]
+id = "png_3pl_ep_aarkal"
+form = "ஆர்கள்"
+png = "third_pl_epicene"
+tense_filter = ["past", "present", "future", "negative"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43"
+
+[[png_suffix]]
+id = "png_3pl_ep_ar"
+form = "அர்"
+png = "third_pl_epicene"
+tense_filter = ["past", "present", "future"]
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 327 (classical 3pl epicene)"
+
+[[png_suffix]]
+id = "png_3sg_neut_atu"
+form = "அது"
+png = "third_sg_neut"
+tense_filter = ["past", "present"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43"
+
+[[png_suffix]]
+id = "png_3sg_neut_irru"
+form = "இற்று"
+png = "third_sg_neut"
+tense_filter = ["past"]
+primary_for_generate = false
+analysis_only = true
+source_ref = "Lehmann 1993 \u00A7\u00A71.44-1.45; Iyengar 1958 p. 28 (PDF p. 36, ஆயிற்று, போயிற்று); Arden 1942 (Class 3 & irregular past 3sg neut: ஆக்கிற்று, போயிற்று, ஆயிற்று)"
+
+[[png_suffix]]
+id = "png_3neut_um"
+form = "உம்"
+png = "third_sg_neut"
+tense_filter = ["future"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43 (finite 3sg/3pl neuter future; distinct from future peyarecham and clitic -உம்)"
+
+[[png_suffix]]
+id = "png_3pl_neut_ana"
+form = "அன"
+png = "third_pl_neut"
+tense_filter = ["past", "present"]
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 \u00A71.43 (e.g., படித்தன, படிக்கின்றன)"
+
+[[png_suffix]]
+id = "png_3pl_neut_a"
+form = "அ"
+png = "third_pl_neut"
+tense_filter = ["past", "present"]
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 328 (classical 3pl neuter)"
+
+# =============================================================================
+# Construction-Specific Verbal Rules (Lehmann 1993 §§1.47-1.55, §§3.16-3.27)
+# =============================================================================
+
+[[construction_rule]]
+id = "const_neg_villai"
+construction = "periphrastic_negative_villai"
+template = "infinitive + வ் + இல்லை"
+tense = "unspecified"
+polarity = "negative"
+mood = "finite"
+suffix_forms = ["வில்லை"]
+source_ref = "Lehmann 1993 \u00A71.47 (past/present unresolved on surface)"
+
+[[construction_rule]]
+id = "const_neg_maattu"
+construction = "periphrastic_negative_maattu"
+template = "infinitive + மாட்டு + PNG"
+tense = "future"
+polarity = "negative"
+mood = "finite"
+suffix_forms = ["மாட்டேன்", "மாட்டோம்", "மாட்டாய்", "மாட்டீர்கள்", "மாட்டான்", "மாட்டாள்", "மாட்டார்", "மாட்டார்கள்", "மாட்டாது"]
+source_ref = "Lehmann 1993 \u00A71.47"
+
+[[construction_rule]]
+id = "const_neuter_neg_aatu"
+construction = "neuter_negative_aatu"
+template = "neg_stem + து (ஆது)"
+tense = "future"
+polarity = "negative"
+mood = "finite"
+suffix_forms = ["ஆது", "க்காது"]
+source_ref = "Lehmann 1993 \u00A71.47 (3sg/3pl neuter negative; also non-finite neg AvP reading)"
+
+[[construction_rule]]
+id = "const_nf_infinitive"
+construction = "non_finite"
+subtype = "infinitive"
+template = "stem + அ / க்க / க"
+polarity = "affirmative"
+mood = "infinitive"
+suffix_forms = ["அ", "க்க", "க"]
+source_ref = "Lehmann 1993 \u00A7\u00A71.50-1.55 (infinitive)"
+
+[[construction_rule]]
+id = "const_nf_vinaiyecham"
+construction = "non_finite"
+subtype = "vinaiyecham"
+template = "past_stem + உ / இ"
+polarity = "affirmative"
+mood = "vinaiyecham"
+suffix_forms = ["து", "ந்து", "இ", "ட்டு", "ற்று", "த்து"]
+source_ref = "Lehmann 1993 \u00A7\u00A71.50-1.55 (verbal participle / vinaiyecham)"
+
+[[construction_rule]]
+id = "const_nf_peyarecham"
+construction = "non_finite"
+subtype = "peyarecham"
+template = "past/pres_stem + அ | stem + உம்"
+polarity = "affirmative"
+mood = "peyarecham"
+suffix_forms = ["அ", "உம்"]
+source_ref = "Lehmann 1993 \u00A7\u00A71.50-1.55 (relative participle / peyarecham)"
+
+[[construction_rule]]
+id = "const_nf_conditional"
+construction = "non_finite"
+subtype = "conditional"
+template = "past_stem + ஆல்"
+polarity = "affirmative"
+mood = "conditional"
+suffix_forms = ["ஆல்"]
+source_ref = "Lehmann 1993 \u00A7\u00A71.50-1.55 (conditional)"
+
+[[construction_rule]]
+id = "const_nf_neg_conditional"
+construction = "non_finite"
+subtype = "negative_conditional"
+template = "neg_stem + விட்டால் (ஆவிட்டால்)"
+polarity = "negative"
+mood = "negative_conditional"
+suffix_forms = ["ஆவிட்டால்", "க்காவிட்டால்"]
+source_ref = "Lehmann 1993 \u00A7\u00A71.47, 1.50-1.55 (negative conditional)"
+
+[[construction_rule]]
+id = "const_nf_neg_vinaiyecham"
+construction = "non_finite"
+subtype = "neg_vinaiyecham"
+template = "neg_stem + மல் (ஆமல்) / து (ஆது)"
+polarity = "negative"
+mood = "vinaiyecham"
+suffix_forms = ["ஆமல்", "க்காமல்", "ஆது", "க்காது"]
+source_ref = "Lehmann 1993 \u00A7\u00A71.47, 1.50-1.55 (negative verbal participle)"
+
+[[construction_rule]]
+id = "const_nf_neg_peyarecham"
+construction = "non_finite"
+subtype = "neg_peyarecham"
+template = "neg_stem + த (ஆத)"
+polarity = "negative"
+mood = "peyarecham"
+suffix_forms = ["ஆத", "க்காத"]
+source_ref = "Lehmann 1993 \u00A7\u00A71.47, 1.50-1.55 (negative relative participle)"
+
+[[construction_rule]]
+id = "const_nf_verbal_noun"
+construction = "non_finite"
+subtype = "verbal_noun"
+template = "stem + தல் / த்தல் / கை / க்கை / அல்"
+polarity = "affirmative"
+mood = "verbal_noun"
+suffix_forms = ["தல்", "த்தல்", "கை", "க்கை", "அல்"]
+source_ref = "Lehmann 1993 \u00A7\u00A71.50-1.55 (verbal noun / nominalized verb)"
+
+[[construction_rule]]
+id = "const_imp_affirmative"
+construction = "imperative"
+subtype = "affirmative_imperative"
+template = "bare_stem (sg) | stem + உங்கள் (pl)"
+polarity = "affirmative"
+mood = "imperative"
+suffix_forms = ["", "உங்கள்", "ங்கள்"]
+source_ref = "Lehmann 1993 \u00A71.49"
+
+[[construction_rule]]
+id = "const_imp_negative"
+construction = "imperative"
+subtype = "negative_imperative"
+template = "neg_stem + தே (ஆதே) | neg_stem + தீர்கள் (ஆதீர்கள்)"
+polarity = "negative"
+mood = "imperative"
+suffix_forms = ["ஆதே", "க்காதே", "ஆதீர்கள்", "க்காதீர்கள்"]
+source_ref = "Lehmann 1993 \u00A71.47"
+
+[[construction_rule]]
+id = "const_optative"
+construction = "optative"
+subtype = "viyankol_or_attum"
+template = "stem + க / க்க | infinitive + அட்டும்"
+polarity = "affirmative"
+mood = "optative"
+suffix_forms = ["க", "க்க", "அட்டும்"]
+source_ref = "Nannul 338; Lehmann 1993 \u00A71.48"
+
+[[construction_rule]]
+id = "const_modal_aaku"
+construction = "modal_aaku"
+subtype = "permissive_possibility"
+template = "modern infinitive + லாம்; historical development: infinitive -அல் + ஆகும் > -லாம்"
+polarity = "affirmative"
+mood = "modal"
+suffix_forms = ["லாம்"]
+source_ref = "Schiffman, Tamil modal verbs and their sources, item 1 (modern infinitive + லாம்; historical -அல் + ஆகும் development); Lehmann 1993 §§3.16-3.27 (permissive/possibility modal)"
+
+# =============================================================================
+# Participial Noun Nominalizer Heads (Iyengar 1958 p. 44 Sutra 51; Lehmann 1993 §§1.50-1.55)
+# =============================================================================
+
+[[nominalizer_head]]
+id = "nom_avan"
+form = "அவன்"
+png = "third_sg_masc"
+attaches_to = ["past_peyarecham", "present_peyarecham", "future_personal", "neg_peyarecham"]
+oblique_stem = "அவன்"
+source_ref = "Iyengar 1958 p. 44 (PDF p. 52, Sutra 51 வினையாலணையும் பெயர்கள்: செய்பவன்); Lehmann 1993 \u00A7\u00A71.50-1.55"
+
+[[nominalizer_head]]
+id = "nom_aval"
+form = "அவள்"
+png = "third_sg_fem"
+attaches_to = ["past_peyarecham", "present_peyarecham", "future_personal", "neg_peyarecham"]
+oblique_stem = "அவள்"
+source_ref = "Iyengar 1958 p. 44 (PDF p. 52, Sutra 51: செய்பவள்); Lehmann 1993 \u00A7\u00A71.50-1.55"
+
+[[nominalizer_head]]
+id = "nom_avar"
+form = "அவர்"
+png = "third_sg_hon"
+attaches_to = ["past_peyarecham", "present_peyarecham", "future_personal", "neg_peyarecham"]
+oblique_stem = "அவர்"
+source_ref = "Iyengar 1958 p. 44 (PDF p. 52, Sutra 51: செய்பவர்); Lehmann 1993 \u00A7\u00A71.50-1.55"
+
+[[nominalizer_head]]
+id = "nom_avarkal"
+form = "அவர்கள்"
+png = "third_pl_epicene"
+attaches_to = ["past_peyarecham", "present_peyarecham", "future_personal", "neg_peyarecham"]
+oblique_stem = "அவர்கள்"
+source_ref = "Iyengar 1958 p. 44 (PDF p. 52, Sutra 51); Lehmann 1993 \u00A7\u00A71.50-1.55"
+
+[[nominalizer_head]]
+id = "nom_atu"
+form = "அது"
+png = "third_sg_neut"
+attaches_to = ["past_peyarecham", "present_peyarecham", "future_neuter", "neg_peyarecham"]
+oblique_stem = "அத்"
+source_ref = "Iyengar 1958 p. 44 (PDF p. 52, Sutra 51: செய்வது); Lehmann 1993 \u00A7\u00A71.50-1.55 (weak -வ்- / strong -ப்ப்- in future, e.g., செய்வது, செய்ததை)"
+
+[[nominalizer_head]]
+id = "nom_avai"
+form = "அவை"
+png = "third_pl_neut"
+attaches_to = ["past_peyarecham", "present_peyarecham", "future_neuter", "neg_peyarecham"]
+oblique_stem = "அவற்று"
+source_ref = "Iyengar 1958 p. 44 (PDF p. 52, Sutra 51: செய்வன); Lehmann 1993 \u00A7\u00A71.50-1.55"
+
+# =============================================================================
+# 10 Complement-Licensed Auxiliaries (Acyclic DAG; max 2 non-final links)
+# =============================================================================
+
+[[auxiliary]]
+id = "aux_kol"
+lemma = "கொள்"
+sub_class = "class1c"
+licensed_complement = "vinaiyecham"
+aspect_or_voice = "reflexive_continuous"
+allowed_following_aux = ["aux_iru", "aux_vidu", "aux_poo", "aux_vaa", "aux_paar", "aux_kodu"]
+source_ref = "Lehmann 1993 \u00A7\u00A73.9-3.15"
+
+[[auxiliary]]
+id = "aux_vai"
+lemma = "வை"
+sub_class = "class6"
+licensed_complement = "infinitive"
+aspect_or_voice = "causative"
+allowed_following_aux = ["aux_iru", "aux_vidu", "aux_padu"]
+source_ref = "Lehmann 1993 \u00A73.29"
+
+[[auxiliary]]
+id = "aux_padu"
+lemma = "படு"
+sub_class = "class4"
+licensed_complement = "infinitive"
+aspect_or_voice = "passive"
+allowed_following_aux = ["aux_iru", "aux_vidu", "aux_aaku"]
+source_ref = "Lehmann 1993 \u00A73.28 (e.g., எழுதப்பட்டது)"
+
+[[auxiliary]]
+id = "aux_vaa"
+lemma = "வா"
+sub_class = "class2"
+licensed_complement = "vinaiyecham"
+aspect_or_voice = "habitual_progressive"
+allowed_following_aux = ["aux_iru"]
+source_ref = "Lehmann 1993 \u00A7\u00A73.9-3.15"
+
+[[auxiliary]]
+id = "aux_paar"
+lemma = "பார்"
+sub_class = "class6"
+licensed_complement = "vinaiyecham"
+aspect_or_voice = "attemptive"
+allowed_following_aux = ["aux_iru", "aux_vidu"]
+source_ref = "Lehmann 1993 \u00A7\u00A73.9-3.15"
+
+[[auxiliary]]
+id = "aux_kodu"
+lemma = "கொடு"
+sub_class = "class6"
+licensed_complement = "vinaiyecham"
+aspect_or_voice = "benefactive"
+allowed_following_aux = ["aux_iru", "aux_vidu"]
+source_ref = "Lehmann 1993 \u00A7\u00A73.9-3.15"
+
+[[auxiliary]]
+id = "aux_poo"
+lemma = "போ"
+sub_class = "class3"
+licensed_complement = "vinaiyecham"
+aspect_or_voice = "inchoative_completive"
+allowed_following_aux = ["aux_vidu"]
+source_ref = "Lehmann 1993 \u00A7\u00A73.9-3.15"
+
+[[auxiliary]]
+id = "aux_iru"
+lemma = "இரு"
+sub_class = "class7"
+licensed_complement = "vinaiyecham"
+aspect_or_voice = "perfective_stative"
+allowed_following_aux = ["aux_vidu", "aux_aaku"]
+source_ref = "Lehmann 1993 \u00A7\u00A73.9-3.15"
+
+[[auxiliary]]
+id = "aux_vidu"
+lemma = "விடு"
+sub_class = "class4"
+licensed_complement = "vinaiyecham"
+aspect_or_voice = "completive"
+allowed_following_aux = ["aux_aaku"]
+source_ref = "Lehmann 1993 \u00A7\u00A73.9-3.15"
+
+[[auxiliary]]
+id = "aux_aaku"
+lemma = "ஆகு"
+sub_class = "class3"
+licensed_complement = "infinitive"
+aspect_or_voice = "modal_inchoative"
+allowed_following_aux = []
+source_ref = "Lehmann 1993 \u00A7\u00A73.9-3.15, \u00A7\u00A73.16-3.27"
+
+# =============================================================================
+# Defective Literary Verbs (Lehmann 1993 §1.56)
+# =============================================================================
+
+[[defective_verb]]
+lemma = "உள்"
+surface = "உள்ளது"
+mood = "finite"
+tense = "present"
+polarity = "affirmative"
+png = "third_sg_neut"
+source_ref = "Lehmann 1993 \u00A71.56"
+
+[[defective_verb]]
+lemma = "உள்"
+surface = "உள்ளன"
+mood = "finite"
+tense = "present"
+polarity = "affirmative"
+png = "third_pl_neut"
+source_ref = "Lehmann 1993 \u00A71.56"
+
+[[defective_verb]]
+lemma = "உள்"
+surface = "உள்ள"
+mood = "peyarecham"
+tense = "present"
+polarity = "affirmative"
+source_ref = "Lehmann 1993 \u00A71.56"
+
+[[defective_verb]]
+lemma = "இல்"
+surface = "இல்லை"
+mood = "finite"
+polarity = "negative"
+source_ref = "Lehmann 1993 \u00A71.56"
+
+[[defective_verb]]
+lemma = "இல்"
+surface = "இல்லாத"
+mood = "peyarecham"
+polarity = "negative"
+source_ref = "Lehmann 1993 \u00A71.56"
+
+[[defective_verb]]
+lemma = "இல்"
+surface = "இல்லாமல்"
+mood = "vinaiyecham"
+polarity = "negative"
+source_ref = "Lehmann 1993 \u00A71.56"
+
+[[defective_verb]]
+lemma = "இல்"
+surface = "இல்லாது"
+mood = "vinaiyecham"
+polarity = "negative"
+source_ref = "Lehmann 1993 \u00A71.56"
+
+[[defective_verb]]
+lemma = "வேண்டு"
+surface = "வேண்டும்"
+mood = "modal"
+tense = "future"
+polarity = "affirmative"
+source_ref = "Lehmann 1993 \u00A7\u00A71.56, 3.16-3.27"
+
+[[defective_verb]]
+lemma = "வேண்டு"
+surface = "வேண்டாம்"
+mood = "modal"
+polarity = "negative"
+source_ref = "Lehmann 1993 \u00A7\u00A71.56, 3.16-3.27"
+
+[[defective_verb]]
+lemma = "வேண்டு"
+surface = "வேண்டிய"
+mood = "peyarecham"
+tense = "past"
+polarity = "affirmative"
+source_ref = "Lehmann 1993 \u00A7\u00A71.56, 3.16-3.27"
+
+[[defective_verb]]
+lemma = "மாட்டு"
+surface = "மாட்டாது"
+mood = "finite"
+tense = "future"
+polarity = "negative"
+png = "third_sg_neut"
+source_ref = "Lehmann 1993 \u00A7\u00A71.47, 1.56"
+
+[[defective_verb]]
+lemma = "அல்"
+surface = "அல்ல"
+mood = "finite"
+polarity = "negative"
+source_ref = "Lehmann 1993 \u00A71.56"
+
+[[defective_verb]]
+lemma = "அல்"
+surface = "அல்லது"
+mood = "finite"
+polarity = "negative"
+png = "third_sg_neut"
+source_ref = "Lehmann 1993 \u00A71.56"
+
+[[defective_verb]]
+lemma = "அல்"
+surface = "அல்லாமல்"
+mood = "vinaiyecham"
+polarity = "negative"
+source_ref = "Lehmann 1993 \u00A71.56"
+
+# =============================================================================
+# Curated Verified Core & Irregular Verbs (261 rows / 238 lemmas)
+# =============================================================================
+
+# --- Irregular Principal Parts (Madras Class 13) ---
+
+[[core_verb]]
+lemma = "வா"
+graul_class = 2
+madras_class = 13
+irregular = true
+transitivity = "intransitive"
+past_stem = "வந்த்"
+present_stem = "வருகிறு"
+future_stem = "வருவ்"
+infinitive = "வர"
+avp = "வந்து"
+neg_stem = "வரா"
+imperative_pl = "வாருங்கள்"
+source_ref = "Iyengar 1958 p. 15 (PDF p. 23, வா-வருகிறான்-வந்தான்-வருவான்), p. 23 (PDF p. 31); Madras Lexicon Class 13; Lehmann 1993 \u00A71.45"
+
+[[core_verb]]
+lemma = "தா"
+graul_class = 2
+madras_class = 13
+irregular = true
+transitivity = "transitive"
+past_stem = "தந்த்"
+present_stem = "தருகிறு"
+future_stem = "தருவ்"
+infinitive = "தர"
+avp = "தந்து"
+neg_stem = "தரா"
+imperative_pl = "தாருங்கள்"
+source_ref = "Madras Lexicon Class 13 (தா); Iyengar 1958 p. 23 (PDF p. 31, தரு); Lehmann 1993 \u00A71.45"
+
+[[core_verb]]
+lemma = "நில்"
+graul_class = 5
+madras_class = 13
+irregular = true
+transitivity = "intransitive"
+past_stem = "நின்ற்"
+present_stem = "நிற்கிறு"
+future_stem = "நிற்ப்"
+infinitive = "நிற்க"
+avp = "நின்று"
+neg_stem = "நில்லா"
+imperative_pl = "நில்லுங்கள்"
+source_ref = "Iyengar 1958 p. 28 (PDF p. 36, ஒழிபு 1: நிற்கிறான்-நின்றான்-நிற்பான்); Fabricius 1972 p. vii Vb (நில்); Madras Lexicon Class 13; Lehmann 1993 \u00A71.45"
+
+[[core_verb]]
+lemma = "போ"
+graul_class = 3
+madras_class = 13
+irregular = true
+transitivity = "intransitive"
+past_stem = "போன்"
+present_stem = "போகிறு"
+future_stem = "போவ்"
+infinitive = "போக"
+avp = "போய்"
+neg_stem = "போகா"
+imperative_pl = "போங்கள்"
+neut_past_3sg = "போயிற்று"
+source_ref = "Iyengar 1958 p. 16 (PDF p. 24), p. 23 (PDF p. 31), p. 28 (PDF p. 36, ஒழிபு (4), 3: போய/போன/போயிற்று); Madras Lexicon Class 13; Lehmann 1993 \u00A71.45"
+
+[[core_verb]]
+lemma = "ஆகு"
+graul_class = 3
+madras_class = 13
+irregular = true
+transitivity = "intransitive"
+past_stem = "ஆன்"
+present_stem = "ஆகிறு"
+future_stem = "ஆகுவ்"
+infinitive = "ஆக"
+avp = "ஆகி"
+neg_stem = "ஆகா"
+imperative_pl = "ஆகுங்கள்"
+neut_past_3sg = "ஆயிற்று"
+source_ref = "Iyengar 1958 p. 28 (PDF p. 36, ஒழிபு (4), 3: ஆய/ஆன/ஆயிற்று; cf. Class 5 p. 60 / PDF p. 68 #97); Madras Lexicon Class 13; Lehmann 1993 \u00A71.45"
+
+[[core_verb]]
+lemma = "சொல்"
+graul_class = 3
+madras_class = 13
+irregular = true
+transitivity = "transitive"
+past_stem = "சொன்ன்"
+present_stem = "சொல்கிறு"
+future_stem = "சொல்வ்"
+infinitive = "சொல்ல"
+avp = "சொல்லி"
+neg_stem = "சொல்லா"
+imperative_pl = "சொல்லுங்கள்"
+source_ref = "Iyengar 1958 p. 28 (PDF p. 36, ஒழிபு (1): சொன்னான்/சொற்றான்/சொல்லின), p. 19 (PDF p. 27, சொல்லு); Madras Lexicon Class 13; Lehmann 1993 \u00A71.45"
+
+[[core_verb]]
+lemma = "காண்"
+graul_class = 5
+madras_class = 13
+irregular = true
+transitivity = "transitive"
+past_stem = "கண்ட்"
+present_stem = "காண்கிறு"
+future_stem = "காண்ப்"
+infinitive = "காண"
+avp = "கண்டு"
+neg_stem = "காணா"
+imperative_pl = "காணுங்கள்"
+source_ref = "Fabricius 1972 p. vii Va (காண், past கண்டேன்); Madras Lexicon Class 13 (காண்); Lehmann 1993 \u00A71.45"
+
+[[core_verb]]
+lemma = "சா"
+graul_class = 1
+madras_class = 13
+irregular = true
+transitivity = "intransitive"
+past_stem = "செத்த்"
+present_stem = "சாகிறு"
+future_stem = "சாவ்"
+infinitive = "சாக"
+avp = "செத்து"
+neg_stem = "சாகா"
+imperative_pl = "சாகுங்கள்"
+source_ref = "Madras Lexicon Class 13 (சா); Lehmann 1993 \u00A71.45"
+
+[[core_verb]]
+lemma = "வே"
+graul_class = 2
+madras_class = 13
+irregular = true
+transitivity = "intransitive"
+past_stem = "வெந்த்"
+present_stem = "வேகிறு"
+future_stem = "வேவ்"
+infinitive = "வேக"
+avp = "வெந்து"
+neg_stem = "வேகா"
+imperative_pl = "வேகுங்கள்"
+source_ref = "Iyengar 1958 p. 15 (PDF p. 23, வே-வேகிறான்-வெந்தான்-வேவான்); Madras Lexicon Class 13; Lehmann 1993 \u00A71.45"
+
+[[core_verb]]
+lemma = "நொ"
+graul_class = 2
+madras_class = 13
+irregular = true
+transitivity = "intransitive"
+past_stem = "நொந்த்"
+present_stem = "நோகிறு"
+future_stem = "நோவ்"
+infinitive = "நோக"
+avp = "நொந்து"
+neg_stem = "நோகா"
+imperative_pl = "நோகுங்கள்"
+source_ref = "Iyengar 1958 p. 16 (PDF p. 24, நொ), p. 28 (PDF p. 36, ஒழிபு (2) நோ: நொந்தான்-நொந்த-நொந்து); Nannul 137; Madras Lexicon Class 13; Lehmann 1993 \u00A71.45"
+
+# --- Graul Class 1a (Madras Class 1) ---
+
+[[core_verb]]
+lemma = "செய்"
+graul_class = 1
+sub_class = "class1a"
+madras_class = 1
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 1 (செய்-வாய்பாடு, p. 53 / PDF p. 61); Fabricius 1972 p. vi Class I; Madras Lexicon Class 1"
+
+[[core_verb]]
+lemma = "பெய்"
+graul_class = 1
+sub_class = "class1a"
+madras_class = 1
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 1 (செய்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "எய்"
+graul_class = 1
+sub_class = "class1a"
+madras_class = 1
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 1 (செய்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "கொய்"
+graul_class = 1
+sub_class = "class1a"
+madras_class = 1
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 1 (செய்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "அழு"
+graul_class = 1
+sub_class = "class1a"
+madras_class = 1
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 1 (செய்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "உழு"
+graul_class = 1
+sub_class = "class1a"
+madras_class = 1
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 1 (செய்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "தொழு"
+graul_class = 1
+sub_class = "class1a"
+madras_class = 1
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 1 (செய்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "வை"
+graul_class = 1
+sub_class = "class1a"
+madras_class = 1
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 1 (செய்-வாய்பாடு, p. 53 / PDF p. 61) (also p. 15 / PDF p. 23; dual-paradigm with Class 11 p. 88 / PDF p. 96 #1192)"
+
+# --- Graul Class 1c (Madras Class 2) ---
+
+[[core_verb]]
+lemma = "ஆள்"
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, p. 53 / PDF p. 61); Fabricius 1972 p. vi Class I; Madras Lexicon Class 2"
+
+[[core_verb]]
+lemma = "கொள்"
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "மீள்"
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "உருள்"
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "சுருள்"
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "மருள்"
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "இருள்"
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "தெருள்"
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "புரள்"
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "திரள்"
+graul_class = 1
+sub_class = "class1c"
+madras_class = 2
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 2 (ஆள்-வாய்பாடு, p. 53 / PDF p. 61)"
+
+# --- Graul Class 1b (Madras Class 3) ---
+
+[[core_verb]]
+lemma = "கொல்"
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62); Fabricius 1972 p. vi Class I; Madras Lexicon Class 3"
+
+[[core_verb]]
+lemma = "வெல்"
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "செல்"
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "சுழல்"
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "கழல்"
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "பயில்"
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "முயல்"
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "இயல்"
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "அகல்"
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+[[core_verb]]
+lemma = "புகல்"
+graul_class = 1
+sub_class = "class1b"
+madras_class = 3
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 3 (கொல்-வாய்பாடு, p. 54 / PDF p. 62)"
+
+# --- Graul Class 2 (Madras Class 4) ---
+
+[[core_verb]]
+lemma = "உய்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 57 / PDF p. 65, ய்-ஈறு #224; corrected from draft Class 1; transitive also in Class 11 p. 88 / PDF p. 96 #1197)"
+
+[[core_verb]]
+lemma = "அறி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 55 / PDF p. 63, #7); Fabricius 1972 p. vi Class II; Madras Lexicon Class 4"
+
+[[core_verb]]
+lemma = "விழு"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64, உ-ஈறு #121)"
+
+[[core_verb]]
+lemma = "எழு"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64, உ-ஈறு #116)"
+
+[[core_verb]]
+lemma = "அமர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66)"
+
+[[core_verb]]
+lemma = "உணர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66); Fabricius 1972 p. vi Class II note c"
+
+[[core_verb]]
+lemma = "மகிழ்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 59 / PDF p. 67)"
+
+[[core_verb]]
+lemma = "புகழ்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 59 / PDF p. 67)"
+
+[[core_verb]]
+lemma = "இகழ்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 59 / PDF p. 67)"
+
+[[core_verb]]
+lemma = "நிகழ்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 59 / PDF p. 67)"
+
+[[core_verb]]
+lemma = "வாழ்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 59 / PDF p. 67)"
+
+[[core_verb]]
+lemma = "ஆழ்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 59 / PDF p. 67)"
+
+[[core_verb]]
+lemma = "தாழ்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 59 / PDF p. 67)"
+
+[[core_verb]]
+lemma = "வீழ்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 59 / PDF p. 67, ழ்-ஈறு #372)"
+
+[[core_verb]]
+lemma = "சூழ்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 59 / PDF p. 67)"
+
+[[core_verb]]
+lemma = "பொழி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64, இ-ஈறு #82)"
+
+[[core_verb]]
+lemma = "கனி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 55 / PDF p. 63, இ-ஈறு #29)"
+
+[[core_verb]]
+lemma = "தெரி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 55 / PDF p. 63)"
+
+[[core_verb]]
+lemma = "புரி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64, இ-ஈறு #78)"
+
+[[core_verb]]
+lemma = "சரி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 55 / PDF p. 63)"
+
+[[core_verb]]
+lemma = "உயர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66)"
+
+[[core_verb]]
+lemma = "தளர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66)"
+
+[[core_verb]]
+lemma = "நகர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66, ர்-ஈறு #301)"
+
+[[core_verb]]
+lemma = "நுகர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66)"
+
+[[core_verb]]
+lemma = "படர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66)"
+
+[[core_verb]]
+lemma = "தொடர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66)"
+
+[[core_verb]]
+lemma = "உலர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66, ர்-ஈறு #264)"
+
+[[core_verb]]
+lemma = "மலர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66)"
+
+[[core_verb]]
+lemma = "கவிழ்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 59 / PDF p. 67)"
+
+[[core_verb]]
+lemma = "துணி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 55 / PDF p. 63)"
+
+[[core_verb]]
+lemma = "அணி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 55 / PDF p. 63)"
+
+[[core_verb]]
+lemma = "குழை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64)"
+
+[[core_verb]]
+lemma = "களை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64)"
+
+[[core_verb]]
+lemma = "உறை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64)"
+
+[[core_verb]]
+lemma = "ஆய்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 p. 36 (PDF p. 44, Sutra 16 அறி-வாய்பாடு example ஆய்; omitted from p. 57 alphabetical list)"
+
+[[core_verb]]
+lemma = "பாய்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 57 / PDF p. 65)"
+
+[[core_verb]]
+lemma = "காய்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 57 / PDF p. 65, ய்-ஈறு #229)"
+
+[[core_verb]]
+lemma = "கவர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66)"
+
+[[core_verb]]
+lemma = "தீர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66, ர்-ஈறு #292; intransitive; dual-paradigm with Class 11 p. 89 / PDF p. 97 #1275)"
+
+[[core_verb]]
+lemma = "சேர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66, ர்-ஈறு #280; p. 27 / PDF p. 35 சேர்ந்தான்; intransitive; dual-paradigm with Class 11 p. 89 / PDF p. 97 #1266)"
+
+[[core_verb]]
+lemma = "பிரி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64, இ-ஈறு #75; intransitive; dual-paradigm with Class 11 p. 83 / PDF p. 91 #730)"
+
+[[core_verb]]
+lemma = "மடி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64, இ-ஈறு #85; p. 15 / PDF p. 23; intransitive; dual-paradigm with Class 11 p. 84 / PDF p. 92 #786)"
+
+[[core_verb]]
+lemma = "அழி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 55 / PDF p. 63)"
+
+[[core_verb]]
+lemma = "கழி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 55 / PDF p. 63, இ-ஈறு #28; intransitive; dual-paradigm with Class 11 p. 79 / PDF p. 87 #250)"
+
+[[core_verb]]
+lemma = "முடி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64, இ-ஈறு #92; intransitive; dual-paradigm with Class 11 p. 84 / PDF p. 92 #813)"
+
+[[core_verb]]
+lemma = "உடை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64)"
+
+[[core_verb]]
+lemma = "நிறை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 57 / PDF p. 65)"
+
+[[core_verb]]
+lemma = "குறை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64)"
+
+[[core_verb]]
+lemma = "அமை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64, ஐ-ஈறு #126; intransitive; dual-paradigm with Class 11 p. 87 / PDF p. 95 #1068)"
+
+[[core_verb]]
+lemma = "மறை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 57 / PDF p. 65)"
+
+[[core_verb]]
+lemma = "விரி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64)"
+
+[[core_verb]]
+lemma = "எரி"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 55 / PDF p. 63)"
+
+[[core_verb]]
+lemma = "வளை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 57 / PDF p. 65)"
+
+[[core_verb]]
+lemma = "வளர்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 58 / PDF p. 66)"
+
+[[core_verb]]
+lemma = "அலை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64, ஐ-ஈறு #128; intransitive; dual-paradigm with Class 11 p. 87 / PDF p. 95 #1070)"
+
+[[core_verb]]
+lemma = "கலை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 56 / PDF p. 64, ஐ-ஈறு #149; intransitive; dual-paradigm with Class 11 p. 87 / PDF p. 95 #1094)"
+
+[[core_verb]]
+lemma = "தொலை"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 57 / PDF p. 65, ஐ-ஈறு #184; intransitive; dual-paradigm with Class 11 p. 88 / PDF p. 96 #1137)"
+
+[[core_verb]]
+lemma = "தேய்"
+graul_class = 2
+sub_class = "class2"
+madras_class = 4
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 4 (அறி-வாய்பாடு, p. 57 / PDF p. 65)"
+
+# --- Graul Class 3 (Madras Class 5) ---
+
+[[core_verb]]
+lemma = "ஆக்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 60 / PDF p. 68); Fabricius 1972 p. vi Class III; Madras Lexicon Class 5"
+
+[[core_verb]]
+lemma = "வாங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 73 / PDF p. 81)"
+
+[[core_verb]]
+lemma = "எழுது"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 62 / PDF p. 70)"
+
+[[core_verb]]
+lemma = "பேசு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 71 / PDF p. 79)"
+
+[[core_verb]]
+lemma = "பாடு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 70 / PDF p. 78)"
+
+[[core_verb]]
+lemma = "ஆடு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 60 / PDF p. 68)"
+
+[[core_verb]]
+lemma = "ஓடு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 63 / PDF p. 71)"
+
+[[core_verb]]
+lemma = "தேடு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 68 / PDF p. 76)"
+
+[[core_verb]]
+lemma = "கூடு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 64 / PDF p. 72)"
+
+[[core_verb]]
+lemma = "கூறு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 64 / PDF p. 72, #455)"
+
+[[core_verb]]
+lemma = "மாறு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 71 / PDF p. 79)"
+
+[[core_verb]]
+lemma = "ஏறு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 62 / PDF p. 70)"
+
+[[core_verb]]
+lemma = "ஊது"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 62 / PDF p. 70)"
+
+[[core_verb]]
+lemma = "ஓது"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 63 / PDF p. 71)"
+
+[[core_verb]]
+lemma = "பழகு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 70 / PDF p. 78, #880)"
+
+[[core_verb]]
+lemma = "தழுவு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 66 / PDF p. 74)"
+
+[[core_verb]]
+lemma = "விளங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 73 / PDF p. 81)"
+
+[[core_verb]]
+lemma = "தொடங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 68 / PDF p. 76)"
+
+[[core_verb]]
+lemma = "நடத்து"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 68 / PDF p. 76)"
+
+[[core_verb]]
+lemma = "அனுப்பு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 60 / PDF p. 68)"
+
+[[core_verb]]
+lemma = "நம்பு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 68 / PDF p. 76)"
+
+[[core_verb]]
+lemma = "விரும்பு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 73 / PDF p. 81)"
+
+[[core_verb]]
+lemma = "திரும்பு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 67 / PDF p. 75)"
+
+[[core_verb]]
+lemma = "காட்டு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 63 / PDF p. 71)"
+
+[[core_verb]]
+lemma = "தூங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 67 / PDF p. 75)"
+
+[[core_verb]]
+lemma = "தாங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 66 / PDF p. 74)"
+
+[[core_verb]]
+lemma = "நீங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 69 / PDF p. 77)"
+
+[[core_verb]]
+lemma = "அடங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 59 / PDF p. 67)"
+
+[[core_verb]]
+lemma = "வணங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 72 / PDF p. 80)"
+
+[[core_verb]]
+lemma = "இறங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 61 / PDF p. 69)"
+
+[[core_verb]]
+lemma = "உறங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 62 / PDF p. 70)"
+
+[[core_verb]]
+lemma = "துவங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 67 / PDF p. 75)"
+
+[[core_verb]]
+lemma = "கலங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 63 / PDF p. 71)"
+
+[[core_verb]]
+lemma = "மயங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 71 / PDF p. 79)"
+
+[[core_verb]]
+lemma = "தயங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 66 / PDF p. 74)"
+
+[[core_verb]]
+lemma = "நெருங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 69 / PDF p. 77)"
+
+[[core_verb]]
+lemma = "பெருகு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 71 / PDF p. 79)"
+
+[[core_verb]]
+lemma = "அணுகு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 60 / PDF p. 68)"
+
+[[core_verb]]
+lemma = "விலகு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 73 / PDF p. 81)"
+
+[[core_verb]]
+lemma = "உருகு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 61 / PDF p. 69, #204; p. 26 / PDF p. 34)"
+
+[[core_verb]]
+lemma = "வழங்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 72 / PDF p. 80)"
+
+[[core_verb]]
+lemma = "நிறுத்து"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 69 / PDF p. 77)"
+
+[[core_verb]]
+lemma = "திருத்து"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 67 / PDF p. 75)"
+
+[[core_verb]]
+lemma = "மாற்று"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 71 / PDF p. 79)"
+
+[[core_verb]]
+lemma = "போற்று"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 71 / PDF p. 79)"
+
+[[core_verb]]
+lemma = "ஏற்று"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 62 / PDF p. 70)"
+
+[[core_verb]]
+lemma = "தட்டு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 66 / PDF p. 74)"
+
+[[core_verb]]
+lemma = "வெட்டு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 73 / PDF p. 81)"
+
+[[core_verb]]
+lemma = "கட்டு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 63 / PDF p. 71)"
+
+[[core_verb]]
+lemma = "கொட்டு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 64 / PDF p. 72)"
+
+[[core_verb]]
+lemma = "மூடு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 72 / PDF p. 80)"
+
+[[core_verb]]
+lemma = "நாடு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 68 / PDF p. 76)"
+
+[[core_verb]]
+lemma = "திருப்பு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 67 / PDF p. 75)"
+
+[[core_verb]]
+lemma = "தாண்டு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 66 / PDF p. 74)"
+
+[[core_verb]]
+lemma = "உதவு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 61 / PDF p. 69)"
+
+[[core_verb]]
+lemma = "விளக்கு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 73 / PDF p. 81)"
+
+[[core_verb]]
+lemma = "செலுத்து"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 66 / PDF p. 74)"
+
+[[core_verb]]
+lemma = "எழுப்பு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 62 / PDF p. 70)"
+
+[[core_verb]]
+lemma = "அருள்"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 60 / PDF p. 68, #59 as அருளு; cf. Class 2 p. 53 / PDF p. 61 #2 அருள்)"
+
+[[core_verb]]
+lemma = "வேண்டு"
+graul_class = 3
+sub_class = "class3"
+madras_class = 5
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 5 (அஞ்சு-வாய்பாடு, p. 73 / PDF p. 81, #1208)"
+
+# --- Graul Class 4 (Madras Class 6) ---
+
+[[core_verb]]
+lemma = "விடு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82); Fabricius 1972 p. vii Class IV note d"
+
+[[core_verb]]
+lemma = "பெறு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82, #25); Fabricius 1972 p. vii Class IV note d (பெறு-பெற்றேன்)"
+
+[[core_verb]]
+lemma = "படு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82)"
+
+[[core_verb]]
+lemma = "இடு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82)"
+
+[[core_verb]]
+lemma = "தொடு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82)"
+
+[[core_verb]]
+lemma = "நடு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82); Madras Lexicon Class 6"
+
+[[core_verb]]
+lemma = "சுடு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82)"
+
+[[core_verb]]
+lemma = "அடு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82)"
+
+[[core_verb]]
+lemma = "நகு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82, #20); Fabricius 1972 p. vi Class IV"
+
+[[core_verb]]
+lemma = "புகு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82, #24; also Sutra 19 p. 37 / PDF p. 45)"
+
+[[core_verb]]
+lemma = "உறு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82)"
+
+[[core_verb]]
+lemma = "கெடு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82) (intransitive; Iyengar Class 6 #11 only; Class 11 not attested in Iyengar 1958)"
+
+[[core_verb]]
+lemma = "அறு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82) (intransitive; dual-paradigm with Class 11 p. 85 / PDF p. 93)"
+
+[[core_verb]]
+lemma = "இறு"
+graul_class = 4
+sub_class = "class4"
+madras_class = 6
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 6 (நகு-வாய்பாடு, p. 74 / PDF p. 82) (intransitive; dual-paradigm with Class 11 p. 86 / PDF p. 94)"
+
+# --- Graul Class 5a_nn (Madras Class 7) ---
+
+[[core_verb]]
+lemma = "உண்"
+graul_class = 5
+sub_class = "class5a_nn"
+madras_class = 7
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 7 (உண்-வாய்பாடு, p. 74 / PDF p. 82); Fabricius 1972 pp. vi-vii Class Va; Madras Lexicon Class 7"
+
+[[core_verb]]
+lemma = "பூண்"
+graul_class = 5
+sub_class = "class5a_nn"
+madras_class = 7
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 7 (உண்-வாய்பாடு, p. 74 / PDF p. 82); Fabricius 1972 p. vii Class Va"
+
+# --- Graul Class 5a_n (Madras Class 8) ---
+
+[[core_verb]]
+lemma = "தின்"
+graul_class = 5
+sub_class = "class5a_n"
+madras_class = 8
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 8 (தின்-வாய்பாடு, p. 75 / PDF p. 83); Fabricius 1972 pp. vi-vii Class Va; Madras Lexicon Class 8"
+
+[[core_verb]]
+lemma = "என்"
+graul_class = 5
+sub_class = "class5a_n"
+madras_class = 8
+irregular = false
+transitivity = "transitive"
+source_ref = "Fabricius 1972 p. vii Class Va (ண்/ன் middle; என் is ன்-final -> Madras Class 8; omitted in Iyengar 1958 p. 75 Class 8)"
+
+[[core_verb]]
+lemma = "ஈன்"
+graul_class = 5
+sub_class = "class5a_n"
+madras_class = 8
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 8 (தின்-வாய்பாடு, p. 75 / PDF p. 83); Fabricius 1972 p. vi Class I note b (ஈனு)"
+
+# --- Graul Class 5c (Madras Class 9) ---
+
+[[core_verb]]
+lemma = "கேள்"
+graul_class = 5
+sub_class = "class5c"
+madras_class = 9
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 9 (கேள்-வாய்பாடு, p. 75 / PDF p. 83); Fabricius 1972 pp. vi-vii Class Vb; Madras Lexicon Class 9"
+
+[[core_verb]]
+lemma = "வேள்"
+graul_class = 5
+sub_class = "class5c"
+madras_class = 9
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 9 (கேள்-வாய்பாடு, p. 75 / PDF p. 83); Fabricius 1972 p. vii Class Vb"
+
+# --- Graul Class 5b (Madras Class 10) ---
+
+[[core_verb]]
+lemma = "கல்"
+graul_class = 5
+sub_class = "class5b"
+madras_class = 10
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 10 (கல்-வாய்பாடு, p. 75 / PDF p. 83); Fabricius 1972 pp. vi-vii Class Vb; Madras Lexicon Class 10"
+
+[[core_verb]]
+lemma = "வில்"
+graul_class = 5
+sub_class = "class5b"
+madras_class = 10
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 10 (கல்-வாய்பாடு, p. 75 / PDF p. 83, #6); Fabricius 1972 p. vii Class Vb"
+
+[[core_verb]]
+lemma = "ஏல்"
+graul_class = 5
+sub_class = "class5b"
+madras_class = 10
+irregular = false
+transitivity = "transitive"
+source_ref = "Fabricius 1972 p. vii Class Vb (ல்-final ஏல் -> Madras Class 10; omitted in Iyengar 1958 p. 75 Class 10)"
+
+[[core_verb]]
+lemma = "தோல்"
+graul_class = 5
+sub_class = "class5b"
+madras_class = 10
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 10 (கல்-வாய்பாடு, p. 75 / PDF p. 83); Fabricius 1972 p. vii Class Vb"
+
+# --- Graul Class 6 (Madras Class 11) ---
+
+[[core_verb]]
+lemma = "படி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 83 / PDF p. 91)"
+
+[[core_verb]]
+lemma = "பார்"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 89 / PDF p. 97, #1290)"
+
+[[core_verb]]
+lemma = "கொடு"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 86 / PDF p. 94)"
+
+[[core_verb]]
+lemma = "எடு"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 86 / PDF p. 94)"
+
+[[core_verb]]
+lemma = "அடி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 76 / PDF p. 84)"
+
+[[core_verb]]
+lemma = "குடி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 79 / PDF p. 87, இ-ஈறு #266)"
+
+[[core_verb]]
+lemma = "கடி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 78 / PDF p. 86)"
+
+[[core_verb]]
+lemma = "சிரி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 80 / PDF p. 88)"
+
+[[core_verb]]
+lemma = "பிடி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 83 / PDF p. 91)"
+
+[[core_verb]]
+lemma = "வை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 88 / PDF p. 96) (also p. 15 / PDF p. 23; dual-paradigm with Class 1 p. 53 / PDF p. 61)"
+
+[[core_verb]]
+lemma = "நினை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 88 / PDF p. 96)"
+
+[[core_verb]]
+lemma = "அழை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95)"
+
+[[core_verb]]
+lemma = "உழை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95)"
+
+[[core_verb]]
+lemma = "சமை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95)"
+
+[[core_verb]]
+lemma = "படை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 88 / PDF p. 96)"
+
+[[core_verb]]
+lemma = "கா"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 76 / PDF p. 84)"
+
+[[core_verb]]
+lemma = "பூ"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95)"
+
+[[core_verb]]
+lemma = "யோசி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 84 / PDF p. 92)"
+
+[[core_verb]]
+lemma = "நேசி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 82 / PDF p. 90, இ-ஈறு #591)"
+
+[[core_verb]]
+lemma = "சந்தி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 79 / PDF p. 87)"
+
+[[core_verb]]
+lemma = "சிந்தி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 80 / PDF p. 88, இ-ஈறு #375)"
+
+[[core_verb]]
+lemma = "வசி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 85 / PDF p. 93)"
+
+[[core_verb]]
+lemma = "மதி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 84 / PDF p. 92)"
+
+[[core_verb]]
+lemma = "விதி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 85 / PDF p. 93)"
+
+[[core_verb]]
+lemma = "துதி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 82 / PDF p. 90, இ-ஈறு #519)"
+
+[[core_verb]]
+lemma = "பதி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 83 / PDF p. 91)"
+
+[[core_verb]]
+lemma = "தவி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 81 / PDF p. 89, இ-ஈறு #477)"
+
+[[core_verb]]
+lemma = "சகி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 79 / PDF p. 87, இ-ஈறு #313)"
+
+[[core_verb]]
+lemma = "தடு"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 86 / PDF p. 94)"
+
+[[core_verb]]
+lemma = "எதிர்"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 89 / PDF p. 97)"
+
+[[core_verb]]
+lemma = "ஆரம்பி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 77 / PDF p. 85, இ-ஈறு #102)"
+
+[[core_verb]]
+lemma = "விசாரி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 85 / PDF p. 93)"
+
+[[core_verb]]
+lemma = "அனுபவி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 77 / PDF p. 85, இ-ஈறு #83)"
+
+[[core_verb]]
+lemma = "கற்பி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 79 / PDF p. 87)"
+
+[[core_verb]]
+lemma = "தெரிவி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 82 / PDF p. 90, இ-ஈறு #536)"
+
+[[core_verb]]
+lemma = "சோதி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 81 / PDF p. 89)"
+
+[[core_verb]]
+lemma = "மன்னி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 84 / PDF p. 92, இ-ஈறு #804)"
+
+[[core_verb]]
+lemma = "தண்டி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 81 / PDF p. 89)"
+
+[[core_verb]]
+lemma = "பொறு"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95)"
+
+[[core_verb]]
+lemma = "மறு"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95)"
+
+[[core_verb]]
+lemma = "உடு"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 86 / PDF p. 94)"
+
+[[core_verb]]
+lemma = "இழு"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 86 / PDF p. 94)"
+
+[[core_verb]]
+lemma = "பகை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 88 / PDF p. 96)"
+
+[[core_verb]]
+lemma = "தீர்"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 89 / PDF p. 97); Fabricius 1972 p. vi Class VI; Madras Lexicon Class 11 (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "சேர்"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 89 / PDF p. 97) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "பிரி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 83 / PDF p. 91) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "மடி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 84 / PDF p. 92) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "அழி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 77 / PDF p. 85, இ-ஈறு #75; transitive; dual-paradigm with Class 4 p. 55 / PDF p. 63 #5)"
+
+[[core_verb]]
+lemma = "கழி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 79 / PDF p. 87) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "முடி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 84 / PDF p. 92, இ-ஈறு #813; transitive; dual-paradigm with Class 4 p. 56 / PDF p. 64 #92)"
+
+[[core_verb]]
+lemma = "உடை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "நிறை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 88 / PDF p. 96) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "குறை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95, ஐ-ஈறு #1103; transitive; dual-paradigm with Class 4 p. 56 / PDF p. 64)"
+
+[[core_verb]]
+lemma = "அமை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "மறை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 88 / PDF p. 96) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "விரி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 85 / PDF p. 93) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "எரி"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 78 / PDF p. 86) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "வளை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 88 / PDF p. 96, ஐ-ஈறு #1184; transitive; dual-paradigm with Class 4 p. 57 / PDF p. 65 #218)"
+
+[[core_verb]]
+lemma = "வளர்"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 90 / PDF p. 98) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "அலை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "கலை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 87 / PDF p. 95) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "தொலை"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 88 / PDF p. 96) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "தேய்"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 89 / PDF p. 97) (transitive; dual-paradigm with Class 4)"
+
+[[core_verb]]
+lemma = "அறு"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 85 / PDF p. 93) (transitive; dual-paradigm with Class 6 p. 74 / PDF p. 82)"
+
+[[core_verb]]
+lemma = "இறு"
+graul_class = 6
+sub_class = "class6"
+madras_class = 11
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 11 (பார்-வாய்பாடு, p. 86 / PDF p. 94) (transitive; dual-paradigm with Class 6 p. 74 / PDF p. 82)"
+
+# --- Graul Class 7 (Madras Class 12) ---
+
+[[core_verb]]
+lemma = "நட"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 91 / PDF p. 99, அ-ஈறு #44); Fabricius 1972 p. vi Class VII; Madras Lexicon Class 12"
+
+[[core_verb]]
+lemma = "இரு"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 90 / PDF p. 98)"
+
+[[core_verb]]
+lemma = "பிற"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 91 / PDF p. 99)"
+
+[[core_verb]]
+lemma = "மற"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 91 / PDF p. 99, அ-ஈறு #47)"
+
+[[core_verb]]
+lemma = "திற"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 91 / PDF p. 99, அ-ஈறு #30)"
+
+[[core_verb]]
+lemma = "கட"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 90 / PDF p. 98)"
+
+[[core_verb]]
+lemma = "இற"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 90 / PDF p. 98)"
+
+[[core_verb]]
+lemma = "பற"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 91 / PDF p. 99)"
+
+[[core_verb]]
+lemma = "அள"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 90 / PDF p. 98)"
+
+[[core_verb]]
+lemma = "சும"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 90 / PDF p. 98)"
+
+[[core_verb]]
+lemma = "இழ"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 90 / PDF p. 98)"
+
+[[core_verb]]
+lemma = "கிட"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 90 / PDF p. 98)"
+
+[[core_verb]]
+lemma = "பிள"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "ambitransitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 91 / PDF p. 99)"
+
+[[core_verb]]
+lemma = "சிற"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "intransitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 90 / PDF p. 98)"
+
+[[core_verb]]
+lemma = "உவ"
+graul_class = 7
+sub_class = "class7"
+madras_class = 12
+irregular = false
+transitivity = "transitive"
+source_ref = "Iyengar 1958 Class 12 (நட-வாய்பாடு, p. 90 / PDF p. 98)"
+
+# =============================================================================
+# Ordered Phonological Fallback Rules (Tier 3: rule_inferred)
+# =============================================================================
+
+[[phonological_fallback]]
+id = "fb_kurriyalugaram_u"
+priority = 1
+pattern = "polysyllabic_or_long_kurriyalugaram_u"
+candidate_sub_classes = ["class3", "class6"]
+source_ref = "Arden 1942 \u00A7212; Iyengar 1958 p. 36 Sutras 17-18; Lehmann 1993 \u00A7\u00A71.27-1.31, 1.44 (most -உ stems follow Class 3 -இன்-)"
+
+[[phonological_fallback]]
+id = "fb_short_cvcu_drop"
+priority = 2
+pattern = "short_cvcu_ku_tu_ru"
+candidate_sub_classes = ["class4", "class6"]
+source_ref = "Arden 1942 \u00A7213; Iyengar 1958 p. 37 Sutra 19; Fabricius 1972 p. vii note d; Lehmann 1993 \u00A7\u00A71.27-1.31, 1.44 (short CVCu stems in -கு/-டு/-று)"
+
+[[phonological_fallback]]
+id = "fb_i_ai_stem"
+priority = 3
+pattern = "final_i_or_ai"
+candidate_sub_classes = ["class6", "class2"]
+source_ref = "Arden 1942 \u00A7214; Iyengar 1958 pp. 36-37 Sutras 16, 21; Lehmann 1993 \u00A7\u00A71.27-1.31, 1.44 (-இ/-ஐ stems predominantly strong Class 6 or weak Class 2)"
+
+[[phonological_fallback]]
+id = "fb_a_stem"
+priority = 4
+pattern = "final_a"
+candidate_sub_classes = ["class7", "class6"]
+source_ref = "Arden 1942 \u00A7215; Iyengar 1958 p. 37 Sutra 22 (-அ stems predominantly Class 7)"
+
+[[phonological_fallback]]
+id = "fb_ll_retroflex"
+priority = 5
+pattern = "final_ll_retroflex"
+candidate_sub_classes = ["class1c", "class5c"]
+source_ref = "Arden 1942 \u00A7\u00A7210, 214; Iyengar 1958 p. 36 Sutra 15 (-ள் stems)"
+
+[[phonological_fallback]]
+id = "fb_l_alveolar"
+priority = 6
+pattern = "final_l_alveolar"
+candidate_sub_classes = ["class1b", "class5b"]
+source_ref = "Arden 1942 \u00A7\u00A7210, 214; Iyengar 1958 p. 36 Sutra 15 (-ல் stems)"
+
+[[phonological_fallback]]
+id = "fb_nn_retroflex"
+priority = 7
+pattern = "final_nn_retroflex"
+candidate_sub_classes = ["class5a_nn"]
+source_ref = "Arden 1942 \u00A7214; Iyengar 1958 p. 37 Sutra 20; Fabricius 1972 p. vii Class Va (-ண் stems)"
+
+[[phonological_fallback]]
+id = "fb_n_alveolar"
+priority = 8
+pattern = "final_n_alveolar"
+candidate_sub_classes = ["class5a_n"]
+source_ref = "Arden 1942 \u00A7214; Iyengar 1958 p. 37 Sutra 20; Fabricius 1972 p. vii Class Va (-ன் stems)"
+
+[[phonological_fallback]]
+id = "fb_y_r_zh_coda"
+priority = 9
+pattern = "final_y_r_zh"
+candidate_sub_classes = ["class2", "class6", "class1a"]
+source_ref = "Arden 1942 \u00A7\u00A7210-215; Iyengar 1958 pp. 36-37 Sutras 16, 21 (-ய்/-ர்/-ழ் stems)"
+
+[[phonological_fallback]]
+id = "fb_default"
+priority = 10
+pattern = "default"
+candidate_sub_classes = ["class6", "class3", "class2"]
+source_ref = "Lehmann 1993 \u00A7\u00A71.27-1.31, 1.44 (productive literary fallback)"

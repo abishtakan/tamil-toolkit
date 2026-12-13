@@ -1548,4 +1548,31 @@ export function hexToBytes(hex: string): Uint8Array | null {
   return out;
 }
 
+export function morphStem(
+  word: string,
+  options: tt.MorphOptions = {}
+): tt.MorphStemResult {
+  return tt.morphStem(word, options);
+}
+
+export function morphAnalyze(
+  word: string,
+  options: tt.MorphAnalyzeOptions = {}
+): tt.MorphAnalyzeResult {
+  return tt.morphAnalyze(word, options);
+}
+
+export function morphSplitCompound(
+  word: string,
+  options: tt.MorphCompoundOptions = {}
+): tt.MorphSplitCompoundResult {
+  return tt.morphSplitCompound(word, options);
+}
+
+export function morphGenerate(
+  request: tt.MorphGenerateRequest
+): tt.MorphGenerateResult {
+  return tt.morphGenerate(request);
+}
+
 export { tt };

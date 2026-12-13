@@ -554,6 +554,17 @@
         "tokenize_words",
         "segment_sentences"
       ]
+    },
+    {
+      "file": "morph_v01.jsonl",
+      "status": "active",
+      "reason": "Activated by owner on 2026-12-13 after full audit, bug fixes, pinned benchmarks, and real Rust/Python/Node/browser WASM/Dart parity.",
+      "operations": [
+        "morph_stem",
+        "morph_analyze",
+        "morph_split_compound",
+        "morph_generate"
+      ]
     }
   ]
 }

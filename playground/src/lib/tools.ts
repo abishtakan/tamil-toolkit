@@ -19,6 +19,7 @@ export type ToolId =
   | "letter"
   | "tokenizer"
   | "punarchi"
+  | "morphology"
   | "codec"
   | "translit"
   | "normalizer"
@@ -39,6 +40,7 @@ export type ToolIconKey =
   | "letter-a"
   | "scan-text"
   | "git-merge"
+  | "layers"
   | "type"
   | "languages"
   | "shield-check"
@@ -168,6 +170,39 @@ export const TOOLS: readonly ToolMeta[] = [
       "பண்புப்பெயர்",
       "வேற்றுமை",
       "அல்வழி"
+    ]
+  },
+  {
+    id: "morphology",
+    group: "words",
+    icon: "layers",
+    keywords: [
+      "morphology",
+      "morph",
+      "stem",
+      "stemmer",
+      "lemma",
+      "analyze",
+      "pagupadham",
+      "inflect",
+      "inflection",
+      "generate",
+      "compound",
+      "split",
+      "affix",
+      "clitic",
+      "case",
+      "tense",
+      "verb class",
+      "உருபனியல்",
+      "பகுபதம்",
+      "வேர்ச்சொல்",
+      "பகுதி",
+      "விகுதி",
+      "இடைநிலை",
+      "சாரியை",
+      "கூட்டுச்சொல்",
+      "சொல்லாக்கம்"
     ]
   },
 

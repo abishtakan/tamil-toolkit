@@ -58,11 +58,38 @@ __all__ += [
     "punarchi_join",
     "punarchi_split_candidates",
     "punarchi_rules",
+    "morph_stem",
+    "morph_analyze",
+    "morph_split_compound",
+    "morph_generate",
 ]
 
 
 def execute(request: dict[str, Any]) -> Any:
     return json.loads(_native.execute(json.dumps(request, ensure_ascii=True)))
+
+
+def morph_stem(word: str, *, profile: str = "senthamizh-v1", use_lexicon: bool = True) -> dict[str, Any]:
+    """Return the Rust morphology stem result for a surface word."""
+    return execute({"op": "morph_stem", "input": {"word": word, "profile": profile, "use_lexicon": use_lexicon}})
+
+
+def morph_analyze(word: str, *, profile: str = "senthamizh-v1", max_analyses: int = 8, use_lexicon: bool = True) -> dict[str, Any]:
+    """Return ranked Rust morphology analyses for a surface word."""
+    return execute({"op": "morph_analyze", "input": {"word": word, "profile": profile, "max_analyses": max_analyses, "use_lexicon": use_lexicon}})
+
+
+def morph_split_compound(word: str, *, profile: str = "senthamizh-v1", max_depth: int = 3, max_splits: int = 8, poetic: bool = False, use_lexicon: bool = True) -> dict[str, Any]:
+    """Return Rust morphology compound splits for a surface word."""
+    return execute({"op": "morph_split_compound", "input": {"word": word, "profile": profile, "max_depth": max_depth, "max_splits": max_splits, "poetic": poetic, "use_lexicon": use_lexicon}})
+
+
+def morph_generate(lemma: str, pos: str, features: dict[str, Any], *, verb_class: str | None = None, profile: str = "senthamizh-v1", use_lexicon: bool = True) -> dict[str, Any]:
+    """Generate an inflected Tamil form using the Rust morphology engine."""
+    payload: dict[str, Any] = {"lemma": lemma, "pos": pos, "features": features, "profile": profile, "use_lexicon": use_lexicon}
+    if verb_class is not None:
+        payload["verb_class"] = verb_class
+    return execute({"op": "morph_generate", "input": payload})
 
 
 __all__ += ["tokenize_words", "segment_sentences", "TokenizationSpan", "WordToken", "StopwordProfile"]

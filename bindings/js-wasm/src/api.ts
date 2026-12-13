@@ -42,6 +42,116 @@ export interface WordToken extends TokenizationSpan {
   kind: "abbreviation" | "word" | "number" | "other";
 }
 export interface Request { op: string; input: unknown }
+export interface MorphOptions {
+  profile?: string;
+  use_lexicon?: boolean;
+}
+export interface MorphAnalyzeOptions extends MorphOptions { max_analyses?: number }
+export interface MorphCompoundOptions extends MorphOptions {
+  max_depth?: number;
+  max_splits?: number;
+  poetic?: boolean;
+}
+export interface MorphVerbClass {
+  graul_class: number;
+  sub_class?: string;
+  madras_class?: number;
+  irregular: boolean;
+}
+export interface MorphFeatures {
+  construction?: string;
+  verb_class?: MorphVerbClass;
+  verb_class_source?: string;
+  number?: string;
+  case_number?: number;
+  case?: string;
+  tense?: string;
+  polarity?: string;
+  mood?: string;
+  png?: string;
+  nominalizer?: string;
+  auxiliaries?: string[];
+  postpositions?: string[];
+  clitics?: string[];
+}
+export interface MorphGenerateRequest extends MorphOptions {
+  lemma: string;
+  pos: string;
+  features: MorphFeatures;
+  verb_class?: string;
+}
+export interface MorphSpan {
+  start_byte: number;
+  end_byte: number;
+  start_unit: number;
+  end_unit: number;
+}
+export interface MorphSegment extends MorphSpan {
+  slot: string;
+  underlying: string;
+  surface: string;
+  gloss: string;
+  fused_left: boolean;
+  fused_right: boolean;
+}
+export interface MorphStemResult {
+  profile: string;
+  surface: string;
+  lemma: string;
+  pos: string;
+  stem_source: string;
+  stripped_suffixes: string[];
+  changed: boolean;
+}
+export interface MorphAnalysis {
+  lemma: string;
+  pos: string;
+  stem_source: string;
+  features: MorphFeatures;
+  segments: MorphSegment[];
+  punarchi_rules?: string[];
+}
+export interface MorphAnalyzeResult {
+  profile: string;
+  surface: string;
+  truncated: boolean;
+  analyses: MorphAnalysis[];
+}
+export interface MorphCompoundConstituent extends MorphSpan {
+  lemma: string;
+  surface: string;
+  pos?: string;
+  lexicon_verified: boolean;
+  inflection_stripped: string[];
+}
+export interface MorphCompoundBoundary {
+  rule_id: string;
+  sutra: number;
+  projectable_break: boolean;
+  break_byte: number | null;
+  break_unit: number | null;
+}
+export interface MorphCompoundSplit {
+  constituents: MorphCompoundConstituent[];
+  boundaries: MorphCompoundBoundary[];
+  all_lexicon_verified: boolean;
+}
+export interface MorphSplitCompoundResult {
+  profile: string;
+  surface: string;
+  whole_word_attested: boolean | null;
+  truncated: boolean;
+  splits: MorphCompoundSplit[];
+}
+export interface MorphGenerateResult {
+  profile: string;
+  surface: string;
+  alternatives: string[];
+  segments: MorphSegment[];
+  punarchi_rules?: string[];
+  verb_class_used?: MorphVerbClass;
+  verb_class_source?: string;
+}
 export interface EncodingCandidate { encoding: string; confidence: number }
 export type LexiconPackId = "core" | "terminology" | "names_taxa" | "regional";
 export type LexiconFieldAvailability = "available" | "unknown" | "not_applicable" | "withheld";
@@ -745,6 +855,14 @@ export function createApi(
   const thirukanithamDefinition = calendarDefinitions.thirukanitham;
   return {
     execute,
+    morphStem: (word: string, options: MorphOptions = {}) =>
+      execute({ op: "morph_stem", input: { word, ...options } }) as MorphStemResult,
+    morphAnalyze: (word: string, options: MorphAnalyzeOptions = {}) =>
+      execute({ op: "morph_analyze", input: { word, ...options } }) as MorphAnalyzeResult,
+    morphSplitCompound: (word: string, options: MorphCompoundOptions = {}) =>
+      execute({ op: "morph_split_compound", input: { word, ...options } }) as MorphSplitCompoundResult,
+    morphGenerate: (request: MorphGenerateRequest) =>
+      execute({ op: "morph_generate", input: request }) as MorphGenerateResult,
     tokenize_words: (text: string, stopwordProfile?: StopwordProfile) =>
       execute({ op: "tokenize_words", input: { text, stopword_profile: stopwordProfile } }) as WordToken[],
     segment_sentences: (text: string) =>

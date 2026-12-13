@@ -23,5 +23,5 @@ pgrx = "=0.19.3"
 serde = "1"
 serde_json = "1"
 tamil-norm = { path = "../../crates/tamil-norm" }
-tamil-morph = { path = "../../crates/tamil-morph" }
+tamil-morph = { path = "../../crates/tamil-morph", default-features = false }
 tamil-lexicon = { path = "../../crates/tamil-lexicon" }

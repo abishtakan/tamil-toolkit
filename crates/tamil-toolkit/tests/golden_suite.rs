@@ -56,6 +56,28 @@ fn resolve_effective_lexicon_profile() -> &'static str {
     }
 }
 
+const MORPH_FIXTURE_ID: &str = "morph_v01_fixture";
+
+struct MountedMorphFixture;
+
+impl MountedMorphFixture {
+    fn load(golden_root: &Path) -> Self {
+        let path = golden_root.join("../fixtures/morph-v0.1/morph_v01_fixture.tlpack");
+        let summary = tamil_toolkit::lexicon::load_pack_file(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let mounted = Self;
+        assert_eq!(summary.pack_id, MORPH_FIXTURE_ID);
+        assert_eq!(summary.index_format_version, 2);
+        mounted
+    }
+}
+
+impl Drop for MountedMorphFixture {
+    fn drop(&mut self) {
+        tamil_toolkit::lexicon::unload_pack(MORPH_FIXTURE_ID).expect("unmount morphology fixture");
+    }
+}
+
 #[test]
 fn all_active_golden_vectors() {
     let profile = resolve_effective_lexicon_profile();
@@ -109,6 +131,9 @@ fn all_active_golden_vectors() {
                 );
             }
         }
+        let _morph_fixture = (filename == "morph_v01.jsonl"
+            && (status == "active" || include_planned.contains(filename)))
+        .then(|| MountedMorphFixture::load(&root));
         let mut suite_count = 0;
         let mut excluded_suite_rows = 0;
         for (index, line) in content.lines().enumerate() {

@@ -1,5 +1,251 @@
 # Project handoff
 
+## Phase 11 (`tamil-morph`) activated & release-ready (T040–T041, 2026-12-13)
+
+- **Owner-approved finalization**:
+  - Audited `crates/tamil-morph` and fixed 20 stemmer, nominal, verbal, and forward-generation bugs (vocative glide/Kurriyalugaram recovery, neuter demonstrative stemming, `restore_m` 4-unit guard, cliticized `-இனின்று`, pronoun case/phonology/override guards, Optative `-அட்டும்` Case B, bare `அது` + clitic participial nouns, regular `-ங்கள்` rejection, `auxiliaries` filtering, bare 2sg imperative auxiliary chains, irregular verbal nouns, Class 5b/5c negatives/`-கை`, independent-vowel nouns `ஈ`/`ஆ`, pronoun `என்ன`, analysis-only `யான்`/`யாம்` rejection, Genitive + oblique postposition handling, per-clitic host checks, and `MoodTag::VerbalNoun` generation), plus cached pronoun stem lookup in `stem/nominal.rs`.
+  - Landed the `tamil-toolkit` dispatcher, CLI (`tamil-toolkit morph stem|analyze|split|generate`), Python, Node/browser WASM, Dart, and Playground `MorphologyTool` wiring from `morph-v0.1-preactivation` onto `master`.
+  - **T040**: Promoted `tests/golden/morph_v01.jsonl` (457 vectors) from `"planned"` to `"active"` in `tests/golden/manifest.json` (`41,008` active golden vectors total) and set `tamil_morph::STATUS = "active"`.
+  - **T041**: Added `tamil-morph` (Rank 3, `Apache-2.0`) to `release-policy.toml`, `tools/release_files.py`, `.github/workflows/publish-crate.yml`, and `crates/tamil-morph/Cargo.toml`/`build.rs` (local `lexicon/` fallback for `.crate` archives); ran `just sync-release-files` (174 files verified).
+- **Verification**:
+  - `just agent-pre-stop-gate`: passed (`cargo fmt --check`, `release_policy.py check`, `check_source_unicode.py` 41,008 active vectors, `release_files.py --check` 174 files, `cargo clippy --workspace --all-targets -- -D warnings`, 406/406 Rust workspace tests + doctests, 531/531 harness tests, Python 34/34, Node + browser WASM 41,044/41,044).
+  - `just test-dart` (`dart analyze` clean, `dart test` 41,039/41,039 passed on clean retry).
+  - Playground: `tsc --noEmit` clean; `morphology-tool.test.ts` (5/5) and `navigation.test.ts` (4/4) passed against real browser WASM.
+  - Packaging & release benchmarks: `cargo package --locked --package tamil-morph --allow-dirty --no-verify` packaged 31 files (196.2 KiB compressed); single-threaded release `bench_smoke` passed all SC-005 targets (`morph_stem` 23,850.1 / 20,391.2 words/s, `morph_analyze` p95 307.10 / 311.50 µs, `morph_split_compound` p95 591.50 / 585.10 µs).
+- **Next**: Bump workspace version (e.g. `0.4.0`), commit/push `master`, optionally remove the temporary `../tamil-toolkit-morph-candidate` worktree, and trigger the reviewed manual release workflow when ready to publish.
+
+## Morphology performance verification (T039)
+
+- The final pinned release run met the stemming, analysis, and compound
+  thresholds. Compound p95 reached 0.889 ms pack-free and 0.842 ms mounted.
+  Four further compound-only runs also met the target in both modes.
+  The final Rust dispatcher passed all 457 planned morphology vectors and
+  matched all 4,641 saved responses across morphology and Punarchi. See the
+  [final benchmark evidence](specs/morph-v0.1.md#compound-latency-margin).
+- Candidate preactivation verification passed for T039. Its independent
+  full release run put compound p95 at 0.735 ms pack-free and 0.789 ms
+  mounted. Rust, Python, Node WASM, browser-target WASM, and Dart each
+  passed all 457 planned morphology vectors. T040 and T041 await separate
+  owner decisions.
+
+- The optimized core produced identical results for 2,478 saved oracle
+  requests in the candidate, across both lexicon settings. The six Cargo
+  feature combinations and the Punarchi tests passed. A focused regression
+  covers Unicode prepend characters at the boundary of a Tamil written unit.
+- Stemming reached 33,707.5 words/s pack-free and 21,958.9 with the mounted
+  pack. Analysis p95 stayed below 1 ms in both modes. Compound p95 fell to
+  2.70 ms pack-free and 2.65 ms mounted in the first optimization pass.
+  See the [earlier T039 measurements](specs/morph-v0.1.md#optimized-performance-t039).
+
+## Morphology benchmarks and preactivation candidate
+
+- T033 added pinned release benchmarks and made the morphology oracle
+  validator part of `check-unicode`. The initial analysis benchmark met
+  SC-005. Stem throughput and compound p95 missed their targets, with
+  exact results in the [benchmark evidence](specs/morph-v0.1.md#release-mode-performance-baseline-t033).
+- The isolated `morph-v0.1-preactivation` branch lives in the sibling
+  `tamil-toolkit-morph-candidate` worktree. The dispatcher, CLI, and
+  binding integration belong to that candidate. The morphology suite is
+  planned pending verification and owner review.
+
+## Standalone Rust forward generation (T031–T032)
+
+- The `generate` feature exposes `morph_generate` with aligned primary
+  segments, rule traces, and licensed alternatives. The independent
+  recheck verified the eight corrections for nominal and verbal generation.
+- All 78 generation rows and 10,000 live round trips passed. All six Cargo
+  feature configurations passed tests and Clippy. The full workspace gate
+  passed with 373 Rust tests, 531 harness tests, and 40,551 active golden
+  vectors across Rust, Python, and WASM.
+- The 457 morphology rows remain planned. T033 starts benchmarking and
+  generator gate integration. The standalone Rust API is available now.
+  Playground access depends on the dispatcher and browser WASM tasks.
+  The [generation contract](specs/morph-v0.1.md#forward-generation-fixtures)
+  records the round-trip domain and the sociative analysis of `உடன்`.
+
+## Forward generation fixtures and runner (T029–T030)
+
+- Added 78 sourced generation rows to the planned morphology suite. The
+  Rust oracle validated all 457 rows, and the existing analyzer recovers a
+  compatible reading within its top five for all 68 expected primary forms.
+- The Rust runner checks generated surfaces, aligned segments, alternatives,
+  provenance, and typed errors. T031 implements forward generation and T032
+  verifies the runner and live round trips across the Cargo feature matrix.
+
+## Standalone Rust compound splitting (T027–T028)
+
+- The `compound` feature exposes `morph_split_compound`. All 44 cases pass
+  through its public Rust runner with or without an attached v2 pack. It
+  returns up to four reconstructed constituents and projects only proven
+  break positions onto the original NFC surface.
+- Neon rechecked the shared request budgets, rightmost plural and clitic
+  stacks, and preservation of the lexical ambiguity in `கட்செவி`. The full
+  compound-only suite and the default-feature morphology suite passed, and
+  `just agent-post-edit` passed.
+- `just agent-pre-stop-gate` passed with 367 workspace Rust tests, 531
+  harness tests, and all 40,551 active golden vectors across Rust, Python,
+  and WASM.
+- T029 starts forward inflection generation. Playground access remains
+  dependent on the dispatcher and browser WASM tasks. See the
+  [compound analysis contract](specs/morph-v0.1.md#compound-splitting-fixtures).
+
+## Compound splitting fixtures and runner (T025–T026)
+
+- Added 44 sourced compound rows to the planned morphology suite. The
+  compound-only runner checks original-surface spans, projected breaks,
+  pack evidence, and wire errors. The Rust oracle validated all 379 rows.
+- The review corrected two shared fused-unit spans, three output-cap flags,
+  and a plural fixture. The `மலர்க்கொத்து` morphological boundary remains
+  byte 12, unit 3. Tamil line breaking applies its own vowel and consonant
+  constraints at that boundary.
+
+## Standalone Rust verbal analysis (T023–T024)
+
+- The `analyze` feature now combines nominal and construction-specific verbal
+  readings in `morph_analyze`. The public runner matches all 155 verbal and
+  87 nominal rows. The 93 stemming fixtures pass with and without `analyze`.
+- Neon rechecked the cross-POS and shared-budget fixes. The regressions cover
+  inferred cliticized conditionals, both licensed readings of `அறத்தான்`,
+  and bounded participial noun lookup. Auxiliary front matching uses the
+  compiled lemmas and their principal parts.
+- All 56 morphology tests passed with `analyze` enabled and all 27 passed
+  with default features disabled. The generator validated all 335 planned
+  rows and `just agent-post-edit` passed.
+- `just agent-pre-stop-gate` passed with 349 workspace Rust tests, 531
+  harness tests, and all 40,551 active golden vectors across Rust, Python,
+  and WASM.
+- Compound splitting starts at T025. The browser Playground still depends
+  on the dispatcher and WASM tasks. See the
+  [verbal analysis contract](specs/morph-v0.1.md#verbal-analysis-fixtures).
+
+## Verbal analysis fixtures and runner (T021–T022)
+
+- Added 140 sourced verbal cases covering all 12 regular classes, all 10
+  declared irregular roots, and all 11 construction variants. Neon reviewed
+  the cases and identified 12 rows needing alignment or rule-trace corrections.
+- The feature-gated runner validates 155 verbal rows, including the existing
+  T011 rows, and mounts a synthetic v2 pack for the runtime comparison.
+
+## Standalone Rust nominal analysis (T020)
+
+- `tamil_morph::morph_analyze` is available with the `analyze` feature in
+  the `master` working tree. It returns ranked nominal readings with exact
+  written-unit spans and optional v2 lexicon evidence.
+- The public API matches all 87 planned nominal golden rows. That run covers
+  the secondary Case 5 reading for `வீட்டிலுமா` and eight corrected pronoun
+  rule traces. The 93 stemming rows still pass with and without `analyze`.
+- Noun and pronoun clitics share one traversal. The tight-budget tests check
+  that duplicate work does not consume a proposal and that a discarded
+  pronoun cannot suppress an accepted noun. Valid NFD and NFC forms produce
+  identical results and coordinates.
+- Neon rechecked the two budget fixes. All 46 morphology tests passed with
+  `analyze` enabled and all 27 passed without default features. The generator
+  validated all 195 planned rows, and `just agent-post-edit` passed.
+- `just agent-pre-stop-gate` passed with 339 workspace Rust tests, 531
+  harness tests, and all 40,551 active golden vectors across Rust, Python,
+  and WASM.
+- T021–T024 cover verbal analysis. The dispatcher and browser WASM exposure
+  are tracked in T034 and T037. The suite remains planned for parity.
+
+## Nominal candidate recovery (T019)
+
+- Implemented the private Rust nominal analyzer in the `master` working tree
+  (`cc3e818` plus local changes). It recovers singular obliques, plurals,
+  pronouns, and case, postposition, and clitic layers with exact written-unit
+  spans. The nominal and stemming tests share the synthetic v2 noun pack.
+- Neon confirmed the dative, plural and genitive, postposition government,
+  and plural increment fixes. All 32 morphology tests passed with `analyze`
+  enabled, including the 10,000-case alignment and bounds property test.
+  All 28 tests passed with default features disabled. Targeted Clippy and
+  `just agent-post-edit` passed.
+- `just agent-pre-stop-gate` passed with 325 workspace Rust tests, 531
+  harness tests, and all 40,551 active golden vectors across Rust, Python,
+  and WASM. The morphology suite remains planned.
+- The [nominal analysis contract](specs/morph-v0.1.md#nominal-analysis-fixtures)
+  records the later runtime comparison and fixture alignment.
+
+## Nominal analysis fixture runner (T018)
+
+- Added `noun_clitic_golden.rs` to validate 87 planned nominal analysis
+  rows, including the 80 T017 rows and seven nominal T011 rows, in the
+  `master` working tree (`cc3e818` plus local changes). The runner checks
+  typed wire results, exact written-unit spans and fusion, case metadata,
+  clitic and postposition order, and declared Punarchi rules.
+- Review regressions verify that interrupted and triple fusion fail and
+  that verbal rows stay outside this runner. The analyzer-only tests,
+  targeted Clippy, and `just agent-post-edit` passed. The runtime runner
+  subsequently gained exact comparison against `morph_analyze` in T020.
+
+## Nominal analysis fixtures (T017)
+
+- Added 80 sourced `morph_analyze` rows with 98 expected readings for
+  nouns, pronouns, and clitic chains. All eight Vetrumai case numbers are
+  covered. Neon reviewed the fixtures and the follow-up corrects reading
+  order, secondary readings, and Punarchi annotations.
+- The original 115 rows are byte-for-byte intact. The 195-row suite remains
+  planned. The fixture generator, all 24 morphology tests with all features,
+  and `just agent-post-edit` passed. See the
+  [analysis fixture contract](specs/morph-v0.1.md#nominal-analysis-fixtures)
+  for pack reuse and the T011 locative fixture alignment.
+
+## Standalone Tamil stemmer (2026-12-03)
+
+- T014–T016 are complete in the `master` working tree (`cc3e818` plus
+  local changes). The private Rust crate exports `morph_stem` in every
+  feature configuration. The test runner uses the planned golden file and
+  mounts a synthetic v2 `.tlpack` for lexicon-backed rows.
+- All 93 stemming rows and 24 morphology tests pass with
+  `--no-default-features` and `--all-features`. The tests cover the 256-byte
+  boundary and 10,000 generated Unicode inputs. Clippy passed with default
+  features disabled and warnings denied.
+- Neon rechecked eight fixes covering nominal obliques and increments,
+  pronoun overrides, confidence ranking, clitic host POS, Class 3 past
+  forms, irregular futures, coarse pack tags, and neuter negatives.
+- `just agent-pre-stop-gate` passed after the fixes, including 317 workspace
+  Rust tests, 531 harness tests, and all 40,551 active golden vectors across
+  Rust, Python, and WASM. The WASM test run passed 40,586 tests in total.
+- The stemming rows remain planned for cross-runtime parity. See the
+  [module contract](specs/morph-v0.1.md#standalone-rust-stemming).
+
+## Tamil morphology foundations (2026-12-01)
+
+- T013 adds 85 sourced `morph_stem` cases to the planned suite on `master`
+  (`cc3e818` plus working-tree changes). Neon reviewed the fixtures, and the
+  Kongu verb citation now separates the attested POS from the inferred verb
+  class. The [module contract](specs/morph-v0.1.md#stemming-fixtures-t013) lists its pack
+  seeds and expected suffix ordering. The fixture generator, all 15 focused
+  Rust tests, and `just agent-post-edit` passed.
+- The working tree on `master` implements the standalone foundations in
+  `specs/026-tamil-morph` (T001–T012). The private crate compiles sourced
+  clitic, nominal, and verbal tables and exposes internal clitic peeling and
+  lexicon evidence resolution. The PostgreSQL manifest selects the slim
+  feature set.
+- The source audit retained 261 verb paradigm rows for 238 distinct lemmas.
+  It removed 12 draft rows without sufficient evidence for their listed
+  class and corrected the intransitive `உய்` to Graul family 2, Madras class
+  4. The table records individual source locators.
+- The 30 foundation rows cover all four operations with separate Tamil
+  Nadu and Sri Lankan witnesses.
+  Standalone foundation tests exercise clitic and verb-class expectations
+  and use a real synthetic v2 pack.
+- All 15 focused tests passed in all eight Cargo feature combinations,
+  including a 10,000-case clitic span property test.
+- After review, the workspace gate passed Unicode and release checks,
+  Clippy, and all 308 workspace Rust tests. The combined run was interrupted
+  during the harness stage. A standalone run passed all 531 harness tests.
+  `just test-parity` passed all 40,551 active golden vectors in Rust,
+  Python, and WASM after the harness released a Windows file lock.
+- After review, `just test-dart` passed all 40,581 tests on retry. The first
+  run hit a Windows temporary-file rename error in the existing pack
+  download test. The compiler produced identical output on repeated builds
+  and rejected copied inputs with non-NFC text, a clitic cycle, and an
+  invalid crosswalk row.
+- Neon cleared the foundation checkpoint and recommended two follow-up fixes.
+  The modal `லாம்` table and fixture now use the full modern suffix.
+  Clitics carry leading sandhi spans for glides and doubled codas, and
+  the peeler rejects invalid coda proposals before charging its budget.
+  The review also tightened alias evidence and verb-table validation.
+
 ## Sri Lankan Tamil Wiktionary audit (2026-12-01)
 
 - Audited 100 English Wiktionary category pages against the rebuilt open packs.

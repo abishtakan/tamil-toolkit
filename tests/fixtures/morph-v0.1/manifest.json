@@ -1,0 +1,12 @@
+{
+  "pack_id": "morph_v01_fixture",
+  "pack_tier": "verified_open",
+  "rights_status": "test-fixture",
+  "license": "Apache-2.0",
+  "dataset_version": "test-fixture-1",
+  "description": "Synthetic evidence for the planned Tamil morphology goldens",
+  "source_ids": [
+    "tamil-morph-test-fixture"
+  ],
+  "attribution_notice": "Synthetic data supplied by the morphology tests"
+}

@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { execute, type Request, type Currency, type Locale, type CodecErrorPolicy, type DigitStyle, type DateStyle, type LexiconLookupOptions, type LexiconLookupResponse, type LexiconPackInfo } from "../src/index.js";
 import { init, execute as executeWeb } from "../src/web.js";
 import * as nodeApi from "../src/index.js";
@@ -129,20 +129,60 @@ console.info(
 );
 if (plannedReviewCount > 0) console.info(`PRE-ACTIVATION REVIEW executed ${plannedReviewCount} selected planned vectors; they are not active parity coverage.`);
 
-describe("shared golden vectors through real WASM", () => {
-  for (const row of cases) test(row.id, () => {
-    for (const invoke of [execute, executeWeb]) {
-      if ("expected_error" in row) {
-        let failure: unknown;
-        try { invoke(vectorRequest(row)); } catch (error) { failure = error; }
-        expect(failure).toBeInstanceOf(Error);
-        expect((failure as Error).message).toBe(row.expected_error);
-      } else {
-        expect(invoke(vectorRequest(row))).toEqual(row.expected);
-      }
+type GoldenCase = (typeof cases)[number];
+
+function checkGolden(row: GoldenCase) {
+  for (const invoke of [execute, executeWeb]) {
+    if ("expected_error" in row) {
+      let failure: unknown;
+      try { invoke(vectorRequest(row)); } catch (error) { failure = error; }
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toBe(row.expected_error);
+    } else {
+      expect(invoke(vectorRequest(row))).toEqual(row.expected);
     }
-  }, row.op === "calendar_observances" ? 30_000 : undefined);
+  }
+}
+
+const morphologyCases = cases.filter((row) => row.op.startsWith("morph_"));
+describe("shared golden vectors through real WASM", () => {
+  for (const row of cases.filter((row) => !row.op.startsWith("morph_"))) {
+    test(row.id, () => checkGolden(row), row.op === "calendar_observances" ? 30_000 : undefined);
+  }
 });
+
+if (morphologyCases.length > 0) {
+  describe("morphology golden vectors through real WASM", () => {
+    const packId = "morph_v01_fixture";
+    const apis = [nodeApi, webApi];
+    beforeAll(() => {
+      const bytes = readFileSync(join(root, "../fixtures/morph-v0.1/morph_v01_fixture.tlpack"));
+      for (const api of apis) {
+        const summary = api.lexicon_load_pack_bytes(bytes);
+        expect(summary.pack_id).toBe(packId);
+        expect(summary.index_format_version).toBe(2);
+      }
+    });
+    afterAll(() => {
+      for (const api of apis) api.lexicon_unload_pack(packId);
+    });
+    for (const row of morphologyCases) test(row.id, () => checkGolden(row));
+  });
+  console.info(`Node and browser-target WASM selected ${morphologyCases.length} morphology golden vectors each.`);
+}
+test("morphology convenience APIs match the dispatcher on both targets", () => {
+  for (const api of [nodeApi, webApi]) {
+    const word = "\u0BAE\u0BB0\u0BAE\u0BCD";
+    const options = { use_lexicon: false };
+    const input = { word, ...options };
+    expect(api.morphStem(word, options)).toEqual(api.execute({ op: "morph_stem", input }));
+    expect(api.morphAnalyze(word, options)).toEqual(api.execute({ op: "morph_analyze", input }));
+    expect(api.morphSplitCompound(word, options)).toEqual(api.execute({ op: "morph_split_compound", input }));
+    const request = { lemma: word, pos: "noun", features: { number: "plural", case: "locative" }, ...options };
+    expect(api.morphGenerate(request)).toEqual(api.execute({ op: "morph_generate", input: request }));
+  }
+});
+
 test("unsupported operations and invalid inputs throw across WASM", () => {
   expect(() => execute({ op: "unknown", input: "" })).toThrow();
   expect(() => execute({ op: "get_letters", input: 1 })).toThrow();

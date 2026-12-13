@@ -5,10 +5,14 @@ use crate::context::{
     AlterationKind, ContextSubtype, DerivationStep, GrammaticalRelation, LexicalClass,
     PunarchiContext,
 };
-use crate::phonology::{classify_ugaram, is_independent_uyir, is_vallinam_initial_unit, unit_mei};
-use crate::pipeline::{BoundaryFlags, BoundaryState, FoldSegment};
+use crate::fast_tamil::{
+    fast_classify_ugaram_nfc, fast_first_unit_nfc, fast_is_independent_uyir_nfc,
+    fast_is_thanikkuril_otru_nfc, fast_last_unit_nfc, fast_split_uyirmei_nfc, fast_unit_mei_nfc,
+    fast_unit_vowel_nfc, FastLetters,
+};
+use crate::phonology::is_vallinam_initial_unit;
+use crate::pipeline::{BoundaryFlags, BoundaryState, FoldSegment, RelationTrack};
 use crate::tables;
-use tamil_core::Letters;
 
 /// A staged multi-segment chain emitted by Stage 2 for left-to-right folding through Stages 3-4.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,15 +224,14 @@ pub fn apply_stage_2(state: BoundaryState, context: &PunarchiContext) -> Vec<Sta
             priority_rank: 20,
         }];
     }
-    let ends_with_akara_magaram = {
-        let l_units: Vec<&str> = Letters::new(l).collect();
-        l_units.len() >= 2
-            && l_units.last().copied() == Some("ம்")
-            && crate::phonology::unit_vowel(l_units[l_units.len() - 2]).as_deref() == Some("அ")
+    let ends_with_akara_magaram = if let Some(prefix) = l.strip_suffix("ம்") {
+        fast_last_unit_nfc(prefix).and_then(fast_unit_vowel_nfc) == Some("அ")
+    } else {
+        false
     };
     if is_case
         && ends_with_akara_magaram
-        && !crate::phonology::is_thanikkuril_otru(l)
+        && !fast_is_thanikkuril_otru_nfc(l)
         && context.lexical_class != Some(LexicalClass::RationalNoun)
         && !matches!(l, "தம்" | "நம்" | "எம்" | "நும்" | "உம்")
     {
@@ -239,7 +242,7 @@ pub fn apply_stage_2(state: BoundaryState, context: &PunarchiContext) -> Vec<Sta
     if !is_case
         && !state.flags.is_panputhogai_stem
         && ends_with_akara_magaram
-        && !crate::phonology::is_thanikkuril_otru(l)
+        && !fast_is_thanikkuril_otru_nfc(l)
         && !matches!(l, "அகம்" | "எல்லாம்" | "தம்" | "நம்" | "எம்" | "நும்" | "உம்")
         && !tables::in_closed_class("eem_kam_urum_stems", l)
         && (is_vetrumai || rel == GrammaticalRelation::Unspecified)
@@ -257,8 +260,8 @@ pub fn apply_stage_2(state: BoundaryState, context: &PunarchiContext) -> Vec<Sta
             )
         )
     {
-        let r_first = Letters::new(r).next().unwrap_or("");
-        let r_vowel = is_independent_uyir(r_first);
+        let r_first = fast_first_unit_nfc(r).unwrap_or("");
+        let r_vowel = fast_is_independent_uyir_nfc(r_first);
         if r_vowel || r == "குறை" {
             let mut chains = Vec::new();
             let stem = l.strip_suffix("ம்").unwrap_or(l).to_owned();
@@ -310,7 +313,7 @@ pub fn apply_stage_2(state: BoundaryState, context: &PunarchiContext) -> Vec<Sta
     }
 
     // 10. Kurriyalugaram + case suffix with Sutra 254 `இன்`-before-`இன்` hard filter!
-    if is_case && classify_ugaram(l).is_kurriyalugaram() {
+    if is_case && fast_classify_ugaram_nfc(l).is_kurriyalugaram() {
         // Sutra 254: NEVER insert `இன்` chariyai before 5th-case `இன்` (`நாடு + இன் -> நாட்டின்`, never `*நாட்டினின்`).
         if r == "இன்" {
             return vec![StagedChain::from_state(state)];
@@ -347,7 +350,7 @@ pub fn apply_stage_2(state: BoundaryState, context: &PunarchiContext) -> Vec<Sta
 
     // 11. Sutra 244 `உ` chariyai before 4th-case `கு` on consonant-final nouns (`சாத்தன் + கு -> சாத்தனுக்கு`; `ய்` doubles directly per 224).
     if r == "கு" {
-        let last_u = Letters::new(l).last().unwrap_or("");
+        let last_u = fast_last_unit_nfc(l).unwrap_or("");
         if matches!(last_u, "ன்" | "ண்" | "ல்" | "ள்" | "ர்" | "ழ்") {
             let mut s = state;
             s.steps.push(DerivationStep {
@@ -378,11 +381,225 @@ pub fn apply_stage_2(state: BoundaryState, context: &PunarchiContext) -> Vec<Sta
     }
 
     // 12. Stem-level increments (`202`, `217`, `223`, `225`, `231`, `234`, `236`).
-    if let Some(inc_chains) = try_stem_increments(state.clone(), context) {
-        return inc_chains;
+    match try_stem_increments(state, context) {
+        Ok(inc_chains) => inc_chains,
+        Err(state) => vec![StagedChain::from_state(state)],
+    }
+}
+
+/// Fast borrowed check whether Stage 2 can modify `(first, second)` under `context`,
+/// while recording `Alvazhi` / `Vetrumai` relation sensitivity.
+pub(crate) fn stage_2_might_apply_and_track(
+    first: &str,
+    second: &str,
+    context: &PunarchiContext,
+    track: &mut RelationTrack,
+) -> bool {
+    let rel = context.effective_relation();
+    let is_case_suffix = tables::is_overt_case_suffix(second);
+    let is_case = is_case_suffix && rel != GrammaticalRelation::Alvazhi;
+    let is_vetrumai = rel == GrammaticalRelation::Vetrumai || is_case;
+
+    if context.lexical_class == Some(LexicalClass::PassiveActionCompound)
+        && (is_vetrumai || context.subtype == Some(ContextSubtype::Case3))
+        && !is_case
+    {
+        return true;
+    }
+    if context.subtype == Some(ContextSubtype::Case2) && !is_case {
+        return true;
     }
 
-    vec![StagedChain::from_state(state)]
+    if matches!(first, "எல்லாம்" | "எல்லாரும்" | "எல்லீரும்")
+    {
+        track.needs_vetrumai = true;
+        if is_case_suffix {
+            track.needs_alvazhi = true;
+        }
+        if is_vetrumai {
+            return true;
+        }
+    }
+
+    if second == "கு"
+        && matches!(
+            first,
+            "தன்" | "தம்"
+                | "நம்"
+                | "என்"
+                | "எம்"
+                | "நின்"
+                | "நும்"
+                | "உன்"
+                | "உம்"
+        )
+    {
+        return true;
+    }
+
+    if tables::in_closed_class("aa_maa_ko_stems", first) {
+        track.needs_vetrumai = true;
+        if is_case_suffix {
+            track.needs_alvazhi = true;
+        }
+        if is_vetrumai && (is_case || context.lexical_class != Some(LexicalClass::TreeName)) {
+            return true;
+        }
+    }
+
+    if is_case_suffix
+        && first.ends_with("து")
+        && (tables::in_closed_class("decade_numerals", first) || first == "ஒன்பது")
+    {
+        track.needs_alvazhi = true;
+        if is_case {
+            return true;
+        }
+    }
+
+    if (first.ends_with("வ்") && tables::in_closed_class("demonstrative_v_stems", first))
+        || (first.ends_with("து") && tables::in_closed_class("demonstrative_u_stems", first))
+    {
+        track.needs_vetrumai = true;
+        if is_case_suffix {
+            track.needs_alvazhi = true;
+        }
+        if is_vetrumai {
+            return true;
+        }
+    }
+
+    if matches!(first, "பல" | "சில") && is_case_suffix {
+        track.needs_alvazhi = true;
+        if is_case {
+            return true;
+        }
+    }
+
+    if first == "மக" && (second == "அத்து" || second == "கை") {
+        if second == "கை" {
+            track.needs_vetrumai = true;
+        }
+        if second == "அத்து" || is_vetrumai {
+            return true;
+        }
+    }
+
+    if let Some(prefix) = first.strip_suffix("ம்") {
+        let ends_with_akara_magaram =
+            fast_last_unit_nfc(prefix).and_then(fast_unit_vowel_nfc) == Some("அ");
+        if ends_with_akara_magaram && !fast_is_thanikkuril_otru_nfc(first) {
+            if is_case_suffix
+                && context.lexical_class != Some(LexicalClass::RationalNoun)
+                && !matches!(first, "தம்" | "நம்" | "எம்" | "நும்" | "உம்")
+            {
+                track.needs_alvazhi = true;
+                if is_case {
+                    return true;
+                }
+            }
+            if !matches!(
+                first,
+                "அகம்"
+                    | "எல்லாம்"
+                    | "தம்"
+                    | "நம்"
+                    | "எம்"
+                    | "நும்"
+                    | "உம்"
+            ) && !tables::in_closed_class("eem_kam_urum_stems", first)
+            {
+                let r_first = fast_first_unit_nfc(second).unwrap_or("");
+                if fast_is_independent_uyir_nfc(r_first) || second == "குறை" {
+                    track.needs_alvazhi = true;
+                    track.needs_vetrumai = true;
+                    if !is_case && (is_vetrumai || rel == GrammaticalRelation::Unspecified) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    if is_case_suffix
+        && first.ends_with('\u{0BC1}')
+        && fast_classify_ugaram_nfc(first).is_kurriyalugaram()
+    {
+        track.needs_alvazhi = true;
+        if is_case && second != "இன்" && second == "கண்" {
+            return true;
+        }
+        // Note: `second == "கண்"` was checked; for `is_case` with `second == "இன்"` it returns `[from_state]` anyway.
+        if is_case && second == "கு" {
+            return true;
+        }
+    }
+
+    if second == "கு" {
+        let last_u = fast_last_unit_nfc(first).unwrap_or("");
+        if matches!(last_u, "ன்" | "ண்" | "ல்" | "ள்" | "ர்" | "ழ்") {
+            return true;
+        }
+    }
+
+    // Stem increments (`202`, `207`, `208`, `212`, `217`, `223`, `225`, `231`, `234`, `236`):
+    let r_first = fast_first_unit_nfc(second).unwrap_or("");
+    let r_vowel = fast_is_independent_uyir_nfc(r_first);
+    let r_mei = fast_unit_mei_nfc(r_first);
+    if (first.ends_with('\u{0BC8}') || first.ends_with("ஐ"))
+        && (tables::in_closed_class("ai_retain_am_stems", first)
+            || tables::in_closed_class("ai_drop_am_stems", first))
+    {
+        track.needs_vetrumai = true;
+        if rel == GrammaticalRelation::Vetrumai {
+            return true;
+        }
+    }
+    if !r_vowel
+        && r_mei != Some("ய்")
+        && (context.lexical_class == Some(LexicalClass::VerbalNounRoot)
+            || context.subtype == Some(ContextSubtype::Imperative))
+    {
+        let last_u = fast_last_unit_nfc(first).unwrap_or("");
+        if matches!(last_u, "ஞ்" | "ண்" | "ந்" | "ம்" | "ல்" | "வ்" | "ள்" | "ன்")
+        {
+            return true;
+        }
+    }
+    if first.ends_with("ன்") && context.lexical_class == Some(LexicalClass::BranchName) && !r_vowel
+    {
+        track.needs_vetrumai = true;
+        if rel == GrammaticalRelation::Vetrumai {
+            return true;
+        }
+    }
+    if !r_vowel
+        && r_mei != Some("ய்")
+        && first.ends_with('\u{0BCD}')
+        && (tables::in_closed_class("min_pin_pan_kan_stems", first)
+            || tables::in_closed_class("eem_kam_urum_stems", first)
+            || (first == "வல்" && context.lexical_class == Some(LexicalClass::DiceVal))
+            || tables::in_closed_class("pul_val_stems", first)
+            || first == "தெவ்")
+    {
+        if matches!(first, "ஈம்" | "கம்" | "வல்") {
+            track.needs_vetrumai = true;
+        }
+        return true;
+    }
+    if (first == "தமிழ்" && !r_vowel && !is_case_suffix) || (first == "தாழ்" && second == "கோல்")
+    {
+        if first == "தமிழ்" {
+            track.needs_vetrumai = true;
+            if rel == GrammaticalRelation::Vetrumai {
+                return true;
+            }
+        } else {
+            return true;
+        }
+    }
+
+    false
 }
 
 pub fn is_sutra_255_pair(left: &str, right: &str) -> bool {
@@ -437,7 +654,7 @@ fn try_sutra_255_case2_thogai(state: &BoundaryState) -> Option<Vec<StagedChain>>
         let mut regular = if matches!((l, r), ("மாடு", "கொண்டான்") | ("பயறு", "தின்றான்"))
         {
             let mut reg_state = state.clone();
-            let reg_units: Vec<&str> = Letters::new(l).collect();
+            let reg_units: Vec<&str> = FastLetters::new(l).collect();
             if let Some(&last_u) = reg_units.last() {
                 let dbl = if last_u == "டு" {
                     "ட்டு"
@@ -499,7 +716,7 @@ fn try_sutra_255_case2_thogai(state: &BoundaryState) -> Option<Vec<StagedChain>>
         let mut regular = if matches!((l, r), ("மாடு", "கொண்டான்") | ("பயறு", "தின்றான்"))
         {
             let mut reg_state = state.clone();
-            let reg_units: Vec<&str> = Letters::new(l).collect();
+            let reg_units: Vec<&str> = FastLetters::new(l).collect();
             if let Some(&last_u) = reg_units.last() {
                 let dbl = if last_u == "டு" {
                     "ட்டு"
@@ -534,11 +751,11 @@ fn try_sutra_255_case2_thogai(state: &BoundaryState) -> Option<Vec<StagedChain>>
 fn try_sutra_256_passive_agent(state: &BoundaryState) -> Option<Vec<StagedChain>> {
     let l = state.left.as_str();
     let r = state.right.as_str();
-    let r_first = Letters::new(r).next().unwrap_or("");
+    let r_first = fast_first_unit_nfc(r).unwrap_or("");
     if !is_vallinam_initial_unit(r_first) {
         return None;
     }
-    let rm = unit_mei(r_first)?;
+    let rm = fast_unit_mei_nfc(r_first)?;
 
     // Pure Iyalpu passive verbs (`பேய் பிடிக்கப்பட்டான்`, `புலி கடிக்கப்பட்டான்`; Viruttiyurai pno=300, Kandigai 256).
     let nat_surf = format!("{l}{r}");
@@ -1331,22 +1548,22 @@ fn stage_magara_attu(state: BoundaryState, context: &PunarchiContext) -> Vec<Sta
     out
 }
 
+#[allow(clippy::result_large_err)]
 fn try_stem_increments(
     state: BoundaryState,
     context: &PunarchiContext,
-) -> Option<Vec<StagedChain>> {
-    let l_owned = state.left.clone();
-    let r_owned = state.right.clone();
-    let l = l_owned.as_str();
-    let r = r_owned.as_str();
-    let r_first = Letters::new(r).next().unwrap_or("");
-    let r_vowel = is_independent_uyir(r_first);
-    let r_mei = unit_mei(r_first);
+) -> Result<Vec<StagedChain>, BoundaryState> {
+    let r_first = fast_first_unit_nfc(&state.right).unwrap_or("");
+    let r_vowel = fast_is_independent_uyir_nfc(r_first);
+    let r_mei = fast_unit_mei_nfc(r_first);
+    let r_is_vallinam = is_vallinam_initial_unit(r_first);
     let rel = context.effective_relation();
 
     // Sutra 202: `ஐ`-final botanical stems + `அம்` in Vetrumai.
     if rel == GrammaticalRelation::Vetrumai {
-        if tables::in_closed_class("ai_retain_am_stems", l) {
+        if tables::in_closed_class("ai_retain_am_stems", &state.left) {
+            let l = state.left.clone();
+            let r = state.right.clone();
             let mut s = state;
             s.steps.push(DerivationStep {
                 sutra: 202,
@@ -1360,7 +1577,7 @@ fn try_stem_increments(
                 is_short_chariyai_m: true,
                 ..Default::default()
             };
-            return Some(vec![StagedChain {
+            return Ok(vec![StagedChain {
                 segments: vec![
                     FoldSegment::plain(l),
                     FoldSegment::with_flags("அம்", f_am),
@@ -1373,12 +1590,13 @@ fn try_stem_increments(
                 priority_rank: 20,
             }]);
         }
-        if tables::in_closed_class("ai_drop_am_stems", l) {
-            let units: Vec<&str> = Letters::new(l).collect();
-            if let Some(&last_u) = units.last() {
-                if let Ok(parts) = tamil_core::split_uyirmei(last_u) {
-                    let prefix: String = units[..units.len() - 1].concat();
-                    let cut = format!("{prefix}{}", parts.mei);
+        if tables::in_closed_class("ai_drop_am_stems", &state.left) {
+            if let Some(last_u) = fast_last_unit_nfc(&state.left) {
+                if let Some((mei, _)) = fast_split_uyirmei_nfc(last_u) {
+                    let l = state.left.clone();
+                    let r = state.right.clone();
+                    let prefix = &l[..l.len() - last_u.len()];
+                    let cut = format!("{prefix}{mei}");
                     let mut s = state;
                     s.steps.push(DerivationStep {
                         sutra: 202,
@@ -1396,7 +1614,7 @@ fn try_stem_increments(
                         is_short_chariyai_m: true,
                         ..Default::default()
                     };
-                    return Some(vec![StagedChain {
+                    return Ok(vec![StagedChain {
                         segments: vec![
                             FoldSegment::with_flags(cut, f_cut),
                             FoldSegment::with_flags("அம்", f_am),
@@ -1414,12 +1632,14 @@ fn try_stem_increments(
     }
 
     // Sutra 207 & 208: Root verbal nouns / imperatives ending in `ஞ, ண, ந, ம, ல, வ, ள, ன` + non-`ய` consonant -> `+ உ` (`207`), `ந்` Vetrumai -> `+ அ` (`208`).
-    if !r_vowel && r_mei.as_deref() != Some("ய்") {
-        let last_u = Letters::new(l).last().unwrap_or("");
+    if !r_vowel && r_mei != Some("ய்") {
+        let last_u = fast_last_unit_nfc(&state.left).unwrap_or("");
         if matches!(last_u, "ஞ்" | "ண்" | "ந்" | "ம்" | "ல்" | "வ்" | "ள்" | "ன்")
             && (context.lexical_class == Some(LexicalClass::VerbalNounRoot)
                 || context.subtype == Some(crate::context::ContextSubtype::Imperative))
         {
+            let l = state.left.clone();
+            let r = state.right.clone();
             let mut out = Vec::new();
             let mut s_u = state.clone();
             s_u.steps.push(DerivationStep {
@@ -1431,14 +1651,14 @@ fn try_stem_increments(
                 after: format!("{l} + உ + {r}"),
             });
             let fu = BoundaryFlags {
-                force_165: is_vallinam_initial_unit(r_first),
+                force_165: r_is_vallinam,
                 ..Default::default()
             };
             out.push(StagedChain {
                 segments: vec![
-                    FoldSegment::plain(l),
+                    FoldSegment::plain(l.clone()),
                     FoldSegment::with_flags("உ", fu),
-                    FoldSegment::plain(r),
+                    FoldSegment::plain(r.clone()),
                 ],
                 steps: s_u.steps,
                 required_context: None,
@@ -1460,7 +1680,7 @@ fn try_stem_increments(
                     after: format!("{l} + அ + {r}"),
                 });
                 let fa = BoundaryFlags {
-                    force_165: is_vallinam_initial_unit(r_first),
+                    force_165: r_is_vallinam,
                     ..Default::default()
                 };
                 out.push(StagedChain {
@@ -1484,16 +1704,18 @@ fn try_stem_increments(
                 nat.priority_rank = 40;
                 out.push(nat);
             }
-            return Some(out);
+            return Ok(out);
         }
     }
 
     // Sutra 212: `ன்`-final clan/branch names (`எயின் + குடி`) stay natural or take `+ அ` in Vetrumai (`எயின்குடி` / `எயினக்குடி`).
-    if l.ends_with("ன்")
+    if state.left.ends_with("ன்")
         && rel == GrammaticalRelation::Vetrumai
         && context.lexical_class == Some(LexicalClass::BranchName)
         && !r_vowel
     {
+        let l = state.left.clone();
+        let r = state.right.clone();
         let mut s_nat = state.clone();
         s_nat.steps.push(DerivationStep {
             sutra: 212,
@@ -1508,7 +1730,10 @@ fn try_stem_increments(
             ..Default::default()
         };
         let nat_chain = StagedChain {
-            segments: vec![FoldSegment::with_flags(l, f_nat), FoldSegment::plain(r)],
+            segments: vec![
+                FoldSegment::with_flags(l.clone(), f_nat),
+                FoldSegment::plain(r.clone()),
+            ],
             steps: s_nat.steps,
             required_context: None,
             optional_variant: false,
@@ -1526,7 +1751,7 @@ fn try_stem_increments(
             after: format!("{l} + அ + {r}"),
         });
         let fa = BoundaryFlags {
-            force_165: is_vallinam_initial_unit(r_first),
+            force_165: r_is_vallinam,
             ..Default::default()
         };
         let a_chain = StagedChain {
@@ -1541,11 +1766,12 @@ fn try_stem_increments(
             poetic: false,
             priority_rank: 35,
         };
-        return Some(vec![nat_chain, a_chain]);
+        return Ok(vec![nat_chain, a_chain]);
     }
 
     // Sutra 217 (`மின், பின், பன், கன்`), 223 (`ஈம், கம், உரும்`), 231 (`வல்` DiceVal), 234 (`புள், வள்`), 236 (`தெவ்`) + consonant != `ய`.
-    if !r_vowel && r_mei.as_deref() != Some("ய்") {
+    if !r_vowel && r_mei != Some("ய்") {
+        let l = state.left.as_str();
         let inc_rule = if tables::in_closed_class("min_pin_pan_kan_stems", l) {
             Some((217, "nannool_217_min_pin_pan_kan"))
         } else if tables::in_closed_class("eem_kam_urum_stems", l) {
@@ -1561,6 +1787,8 @@ fn try_stem_increments(
         };
 
         if let Some((sutra, rid)) = inc_rule {
+            let l = state.left.clone();
+            let r = state.right.clone();
             let mut out = Vec::new();
             let mut s_u = state.clone();
             s_u.steps.push(DerivationStep {
@@ -1576,14 +1804,14 @@ fn try_stem_increments(
                 ..Default::default()
             };
             let fu = BoundaryFlags {
-                force_165: is_vallinam_initial_unit(r_first),
+                force_165: r_is_vallinam,
                 ..Default::default()
             };
             out.push(StagedChain {
                 segments: vec![
-                    FoldSegment::with_flags(l, f_stem),
+                    FoldSegment::with_flags(l.clone(), f_stem),
                     FoldSegment::with_flags("உ", fu),
-                    FoldSegment::plain(r),
+                    FoldSegment::plain(r.clone()),
                 ],
                 steps: s_u.steps,
                 required_context: None,
@@ -1593,8 +1821,9 @@ fn try_stem_increments(
             });
 
             // Optional `+ அ` for `ஈம்/கம்/வல்` (223/231 Vetrumai) and `கன்` (217 before Vallinam).
-            let allow_a = (matches!(l, "ஈம்" | "கம்" | "வல்") && rel == GrammaticalRelation::Vetrumai)
-                || (l == "கன்" && is_vallinam_initial_unit(r_first));
+            let allow_a = (matches!(l.as_str(), "ஈம்" | "கம்" | "வல்")
+                && rel == GrammaticalRelation::Vetrumai)
+                || (l == "கன்" && r_is_vallinam);
             if allow_a {
                 let mut s_a = state.clone();
                 s_a.steps.push(DerivationStep {
@@ -1606,14 +1835,14 @@ fn try_stem_increments(
                     after: format!("{l} + அ + {r}"),
                 });
                 let fa = BoundaryFlags {
-                    force_165: is_vallinam_initial_unit(r_first),
+                    force_165: r_is_vallinam,
                     ..Default::default()
                 };
                 out.push(StagedChain {
                     segments: vec![
-                        FoldSegment::with_flags(l, f_stem),
+                        FoldSegment::with_flags(l.clone(), f_stem),
                         FoldSegment::with_flags("அ", fa),
-                        FoldSegment::plain(r),
+                        FoldSegment::plain(r.clone()),
                     ],
                     steps: s_a.steps,
                     required_context: None,
@@ -1624,7 +1853,7 @@ fn try_stem_increments(
             }
 
             // Sutra 236: `தெவ்` + `ம` also allows `வ் -> ம்` (`தெம்மன்னர்`).
-            if l == "தெவ்" && r_mei.as_deref() == Some("ம்") {
+            if l == "தெவ்" && r_mei == Some("ம்") {
                 let mut s_m = state;
                 s_m.steps.push(DerivationStep {
                     sutra: 236,
@@ -1643,17 +1872,19 @@ fn try_stem_increments(
                     priority_rank: 35,
                 });
             }
-            return Some(out);
+            return Ok(out);
         }
     }
 
     // Sutra 225: `தமிழ்` in Vetrumai before consonant (`+ அ`), `தாழ் + கோல்` (`+ அ` -> `தாழக்கோல்`).
-    if (l == "தமிழ்"
+    if (state.left == "தமிழ்"
         && rel == GrammaticalRelation::Vetrumai
         && !r_vowel
-        && !tables::is_overt_case_suffix(r))
-        || (l == "தாழ்" && r == "கோல்")
+        && !tables::is_overt_case_suffix(&state.right))
+        || (state.left == "தாழ்" && state.right == "கோல்")
     {
+        let l = state.left.clone();
+        let r = state.right.clone();
         let mut s = state;
         s.steps.push(DerivationStep {
             sutra: 225,
@@ -1664,10 +1895,10 @@ fn try_stem_increments(
             after: format!("{l} + அ + {r}"),
         });
         let fa = BoundaryFlags {
-            force_165: is_vallinam_initial_unit(r_first),
+            force_165: r_is_vallinam,
             ..Default::default()
         };
-        return Some(vec![StagedChain {
+        return Ok(vec![StagedChain {
             segments: vec![
                 FoldSegment::plain(l),
                 FoldSegment::with_flags("அ", fa),
@@ -1681,5 +1912,5 @@ fn try_stem_increments(
         }]);
     }
 
-    None
+    Err(state)
 }

@@ -9,20 +9,27 @@ use crate::context::{
     ContextSubtype, GrammaticalRelation, LexicalClass, PunarchiContext, PunarchiError,
     PunarchiProfile, SplitCandidate, MAX_SPLIT_SURFACE_BYTES,
 };
-use crate::phonology::{
-    is_independent_uyir, is_native_mei, is_valid_mozhi_eetru, is_valid_mozhi_muthal,
-    is_vallinam_initial_unit, unit_mei, unit_vowel,
+use crate::fast_tamil::{
+    fast_classify_quantity_nfc, fast_compose_uyirmei_nfc, fast_contains_joiner,
+    fast_is_independent_uyir_nfc, fast_is_mei_nfc, fast_is_native_mei, fast_normalize_nfc,
+    fast_split_uyirmei_nfc, fast_unit_mei_nfc, fast_unit_vowel_nfc, FastLetters,
 };
-use crate::pipeline::punarchi_join;
+use crate::phonology::{
+    is_valid_mozhi_eetru_nfc, is_valid_mozhi_muthal_nfc, is_vallinam_initial_unit,
+};
+use crate::pipeline::{
+    collect_branches_after_stage_3a, probe_join_for_split, punarchi_join_nfc_branches_split,
+    ProbeOutcome, RelationTrack, SplitScratch,
+};
 use crate::tables;
 use std::collections::HashSet;
-use tamil_core::{compose_uyirmei, is_mei, split_uyirmei, Letters};
-use tamil_norm::normalize_nfc;
+use tamil_core::LetterQuantity;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 struct UnitSpan<'a> {
     text: &'a str,
     byte_start: usize,
+    byte_end: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -31,13 +38,13 @@ struct RawProposal {
     second: String,
     split_byte: usize,
     split_unit: usize,
-    extra_contexts: Vec<PunarchiContext>,
+    extra_contexts: &'static [PunarchiContext],
 }
 
 /// Generate dual-pruned, forward-verified single-boundary reverse Sandhi split candidates.
 pub fn punarchi_split_candidates(
     surface: &str,
-    profile: PunarchiProfile,
+    _profile: PunarchiProfile,
     poetic: bool,
 ) -> Result<Vec<SplitCandidate>, PunarchiError> {
     if surface.len() > MAX_SPLIT_SURFACE_BYTES {
@@ -47,108 +54,128 @@ pub fn punarchi_split_candidates(
         return Ok(Vec::new());
     }
     // Reject explicit joiner / non-Tamil surface strings cleanly with `[]`.
-    if surface
-        .chars()
-        .any(|c| c as u32 == 0x200C || c as u32 == 0x200D)
-    {
+    if fast_contains_joiner(surface) {
         return Ok(Vec::new());
     }
 
-    let surface_nfc = normalize_nfc(surface);
-    let spans = collect_unit_spans(&surface_nfc);
-    if spans.len() < 2 {
-        return Ok(Vec::new());
-    }
-    if !spans.iter().all(|u| is_tamil_unit(u.text)) {
-        return Ok(Vec::new());
-    }
-
-    let mut proposals: Vec<RawProposal> = Vec::new();
-
-    // Families 1-22 & 27-28: structural written-unit boundary inversions.
-    propose_structural_splits(&spans, &mut proposals);
-
-    // Families 23-26: Chariyai, case+um, oblique pronouns, closed-class & poetic inversions.
-    propose_chariyai_and_closed_class(&surface_nfc, &spans, poetic, &mut proposals);
-
-    // Deduplicate raw `(first, second, split_byte)` proposals before running forward verification.
-    let mut verified: Vec<SplitCandidate> = Vec::new();
-    let mut seen_out: HashSet<(String, String, u16)> = HashSet::new();
-    let mut seen_raw: HashSet<(String, String, usize)> = HashSet::new();
-
-    for prop in proposals {
-        if prop.split_unit == 0 || prop.split_unit >= spans.len() {
-            continue;
+    let surface_cow = fast_normalize_nfc(surface);
+    let surface_nfc: &str = surface_cow.as_ref();
+    with_unit_spans(surface_nfc, |spans| {
+        if spans.len() < 2 {
+            return Ok(Vec::new());
         }
-        if prop.first.is_empty() || prop.second.is_empty() {
-            continue;
-        }
-        if !passes_phonotactics(&prop.first, &prop.second) {
-            continue;
-        }
-        let raw_key = (prop.first.clone(), prop.second.clone(), prop.split_byte);
-        if !seen_raw.insert(raw_key) {
-            continue;
+        if !spans
+            .iter()
+            .all(|u| fast_classify_quantity_nfc(u.text) != LetterQuantity::Other)
+        {
+            return Ok(Vec::new());
         }
 
-        verify_and_collect(
-            &surface_nfc,
-            &prop,
-            profile,
-            poetic,
-            &mut seen_out,
-            &mut verified,
-        );
-    }
+        let mut proposals: Vec<RawProposal> = Vec::with_capacity(spans.len() * 4);
 
-    verified.sort_by(|a, b| {
-        (a.split_byte, a.sutra, a.first.as_str(), a.second.as_str()).cmp(&(
-            b.split_byte,
-            b.sutra,
-            b.first.as_str(),
-            b.second.as_str(),
-        ))
-    });
+        // Families 1-22 & 27-28: structural written-unit boundary inversions.
+        propose_structural_splits(surface_nfc, spans, &mut proposals);
 
-    Ok(verified)
+        // Families 23-26: Chariyai, case+um, oblique pronouns, closed-class & poetic inversions.
+        propose_chariyai_and_closed_class(surface_nfc, spans, poetic, &mut proposals);
+
+        let mut verified = Vec::new();
+        let mut seen_out: HashSet<(&str, &str, u16)> = HashSet::with_capacity(spans.len() * 2);
+        let mut seen_raw: HashSet<(&str, &str, usize)> = HashSet::with_capacity(proposals.len());
+        let mut scratch = SplitScratch::default();
+        for prop in &proposals {
+            if prop.split_unit == 0 || prop.split_unit >= spans.len() {
+                continue;
+            }
+            let raw_key = (prop.first.as_str(), prop.second.as_str(), prop.split_byte);
+            if seen_raw.insert(raw_key) {
+                verify_and_collect(
+                    surface_nfc,
+                    prop,
+                    poetic,
+                    &mut seen_out,
+                    &mut verified,
+                    &mut scratch,
+                );
+            }
+        }
+
+        verified.sort_by(|a, b| {
+            (a.split_byte, a.sutra, a.first.as_str(), a.second.as_str()).cmp(&(
+                b.split_byte,
+                b.sutra,
+                b.first.as_str(),
+                b.second.as_str(),
+            ))
+        });
+        Ok(verified)
+    })
 }
 
-fn collect_unit_spans(s: &str) -> Vec<UnitSpan<'_>> {
-    let mut out = Vec::new();
-    let mut offset = 0_usize;
-    for unit in Letters::new(s) {
-        out.push(UnitSpan {
+#[inline]
+fn with_unit_spans<'a, R>(s: &'a str, f: impl FnOnce(&[UnitSpan<'a>]) -> R) -> R {
+    let mut stack = [UnitSpan {
+        text: "",
+        byte_start: 0,
+        byte_end: 0,
+    }; 96];
+    let mut count = 0usize;
+    let mut offset = 0usize;
+    let mut it = FastLetters::new(s);
+    while let Some(unit) = it.next() {
+        let end = offset + unit.len();
+        let span = UnitSpan {
             text: unit,
             byte_start: offset,
-        });
-        offset += unit.len();
+            byte_end: end,
+        };
+        offset = end;
+        if count < stack.len() {
+            stack[count] = span;
+            count += 1;
+        } else {
+            let mut heap = Vec::with_capacity((s.len() / 3).max(count + 16));
+            heap.extend_from_slice(&stack);
+            heap.push(span);
+            for u in it {
+                let e = offset + u.len();
+                heap.push(UnitSpan {
+                    text: u,
+                    byte_start: offset,
+                    byte_end: e,
+                });
+                offset = e;
+            }
+            return f(&heap);
+        }
     }
-    out
+    f(&stack[..count])
 }
 
-fn is_tamil_unit(unit: &str) -> bool {
-    unit.chars()
-        .next()
-        .is_some_and(|c| ('\u{0B82}'..='\u{0BD7}').contains(&c))
-}
-
-fn slice_units(spans: &[UnitSpan<'_>], start: usize, end: usize) -> String {
-    let mut out = String::new();
-    for u in &spans[start..end] {
-        out.push_str(u.text);
+#[inline]
+fn slice_units_ref<'a>(
+    surface: &'a str,
+    spans: &[UnitSpan<'a>],
+    start: usize,
+    end: usize,
+) -> &'a str {
+    if start >= end {
+        return "";
     }
-    out
+    let b0 = spans[start].byte_start;
+    let b1 = spans[end - 1].byte_end;
+    &surface[b0..b1]
 }
 
 fn passes_phonotactics(first: &str, second: &str) -> bool {
-    if !is_valid_mozhi_muthal(second, Some(first)) {
+    if !is_valid_mozhi_muthal_nfc(second, Some(first)) {
         return false;
     }
     // Allow root `ந்`-final verbal noun (`பொருந்`, Sutra 207/208) alongside standard `107-108` finals.
-    is_valid_mozhi_eetru(first) || first.ends_with("ந்")
+    is_valid_mozhi_eetru_nfc(first) || first.ends_with("ந்")
 }
 
-fn ctx_rel(relation: GrammaticalRelation, poetic: bool) -> PunarchiContext {
+const fn ctx_rel(relation: GrammaticalRelation, poetic: bool) -> PunarchiContext {
     PunarchiContext {
         relation,
         subtype: None,
@@ -157,7 +184,7 @@ fn ctx_rel(relation: GrammaticalRelation, poetic: bool) -> PunarchiContext {
     }
 }
 
-fn ctx_class(
+const fn ctx_class(
     relation: GrammaticalRelation,
     lexical_class: LexicalClass,
     poetic: bool,
@@ -170,7 +197,7 @@ fn ctx_class(
     }
 }
 
-fn ctx_sub(
+const fn ctx_sub(
     relation: GrammaticalRelation,
     subtype: ContextSubtype,
     poetic: bool,
@@ -183,63 +210,352 @@ fn ctx_sub(
     }
 }
 
-fn verify_and_collect(
+const CTX_VETRUMAI_BRANCH: &[PunarchiContext] = &[ctx_class(
+    GrammaticalRelation::Vetrumai,
+    LexicalClass::BranchName,
+    false,
+)];
+const CTX_ALVAZHI_VN_DERIVED: &[PunarchiContext] = &[ctx_class(
+    GrammaticalRelation::Alvazhi,
+    LexicalClass::VerbalNounDerived,
+    false,
+)];
+const CTX_ALVAZHI_DEMO_POETIC: &[PunarchiContext] = &[ctx_class(
+    GrammaticalRelation::Alvazhi,
+    LexicalClass::Demonstrative,
+    true,
+)];
+const CTX_ALVAZHI_PANPUTHOGAI: &[PunarchiContext] = &[ctx_sub(
+    GrammaticalRelation::Alvazhi,
+    ContextSubtype::Panputhogai,
+    false,
+)];
+const CTX_VETRUMAI_TASTE_PULI: &[PunarchiContext] = &[ctx_class(
+    GrammaticalRelation::Vetrumai,
+    LexicalClass::TastePuli,
+    false,
+)];
+const CTX_ALVAZHI_LOCATIVE: &[PunarchiContext] = &[ctx_class(
+    GrammaticalRelation::Alvazhi,
+    LexicalClass::LocativeParticle,
+    false,
+)];
+const CTX_VETRUMAI_TREE: &[PunarchiContext] = &[ctx_class(
+    GrammaticalRelation::Vetrumai,
+    LexicalClass::TreeName,
+    false,
+)];
+const CTX_VETRUMAI_TREE_PULI: &[PunarchiContext] = &[
+    ctx_class(GrammaticalRelation::Vetrumai, LexicalClass::TreeName, false),
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::TastePuli,
+        false,
+    ),
+];
+const CTX_ELLAAM_RAT_NONRAT: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::NonRationalNoun,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::RationalNoun,
+        false,
+    ),
+];
+const CTX_ALVAZHI_UMMAITHOGAI: &[PunarchiContext] = &[ctx_sub(
+    GrammaticalRelation::Alvazhi,
+    ContextSubtype::Ummaithogai,
+    false,
+)];
+const CTX_ALVAZHI_DISTRIBUTIVE: &[PunarchiContext] = &[ctx_sub(
+    GrammaticalRelation::Alvazhi,
+    ContextSubtype::Distributive,
+    false,
+)];
+
+// Pattern 1 pruned vowel+Vallinam context slices (matching `uyireeru::apply_vowel_plus_vallinam` exact reachable sutras):
+const P1_A: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::RationalNoun,
+        false,
+    ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::SecondPersonVerb,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::NonRationalNoun,
+        false,
+    ),
+];
+const P1_AA: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::RationalNoun,
+        false,
+    ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::SecondPersonVerb,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::Interrogative,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::NegativePluralVerb,
+        false,
+    ),
+];
+const P1_I_AI: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::RationalNoun,
+        false,
+    ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::SecondPersonVerb,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::NonRationalNoun,
+        false,
+    ),
+];
+const P1_EE_OO: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::RationalNoun,
+        false,
+    ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::SecondPersonVerb,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::Interrogative,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::CliticParticle,
+        false,
+    ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::Vinaithogai,
+        false,
+    ),
+];
+const P1_U: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::RationalNoun,
+        false,
+    ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::SecondPersonVerb,
+        false,
+    ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::Vinaithogai,
+        false,
+    ),
+];
+const P1_AARU_VALLINAM: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::NonRationalNoun,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::RationalNoun,
+        false,
+    ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::SecondPersonVerb,
+        false,
+    ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::Vinaithogai,
+        false,
+    ),
+];
+
+// Pattern 27 static slices:
+const INC_VN_ONLY: &[PunarchiContext] = &[ctx_class(
+    GrammaticalRelation::Alvazhi,
+    LexicalClass::VerbalNounRoot,
+    false,
+)];
+const INC_VN_BOTH: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::VerbalNounRoot,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::VerbalNounRoot,
+        false,
+    ),
+];
+const INC_VN_BRANCH: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::VerbalNounRoot,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::BranchName,
+        false,
+    ),
+];
+const INC_VAL: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::VerbalNounRoot,
+        false,
+    ),
+    ctx_class(GrammaticalRelation::Alvazhi, LexicalClass::DiceVal, false),
+    ctx_class(GrammaticalRelation::Vetrumai, LexicalClass::DiceVal, false),
+];
+const INC_EKIN: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::VerbalNounRoot,
+        false,
+    ),
+    ctx_class(
+        GrammaticalRelation::Vetrumai,
+        LexicalClass::BranchName,
+        false,
+    ),
+    ctx_class(GrammaticalRelation::Vetrumai, LexicalClass::SwanEkin, false),
+];
+
+fn verify_and_collect<'a>(
     surface_nfc: &str,
-    prop: &RawProposal,
-    profile: PunarchiProfile,
+    prop: &'a RawProposal,
     poetic: bool,
-    seen_out: &mut HashSet<(String, String, u16)>,
+    seen_out: &mut HashSet<(&'a str, &'a str, u16)>,
     verified: &mut Vec<SplitCandidate>,
+    scratch: &mut SplitScratch,
 ) {
-    let mut contexts = vec![
-        ctx_rel(GrammaticalRelation::Unspecified, poetic),
-        ctx_rel(GrammaticalRelation::Alvazhi, poetic),
-        ctx_rel(GrammaticalRelation::Vetrumai, poetic),
-    ];
-    for extra in &prop.extra_contexts {
-        let mut c = extra.clone();
-        c.poetic = poetic;
-        contexts.push(c);
-    }
+    let mut local_sutras = [0u16; 16];
+    let mut local_len = 0usize;
 
-    for ctx in contexts {
-        let Ok(res) = punarchi_join(&prop.first, &prop.second, &ctx, profile) else {
-            continue;
+    let mut run_ctx = |ctx: &PunarchiContext, track: &mut RelationTrack| {
+        let eval_ctx;
+        let ctx_ref = if ctx.poetic == poetic {
+            ctx
+        } else {
+            eval_ctx = PunarchiContext {
+                poetic,
+                ..ctx.clone()
+            };
+            &eval_ctx
         };
+        let mut branches = match probe_join_for_split(
+            &prop.first,
+            &prop.second,
+            ctx_ref,
+            surface_nfc,
+            poetic,
+            track,
+            &local_sutras[..local_len],
+            scratch,
+        ) {
+            ProbeOutcome::NoMatch => return,
+            ProbeOutcome::MatchedDirect => collect_branches_after_stage_3a(
+                &prop.first,
+                &prop.second,
+                ctx_ref,
+                surface_nfc,
+                poetic,
+            ),
+            ProbeOutcome::NeedsFull { s1, s2 } => punarchi_join_nfc_branches_split(
+                &prop.first,
+                &prop.second,
+                ctx_ref,
+                surface_nfc,
+                poetic,
+                s1,
+                s2,
+            ),
+        };
+        if branches.is_empty() {
+            return;
+        }
+        branches.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
+        for branch in branches {
+            let transform = branch.primary_transform();
+            if let Some(sutra) =
+                push_verified_candidate(prop, transform, branch.steps, seen_out, verified)
+            {
+                if local_len < local_sutras.len() && !local_sutras[..local_len].contains(&sutra) {
+                    local_sutras[local_len] = sutra;
+                    local_len += 1;
+                }
+            }
+        }
+    };
 
-        if res.surface == surface_nfc {
-            push_verified_candidate(prop, res.transform, res.steps, seen_out, verified);
-        }
-        for alt in res.alternatives {
-            if alt.poetic && !poetic {
-                continue;
-            }
-            if alt.surface == surface_nfc {
-                push_verified_candidate(prop, alt.transform, alt.steps, seen_out, verified);
-            }
-        }
+    let mut track = RelationTrack::default();
+    let ctx_unspec = ctx_rel(GrammaticalRelation::Unspecified, poetic);
+    run_ctx(&ctx_unspec, &mut track);
+
+    if track.needs_alvazhi {
+        let mut dummy = RelationTrack::default();
+        let ctx_alv = ctx_rel(GrammaticalRelation::Alvazhi, poetic);
+        run_ctx(&ctx_alv, &mut dummy);
+    }
+    if track.needs_vetrumai {
+        let mut dummy = RelationTrack::default();
+        let ctx_vet = ctx_rel(GrammaticalRelation::Vetrumai, poetic);
+        run_ctx(&ctx_vet, &mut dummy);
+    }
+    for ctx in prop.extra_contexts {
+        let mut dummy = RelationTrack::default();
+        run_ctx(ctx, &mut dummy);
     }
 }
 
-fn push_verified_candidate(
-    prop: &RawProposal,
+fn push_verified_candidate<'a>(
+    prop: &'a RawProposal,
     transform: crate::context::AlterationKind,
     steps: Vec<crate::context::DerivationStep>,
-    seen_out: &mut HashSet<(String, String, u16)>,
+    seen_out: &mut HashSet<(&'a str, &'a str, u16)>,
     verified: &mut Vec<SplitCandidate>,
-) {
+) -> Option<u16> {
     let primary_step = steps
         .iter()
         .find(|s| s.sutra != 204 && s.sutra != 153)
-        .or_else(|| steps.first());
-    let Some(step) = primary_step else {
-        return;
-    };
-    let sutra = step.sutra;
-    let rule_id = step.rule_id.clone();
-    let key = (prop.first.clone(), prop.second.clone(), sutra);
+        .or_else(|| steps.first())?;
+    let sutra = primary_step.sutra;
+    let rule_id = primary_step.rule_id.clone();
+    let key = (prop.first.as_str(), prop.second.as_str(), sutra);
     if !seen_out.insert(key) {
-        return;
+        return Some(sutra);
     }
     verified.push(SplitCandidate {
         first: prop.first.clone(),
@@ -251,8 +567,10 @@ fn push_verified_candidate(
         split_byte: prop.split_byte,
         split_unit: prop.split_unit,
     });
+    Some(sutra)
 }
 
+#[inline]
 fn push_plain(
     proposals: &mut Vec<RawProposal>,
     first: String,
@@ -260,131 +578,90 @@ fn push_plain(
     split_byte: usize,
     split_unit: usize,
 ) {
-    proposals.push(RawProposal {
-        first,
-        second,
-        split_byte,
-        split_unit,
-        extra_contexts: Vec::new(),
-    });
+    push_with_ctx(proposals, first, second, split_byte, split_unit, &[]);
 }
 
+#[inline]
 fn push_with_ctx(
     proposals: &mut Vec<RawProposal>,
     first: String,
     second: String,
     split_byte: usize,
     split_unit: usize,
-    extra_contexts: Vec<PunarchiContext>,
+    extra_contexts: &'static [PunarchiContext],
 ) {
-    proposals.push(RawProposal {
-        first,
-        second,
-        split_byte,
-        split_unit,
-        extra_contexts,
-    });
+    if !first.is_empty() && !second.is_empty() && passes_phonotactics(&first, &second) {
+        proposals.push(RawProposal {
+            first,
+            second,
+            split_byte,
+            split_unit,
+            extra_contexts,
+        });
+    }
 }
 
-fn replace_first_mei(unit: &str, new_mei: &str) -> Option<String> {
-    let parts = split_uyirmei(unit).ok()?;
-    compose_uyirmei(new_mei, &parts.uyir).ok()
+fn replace_first_mei(unit: &str, new_mei: &str) -> Option<&'static str> {
+    let (_, uyir) = fast_split_uyirmei_nfc(unit)?;
+    fast_compose_uyirmei_nfc(new_mei, uyir)
 }
 
 /// Patterns 1-22 & 27-28: iterate every internal written-unit boundary `1 <= i < n`.
-fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProposal>) {
+fn propose_structural_splits(
+    surface_nfc: &str,
+    spans: &[UnitSpan<'_>],
+    proposals: &mut Vec<RawProposal>,
+) {
     let n = spans.len();
 
     for i in 1..n {
         let split_byte = spans[i].byte_start;
         let split_unit = i;
-        let prefix = slice_units(spans, 0, i);
-        let suffix = slice_units(spans, i, n);
+        let prefix = slice_units_ref(surface_nfc, spans, 0, i);
+        let suffix = slice_units_ref(surface_nfc, spans, i, n);
         let cur = spans[i].text;
         let prev = spans[i - 1].text;
 
         // Pattern 1: Direct written-unit boundary (`153, 158-161, 167, 171, 176, 178-179, 181-182, 201, 209, 211-216, 224, 226-227, 230, 235`).
-        let mut p1_extra = Vec::new();
-        if prev == "ண்" {
-            p1_extra.push(ctx_class(
-                GrammaticalRelation::Vetrumai,
-                LexicalClass::BranchName,
-                false,
-            ));
+        if !prefix.is_empty() && !suffix.is_empty() && passes_phonotactics(prefix, suffix) {
+            let p1_extra: &'static [PunarchiContext] = if prev == "ண்" || prev == "ன்" {
+                CTX_VETRUMAI_BRANCH
+            } else if (prev == "ல்" || prev == "ள்")
+                && matches!(fast_unit_mei_nfc(cur), Some("க்" | "ச்" | "ப்"))
+            {
+                CTX_ALVAZHI_VN_DERIVED
+            } else if is_vallinam_initial_unit(cur) {
+                match fast_unit_vowel_nfc(prev) {
+                    Some("அ") => P1_A,
+                    Some("ஆ") => P1_AA,
+                    Some("இ" | "ஐ") => P1_I_AI,
+                    Some("ஏ" | "ஓ") => P1_EE_OO,
+                    Some("உ") => {
+                        if prefix == "ஆறு" {
+                            P1_AARU_VALLINAM
+                        } else {
+                            P1_U
+                        }
+                    }
+                    _ => &[],
+                }
+            } else {
+                &[]
+            };
+            proposals.push(RawProposal {
+                first: prefix.to_owned(),
+                second: suffix.to_owned(),
+                split_byte,
+                split_unit,
+                extra_contexts: p1_extra,
+            });
         }
-        if prev == "ன்" {
-            p1_extra.push(ctx_class(
-                GrammaticalRelation::Vetrumai,
-                LexicalClass::BranchName,
-                false,
-            ));
-        }
-        if prev == "ல்" || prev == "ள்" {
-            p1_extra.push(ctx_class(
-                GrammaticalRelation::Alvazhi,
-                LexicalClass::VerbalNounDerived,
-                false,
-            ));
-        }
-        if matches!(
-            unit_vowel(prev).as_deref(),
-            Some("இ" | "ஐ" | "அ" | "ஆ" | "ஏ" | "ஓ" | "உ")
-        ) {
-            p1_extra.push(ctx_class(
-                GrammaticalRelation::Alvazhi,
-                LexicalClass::NonRationalNoun,
-                false,
-            ));
-            p1_extra.push(ctx_class(
-                GrammaticalRelation::Vetrumai,
-                LexicalClass::RationalNoun,
-                false,
-            ));
-            p1_extra.push(ctx_class(
-                GrammaticalRelation::Alvazhi,
-                LexicalClass::CliticParticle,
-                false,
-            ));
-            p1_extra.push(ctx_class(
-                GrammaticalRelation::Alvazhi,
-                LexicalClass::Interrogative,
-                false,
-            ));
-            p1_extra.push(ctx_class(
-                GrammaticalRelation::Alvazhi,
-                LexicalClass::NegativePluralVerb,
-                false,
-            ));
-            p1_extra.push(ctx_sub(
-                GrammaticalRelation::Alvazhi,
-                ContextSubtype::Vinaithogai,
-                false,
-            ));
-            p1_extra.push(ctx_sub(
-                GrammaticalRelation::Alvazhi,
-                ContextSubtype::Viyankol,
-                false,
-            ));
-            p1_extra.push(ctx_sub(
-                GrammaticalRelation::Alvazhi,
-                ContextSubtype::SecondPersonVerb,
-                false,
-            ));
-        }
-        push_with_ctx(
-            proposals,
-            prefix.clone(),
-            suffix.clone(),
-            split_byte,
-            split_unit,
-            p1_extra,
-        );
         // Sutra 183 doubled `ட்டு`/`ற்று` before non-Vallinam consonants (`ஆட்டுநன்று -> ஆடு + நன்று`, `ஆற்றுநீர் -> ஆறு + நீர்`):
         if let Some(base) = prefix.strip_suffix("ட்டு") {
             push_plain(
                 proposals,
                 format!("{base}டு"),
-                suffix.clone(),
+                suffix.to_owned(),
                 split_byte,
                 split_unit,
             );
@@ -392,104 +669,131 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
             push_plain(
                 proposals,
                 format!("{base}று"),
-                suffix.clone(),
+                suffix.to_owned(),
                 split_byte,
                 split_unit,
             );
         }
 
         // Uyirmei-splitting inversions at `cur` (Patterns 2, 3, 4, 5, 16, 17, 22).
-        if !is_mei(cur) && !is_independent_uyir(cur) {
-            if let Ok(parts) = split_uyirmei(cur) {
-                let rest = slice_units(spans, i + 1, n);
-                let second_v = format!("{}{rest}", parts.uyir);
-                let mei = parts.mei.as_str();
+        if !fast_is_mei_nfc(cur) && !fast_is_independent_uyir_nfc(cur) {
+            if let Some((mei, uyir)) = fast_split_uyirmei_nfc(cur) {
+                let rest = slice_units_ref(surface_nfc, spans, i + 1, n);
+                let is_p2_mei = matches!(
+                    mei,
+                    "ஞ்" | "ண்"
+                        | "ந்"
+                        | "ம்"
+                        | "ன்"
+                        | "ய்"
+                        | "ர்"
+                        | "ல்"
+                        | "வ்"
+                        | "ழ்"
+                        | "ள்"
+                );
+                let is_p3_mei = prev == mei && fast_is_native_mei(mei);
+                let is_p4_mei = matches!(mei, "ய்" | "வ்");
+                let is_p5_mei = (!rest.is_empty() || uyir != "உ")
+                    && matches!(mei, "க்" | "ச்" | "ட்" | "த்" | "ப்" | "ற்" | "வ்");
+                if is_p2_mei || is_p3_mei || is_p4_mei || is_p5_mei {
+                    let prefix_eetru_ok = (is_p3_mei || is_p4_mei)
+                        && (is_valid_mozhi_eetru_nfc(prefix) || prefix.ends_with("ந்"));
+                    let need_second_v = is_p2_mei
+                        || prefix_eetru_ok
+                        || is_p5_mei
+                        || (is_p4_mei
+                            && mei == "வ்"
+                            && (prev == "வ்" && i >= 2 || fast_unit_vowel_nfc(prev) == Some("அ")));
+                    if need_second_v {
+                        let second_v = format!("{uyir}{rest}");
 
-                // Pattern 2 (`204` Udalmel Uyir): `(prefix + C், V + rest)`.
-                if is_native_mei(mei) {
-                    push_plain(
-                        proposals,
-                        format!("{prefix}{mei}"),
-                        second_v.clone(),
-                        split_byte,
-                        split_unit,
-                    );
-                }
-
-                // Pattern 3 (`205 + 204` Thanikkuril geminate): `prev == C்` and `cur == C + V`.
-                if prev == mei && is_native_mei(mei) {
-                    push_plain(
-                        proposals,
-                        prefix.clone(),
-                        second_v.clone(),
-                        split_byte,
-                        split_unit,
-                    );
-                }
-
-                // Pattern 4 (`162`, `163`, `190`, `192` Udambadumei glides):
-                if matches!(mei, "ய்" | "வ்") {
-                    let mut p4_extra = Vec::new();
-                    if prefix == "ஆ" && mei == "ய்" {
-                        p4_extra.push(ctx_class(
-                            GrammaticalRelation::Alvazhi,
-                            LexicalClass::Demonstrative,
-                            true,
-                        ));
-                    }
-                    push_with_ctx(
-                        proposals,
-                        prefix.clone(),
-                        second_v.clone(),
-                        split_byte,
-                        split_unit,
-                        p4_extra,
-                    );
-                    // Geminate `வ்வ்` (`அவ்வணி -> அ + அணி`, `நொவ்வழகிது -> நொ + அழகிது`).
-                    if mei == "வ்" && prev == "வ்" && i >= 2 {
-                        let pre2 = slice_units(spans, 0, i - 1);
-                        push_plain(
-                            proposals,
-                            pre2,
-                            second_v.clone(),
-                            spans[i - 1].byte_start,
-                            i - 1,
-                        );
-                    }
-                    // Pattern 22 (`219` `மரம் + அடி -> மரவடி`): `prefix + ம்` before `வ + V`.
-                    if mei == "வ்" && unit_vowel(prev).as_deref() == Some("அ") {
-                        push_plain(
-                            proposals,
-                            format!("{prefix}ம்"),
-                            second_v.clone(),
-                            split_byte,
-                            split_unit,
-                        );
-                    }
-                }
-
-                // Pattern 5 (`164` Kurriyalugaram + `183` pre-elision doubling + `164.3` Mutriyalugaram):
-                if (!rest.is_empty() || parts.uyir != "உ")
-                    && matches!(mei, "க்" | "ச்" | "ட்" | "த்" | "ப்" | "ற்" | "வ்")
-                {
-                    if let Ok(cu) = compose_uyirmei(mei, "உ") {
-                        push_plain(
-                            proposals,
-                            format!("{prefix}{cu}"),
-                            second_v.clone(),
-                            split_byte,
-                            split_unit,
-                        );
-                        // Sutra 183 (`காட்டெருமை -> காடு + எருமை`, `ஆற்றூர் -> ஆறு + ஊர்`).
-                        if matches!(mei, "ட்" | "ற்") && prev == mei && i >= 2 {
-                            let pre2 = slice_units(spans, 0, i - 1);
+                        // Pattern 2 (`204` Udalmel Uyir): `(prefix + C், V + rest)`.
+                        // Nannool 107 allows only nasal/approximant/liquid finals before vowel fusion.
+                        if is_p2_mei {
                             push_plain(
                                 proposals,
-                                format!("{pre2}{cu}"),
+                                format!("{prefix}{mei}"),
                                 second_v.clone(),
                                 split_byte,
                                 split_unit,
                             );
+                        }
+
+                        // Pattern 3 (`205 + 204` Thanikkuril geminate): `prev == C்` and `cur == C + V`.
+                        if is_p3_mei && prefix_eetru_ok {
+                            push_plain(
+                                proposals,
+                                prefix.to_owned(),
+                                second_v.clone(),
+                                split_byte,
+                                split_unit,
+                            );
+                        }
+
+                        // Pattern 4 (`162`, `163`, `190`, `192` Udambadumei glides):
+                        if is_p4_mei {
+                            if prefix_eetru_ok {
+                                let p4_extra: &'static [PunarchiContext] =
+                                    if prefix == "ஆ" && mei == "ய்" {
+                                        CTX_ALVAZHI_DEMO_POETIC
+                                    } else {
+                                        &[]
+                                    };
+                                push_with_ctx(
+                                    proposals,
+                                    prefix.to_owned(),
+                                    second_v.clone(),
+                                    split_byte,
+                                    split_unit,
+                                    p4_extra,
+                                );
+                            }
+                            // Geminate `வ்வ்` (`அவ்வணி -> அ + அணி`, `நொவ்வழகிது -> நொ + அழகிது`).
+                            if mei == "வ்" && prev == "வ்" && i >= 2 {
+                                let pre2 = slice_units_ref(surface_nfc, spans, 0, i - 1);
+                                push_plain(
+                                    proposals,
+                                    pre2.to_owned(),
+                                    second_v.clone(),
+                                    spans[i - 1].byte_start,
+                                    i - 1,
+                                );
+                            }
+                            // Pattern 22 (`219` `மரம் + அடி -> மரவடி`): `prefix + ம்` before `வ + V`.
+                            if mei == "வ்" && fast_unit_vowel_nfc(prev) == Some("அ") {
+                                push_plain(
+                                    proposals,
+                                    format!("{prefix}ம்"),
+                                    second_v.clone(),
+                                    split_byte,
+                                    split_unit,
+                                );
+                            }
+                        }
+
+                        // Pattern 5 (`164` Kurriyalugaram + `183` pre-elision doubling + `164.3` Mutriyalugaram):
+                        if is_p5_mei {
+                            if let Some(cu) = fast_compose_uyirmei_nfc(mei, "உ") {
+                                push_plain(
+                                    proposals,
+                                    format!("{prefix}{cu}"),
+                                    second_v.clone(),
+                                    split_byte,
+                                    split_unit,
+                                );
+                                // Sutra 183 (`காட்டெருமை -> காடு + எருமை`, `ஆற்றூர் -> ஆறு + ஊர்`).
+                                if matches!(mei, "ட்" | "ற்") && prev == mei && i >= 2 {
+                                    let pre2 = slice_units_ref(surface_nfc, spans, 0, i - 1);
+                                    push_plain(
+                                        proposals,
+                                        format!("{pre2}{cu}"),
+                                        second_v,
+                                        split_byte,
+                                        split_unit,
+                                    );
+                                }
+                            }
                         }
                     }
                 }
@@ -579,38 +883,38 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 // Pattern 6 (`93` Kurriyaligaram & `206` minority `இ` before `ய`) & Pattern 28 (`224` `ய்` deletion before `ய`):
                 if mei == "ய்" {
                     // Pattern 28: `காயாது -> காய் + யாது`.
-                    if !is_mei(prev) {
+                    if !fast_is_mei_nfc(prev) {
                         push_plain(
                             proposals,
                             format!("{prefix}ய்"),
-                            suffix.clone(),
+                            suffix.to_owned(),
                             split_byte,
                             split_unit,
                         );
                     }
                     // Pattern 6: `prev` ends in vowel `"இ"`.
-                    if let Ok(prev_parts) = split_uyirmei(prev) {
-                        if prev_parts.uyir == "இ" {
-                            let pre_prev = slice_units(spans, 0, i - 1);
-                            let pm = prev_parts.mei.as_str();
+                    if let Some((pm, prev_uyir)) = fast_split_uyirmei_nfc(prev) {
+                        if prev_uyir == "இ" {
+                            let pre_prev = slice_units_ref(surface_nfc, spans, 0, i - 1);
                             // 6a (`93`): `கி/சி/டி/தி/பி/றி` -> `கு/சு/டு/து/பு/று` (plus `183` doubled `ட்டி/ற்றி -> டு/று`).
                             if matches!(pm, "க்" | "ச்" | "ட்" | "த்" | "ப்" | "ற்")
                             {
-                                if let Ok(pu) = compose_uyirmei(pm, "உ") {
+                                if let Some(pu) = fast_compose_uyirmei_nfc(pm, "உ") {
                                     push_plain(
                                         proposals,
                                         format!("{pre_prev}{pu}"),
-                                        suffix.clone(),
+                                        suffix.to_owned(),
                                         split_byte,
                                         split_unit,
                                     );
                                     if matches!(pm, "ட்" | "ற்") && i >= 2 && spans[i - 2].text == pm
                                     {
-                                        let pre_prev2 = slice_units(spans, 0, i - 2);
+                                        let pre_prev2 =
+                                            slice_units_ref(surface_nfc, spans, 0, i - 2);
                                         push_plain(
                                             proposals,
                                             format!("{pre_prev2}{pu}"),
-                                            suffix.clone(),
+                                            suffix.to_owned(),
                                             split_byte,
                                             split_unit,
                                         );
@@ -618,20 +922,20 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                                 }
                             }
                             // 6b (`206`): non-`ய்` consonant + `இ` before `ய` (`வேளியாவன்`, `மண்ணியாது`, `கல்லியாது`).
-                            if pm != "ய்" && is_native_mei(pm) {
+                            if pm != "ய்" && fast_is_native_mei(pm) {
                                 push_plain(
                                     proposals,
                                     format!("{pre_prev}{pm}"),
-                                    suffix.clone(),
+                                    suffix.to_owned(),
                                     split_byte,
                                     split_unit,
                                 );
                                 if i >= 2 && spans[i - 2].text == pm {
-                                    let pre_prev2 = slice_units(spans, 0, i - 2);
+                                    let pre_prev2 = slice_units_ref(surface_nfc, spans, 0, i - 2);
                                     push_plain(
                                         proposals,
                                         format!("{pre_prev2}{pm}"),
-                                        suffix.clone(),
+                                        suffix.to_owned(),
                                         split_byte,
                                         split_unit,
                                     );
@@ -644,16 +948,14 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
         }
 
         // Pattern 22 (`219` post-`ம்` deletion before Mellinam / Idaiyinam: `மரவேர் -> மரம் + வேர்`).
-        if unit_vowel(prev).as_deref() == Some("அ") {
-            if let Some(rm) = unit_mei(cur) {
-                if matches!(
-                    rm.as_str(),
-                    "வ்" | "ந்" | "ம்" | "ஞ்" | "ய்" | "ர்" | "ல்" | "ழ்" | "ள்"
-                ) {
+        if fast_unit_vowel_nfc(prev) == Some("அ") {
+            if let Some(rm) = fast_unit_mei_nfc(cur) {
+                if matches!(rm, "வ்" | "ந்" | "ம்" | "ஞ்" | "ய்" | "ர்" | "ல்" | "ழ்" | "ள்")
+                {
                     push_plain(
                         proposals,
                         format!("{prefix}ம்"),
-                        suffix.clone(),
+                        suffix.to_owned(),
                         split_byte,
                         split_unit,
                     );
@@ -662,63 +964,82 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
         }
 
         // Pattern 27 (`207, 208, 212, 215, 217, 223, 225, 231, 234, 236` `-Cஉ / -CCஉ / -Cஅ` increments):
-        if let Ok(prev_parts) = split_uyirmei(prev) {
-            if matches!(prev_parts.uyir.as_str(), "உ" | "அ") {
-                let pm = prev_parts.mei.as_str();
-                let pre_prev = slice_units(spans, 0, i - 1);
-                let mut stem_candidates = vec![format!("{pre_prev}{pm}")];
-                if i >= 2 && spans[i - 2].text == pm {
-                    let pre_prev2 = slice_units(spans, 0, i - 2);
-                    stem_candidates.push(format!("{pre_prev2}{pm}"));
-                }
+        if let Some((pm, prev_uyir)) = fast_split_uyirmei_nfc(prev) {
+            if matches!(prev_uyir, "உ" | "அ")
+                && matches!(
+                    pm,
+                    "ஞ்" | "ண்"
+                        | "ந்"
+                        | "ம்"
+                        | "ன்"
+                        | "ய்"
+                        | "ர்"
+                        | "ல்"
+                        | "வ்"
+                        | "ழ்"
+                        | "ள்"
+                )
+            {
+                let suffix_ok = is_valid_mozhi_muthal_nfc(suffix, None);
                 let next_second = if i + 1 < n
-                    && is_mei(cur)
+                    && fast_is_mei_nfc(cur)
                     && matches!(cur, "க்" | "ச்" | "த்" | "ப்")
-                    && unit_mei(spans[i + 1].text).as_deref() == Some(cur)
+                    && fast_unit_mei_nfc(spans[i + 1].text) == Some(cur)
                 {
-                    Some(slice_units(spans, i + 1, n))
+                    let sec = slice_units_ref(surface_nfc, spans, i + 1, n);
+                    if !sec.is_empty() && is_valid_mozhi_muthal_nfc(sec, None) {
+                        Some(sec)
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 };
-                let inc_extra = vec![
-                    ctx_class(
-                        GrammaticalRelation::Alvazhi,
-                        LexicalClass::VerbalNounRoot,
-                        false,
-                    ),
-                    ctx_class(
-                        GrammaticalRelation::Vetrumai,
-                        LexicalClass::VerbalNounRoot,
-                        false,
-                    ),
-                    ctx_class(
-                        GrammaticalRelation::Vetrumai,
-                        LexicalClass::BranchName,
-                        false,
-                    ),
-                    ctx_class(GrammaticalRelation::Alvazhi, LexicalClass::DiceVal, false),
-                    ctx_class(GrammaticalRelation::Vetrumai, LexicalClass::DiceVal, false),
-                    ctx_class(GrammaticalRelation::Vetrumai, LexicalClass::SwanEkin, false),
-                ];
-                for stem in stem_candidates {
-                    if let Some(ref sec) = next_second {
-                        push_with_ctx(
-                            proposals,
-                            stem.clone(),
-                            sec.clone(),
-                            split_byte,
-                            split_unit,
-                            inc_extra.clone(),
-                        );
+                if suffix_ok || next_second.is_some() {
+                    let pre_prev = slice_units_ref(surface_nfc, spans, 0, i - 1);
+                    let s0 = format!("{pre_prev}{pm}");
+                    let s1 = if i >= 2 && spans[i - 2].text == pm {
+                        let pre_prev2 = slice_units_ref(surface_nfc, spans, 0, i - 2);
+                        Some(format!("{pre_prev2}{pm}"))
+                    } else {
+                        None
+                    };
+                    for stem in [Some(s0), s1].into_iter().flatten() {
+                        let inc_extra: &'static [PunarchiContext] = if stem == "வல்" {
+                            INC_VAL
+                        } else if stem == "எகின்" {
+                            INC_EKIN
+                        } else if pm == "ந்" {
+                            INC_VN_BOTH
+                        } else if matches!(pm, "ண்" | "ன்") {
+                            INC_VN_BRANCH
+                        } else if matches!(pm, "ஞ்" | "ம்" | "ல்" | "வ்" | "ள்")
+                        {
+                            INC_VN_ONLY
+                        } else {
+                            &[]
+                        };
+                        if let Some(sec) = next_second {
+                            push_with_ctx(
+                                proposals,
+                                stem.clone(),
+                                sec.to_owned(),
+                                split_byte,
+                                split_unit,
+                                inc_extra,
+                            );
+                        }
+                        if suffix_ok {
+                            push_with_ctx(
+                                proposals,
+                                stem,
+                                suffix.to_owned(),
+                                split_byte,
+                                split_unit,
+                                inc_extra,
+                            );
+                        }
                     }
-                    push_with_ctx(
-                        proposals,
-                        stem,
-                        suffix.clone(),
-                        split_byte,
-                        split_unit,
-                        inc_extra.clone(),
-                    );
                 }
             }
         }
@@ -728,42 +1049,35 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
             continue;
         }
         let next = spans[i + 1].text;
-        let next_mei = unit_mei(next);
-        let after_cur = slice_units(spans, i + 1, n);
-        let after_next = slice_units(spans, i + 2, n);
+        let next_mei = fast_unit_mei_nfc(next);
+        let after_cur = slice_units_ref(surface_nfc, spans, i + 1, n);
+        let after_next = slice_units_ref(surface_nfc, spans, i + 2, n);
 
         // Pattern 7 & 8 (Doubled Vallinam stop `க்க / ச்ச / த்த / ப்ப`):
-        if matches!(cur, "க்" | "ச்" | "த்" | "ப்") && next_mei.as_deref() == Some(cur)
-        {
-            let mut p7_extra = Vec::new();
-            if prefix == "புளி" {
-                p7_extra.push(ctx_class(
-                    GrammaticalRelation::Vetrumai,
-                    LexicalClass::TastePuli,
-                    false,
-                ));
+        if matches!(cur, "க்" | "ச்" | "த்" | "ப்") && next_mei == Some(cur) {
+            if passes_phonotactics(prefix, after_cur) {
+                let p7_extra: &'static [PunarchiContext] = if prefix == "புளி" {
+                    CTX_VETRUMAI_TASTE_PULI
+                } else if tables::in_closed_class("locative_particles_181", prefix) {
+                    CTX_ALVAZHI_LOCATIVE
+                } else {
+                    &[]
+                };
+                push_with_ctx(
+                    proposals,
+                    prefix.to_owned(),
+                    after_cur.to_owned(),
+                    split_byte,
+                    split_unit,
+                    p7_extra,
+                );
             }
-            if tables::in_closed_class("locative_particles_181", &prefix) {
-                p7_extra.push(ctx_class(
-                    GrammaticalRelation::Alvazhi,
-                    LexicalClass::LocativeParticle,
-                    false,
-                ));
-            }
-            push_with_ctx(
-                proposals,
-                prefix.clone(),
-                after_cur.clone(),
-                split_byte,
-                split_unit,
-                p7_extra,
-            );
             // 219 `ம்`-elision + 165 (`மரக்கால் -> மரம் + கால்`).
-            if unit_vowel(prev).as_deref() == Some("அ") {
+            if fast_unit_vowel_nfc(prev) == Some("அ") {
                 push_plain(
                     proposals,
                     format!("{prefix}ம்"),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
@@ -773,7 +1087,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 push_plain(
                     proposals,
                     format!("{base}டு"),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
@@ -781,7 +1095,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 push_plain(
                     proposals,
                     format!("{base}று"),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
@@ -800,7 +1114,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                     push_plain(
                         proposals,
                         men.to_owned(),
-                        after_cur.clone(),
+                        after_cur.to_owned(),
                         split_byte,
                         split_unit,
                     );
@@ -817,7 +1131,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                     push_plain(
                         proposals,
                         u_s.to_owned(),
-                        after_cur.clone(),
+                        after_cur.to_owned(),
                         split_byte,
                         split_unit,
                     );
@@ -826,21 +1140,21 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
         }
 
         // Pattern 9 (Doubled nasal/approximant `ஞ்ஞ / ந்ந / ம்ம / ய்ய / வ்வ / ங்ங` + Sutra 163 `அ/இ/உ/எ + ய -> வ்ய`):
-        if cur == "வ்" && next_mei.as_deref() == Some("ய்") {
+        if cur == "வ்" && next_mei == Some("ய்") {
             push_plain(
                 proposals,
-                prefix.clone(),
-                after_cur.clone(),
+                prefix.to_owned(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
             );
         }
-        if matches!(cur, "ங்" | "ஞ்" | "ந்" | "ம்" | "ய்" | "வ்") && next_mei.as_deref() == Some(cur)
+        if matches!(cur, "ங்" | "ஞ்" | "ந்" | "ம்" | "ய்" | "வ்") && next_mei == Some(cur)
         {
             push_plain(
                 proposals,
-                prefix.clone(),
-                after_cur.clone(),
+                prefix.to_owned(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
             );
@@ -849,7 +1163,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 push_plain(
                     proposals,
                     format!("{prefix}ம்"),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
@@ -859,7 +1173,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 push_plain(
                     proposals,
                     format!("{prefix}வ்"),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
@@ -868,70 +1182,64 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
 
         // Pattern 10 (Nasal `ங்/ஞ்/ந்/ம்` before homorganic Vallinam stop `க/ச/த/ப`):
         let homorganic_pair = matches!(
-            (cur, next_mei.as_deref()),
+            (cur, next_mei),
             ("ங்", Some("க்")) | ("ஞ்", Some("ச்")) | ("ந்", Some("த்")) | ("ம்", Some("ப்"))
         );
-        if homorganic_pair {
-            let p10_extra = vec![
-                ctx_class(GrammaticalRelation::Vetrumai, LexicalClass::TreeName, false),
-                ctx_class(
-                    GrammaticalRelation::Vetrumai,
-                    LexicalClass::TastePuli,
-                    false,
-                ),
-            ];
-            push_with_ctx(
-                proposals,
-                prefix.clone(),
-                after_cur.clone(),
-                split_byte,
-                split_unit,
-                p10_extra,
-            );
+        if homorganic_pair && is_valid_mozhi_muthal_nfc(after_cur, None) {
+            if passes_phonotactics(prefix, after_cur) {
+                let p10_extra: &'static [PunarchiContext] = if prefix == "புளி" {
+                    CTX_VETRUMAI_TREE_PULI
+                } else {
+                    CTX_VETRUMAI_TREE
+                };
+                push_with_ctx(
+                    proposals,
+                    prefix.to_owned(),
+                    after_cur.to_owned(),
+                    split_byte,
+                    split_unit,
+                    p10_extra,
+                );
+            }
             push_plain(
                 proposals,
                 format!("{prefix}ம்"),
-                after_cur.clone(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
             );
             // 136 Panpuppeyar (`செந்தாமரை -> செம்மை + தாமரை`, `பைந்தமிழ் -> பசுமை + தமிழ்`, `கருங்குதிரை -> கருமை + குதிரை`).
-            let panpu_ctx = vec![ctx_sub(
-                GrammaticalRelation::Alvazhi,
-                ContextSubtype::Panputhogai,
-                false,
-            )];
             push_with_ctx(
                 proposals,
                 format!("{prefix}மை"),
-                after_cur.clone(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
-                panpu_ctx.clone(),
+                CTX_ALVAZHI_PANPUTHOGAI,
             );
             push_with_ctx(
                 proposals,
                 format!("{prefix}ம்மை"),
-                after_cur.clone(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
-                panpu_ctx.clone(),
+                CTX_ALVAZHI_PANPUTHOGAI,
             );
             if prefix == "பை" {
                 push_with_ctx(
                     proposals,
                     "பசுமை".to_owned(),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
-                    panpu_ctx,
+                    CTX_ALVAZHI_PANPUTHOGAI,
                 );
             }
             if prefix == "பன" {
                 push_plain(
                     proposals,
                     "பனை".to_owned(),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
@@ -940,7 +1248,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 push_plain(
                     proposals,
                     "தேன்".to_owned(),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
@@ -949,7 +1257,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 push_plain(
                     proposals,
                     "புன்னை".to_owned(),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
@@ -958,7 +1266,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 push_plain(
                     proposals,
                     "தாழை".to_owned(),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
@@ -966,7 +1274,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
         }
 
         // Pattern 11 (`ற்ற` -> `ல்/ன் + த` & `மேற்கு + திசை`):
-        if cur == "ற்" && next_mei.as_deref() == Some("ற்") {
+        if cur == "ற்" && next_mei == Some("ற்") {
             if let Some(t_unit) = replace_first_mei(next, "த்") {
                 let t_sec = format!("{t_unit}{after_next}");
                 push_plain(
@@ -990,7 +1298,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
         }
 
         // Pattern 12 (`ட்ட` -> `ள்/ண் + த`):
-        if cur == "ட்" && next_mei.as_deref() == Some("ட்") {
+        if cur == "ட்" && next_mei == Some("ட்") {
             if let Some(t_unit) = replace_first_mei(next, "த்") {
                 let t_sec = format!("{t_unit}{after_next}");
                 push_plain(
@@ -1011,7 +1319,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
         }
 
         // Pattern 13 (`ன்ற` -> `ன் + த`):
-        if cur == "ன்" && next_mei.as_deref() == Some("ற்") {
+        if cur == "ன்" && next_mei == Some("ற்") {
             if let Some(t_unit) = replace_first_mei(next, "த்") {
                 let t_sec = format!("{t_unit}{after_next}");
                 push_plain(
@@ -1028,7 +1336,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
         }
 
         // Pattern 14 (`ண்ட` -> `ண் + த`):
-        if cur == "ண்" && next_mei.as_deref() == Some("ட்") {
+        if cur == "ண்" && next_mei == Some("ட்") {
             if let Some(t_unit) = replace_first_mei(next, "த்") {
                 push_plain(
                     proposals,
@@ -1041,7 +1349,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
         }
 
         // Pattern 15 (`ன்ன` / `ண்ண` -> `ன்/ல் + ந` & `ண்/ள் + ந`):
-        if cur == "ன்" && next_mei.as_deref() == Some("ன்") {
+        if cur == "ன்" && next_mei == Some("ன்") {
             if let Some(n_unit) = replace_first_mei(next, "ந்") {
                 let n_sec = format!("{n_unit}{after_next}");
                 push_plain(
@@ -1063,7 +1371,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 }
             }
         }
-        if cur == "ண்" && next_mei.as_deref() == Some("ண்") {
+        if cur == "ண்" && next_mei == Some("ண்") {
             if let Some(n_unit) = replace_first_mei(next, "ந்") {
                 let n_sec = format!("{n_unit}{after_next}");
                 push_plain(
@@ -1084,18 +1392,21 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
         }
 
         // Pattern 18 (`ற்(க/ச/ப)` / `ட்(க/ச/ப)`):
-        if cur == "ற்" && matches!(next_mei.as_deref(), Some("க்" | "ச்" | "ப்")) {
+        if cur == "ற்"
+            && matches!(next_mei, Some("க்" | "ச்" | "ப்"))
+            && is_valid_mozhi_muthal_nfc(after_cur, None)
+        {
             push_plain(
                 proposals,
                 format!("{prefix}ல்"),
-                after_cur.clone(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
             );
             push_plain(
                 proposals,
                 format!("{prefix}ன்"),
-                after_cur.clone(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
             );
@@ -1103,44 +1414,53 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 push_plain(
                     proposals,
                     "நான்கு".to_owned(),
-                    after_cur.clone(),
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
             }
         }
-        if cur == "ட்" && matches!(next_mei.as_deref(), Some("க்" | "ச்" | "ப்")) {
+        if cur == "ட்"
+            && matches!(next_mei, Some("க்" | "ச்" | "ப்"))
+            && is_valid_mozhi_muthal_nfc(after_cur, None)
+        {
             push_plain(
                 proposals,
                 format!("{prefix}ள்"),
-                after_cur.clone(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
             );
             push_plain(
                 proposals,
                 format!("{prefix}ண்"),
-                after_cur.clone(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
             );
         }
 
         // Pattern 19 (`ன்(ஞ/ம)` / `ண்(ஞ/ம)` -> `ல்/ள் + ஞ/ம`):
-        if cur == "ன்" && matches!(next_mei.as_deref(), Some("ஞ்" | "ம்")) {
+        if cur == "ன்"
+            && matches!(next_mei, Some("ஞ்" | "ம்"))
+            && is_valid_mozhi_muthal_nfc(after_cur, None)
+        {
             push_plain(
                 proposals,
                 format!("{prefix}ல்"),
-                after_cur.clone(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
             );
         }
-        if cur == "ண்" && matches!(next_mei.as_deref(), Some("ஞ்" | "ம்")) {
+        if cur == "ண்"
+            && matches!(next_mei, Some("ஞ்" | "ம்"))
+            && is_valid_mozhi_muthal_nfc(after_cur, None)
+        {
             push_plain(
                 proposals,
                 format!("{prefix}ள்"),
-                after_cur.clone(),
+                after_cur.to_owned(),
                 split_byte,
                 split_unit,
             );
@@ -1148,7 +1468,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
 
         // Pattern 20 (`ஃற` / `ஃட`, `228 + 237`) & Pattern 21 (`ஃ(க/ச/த/ப)`, `235`):
         if cur == "ஃ" {
-            if next_mei.as_deref() == Some("ற்") {
+            if next_mei == Some("ற்") {
                 if let Some(t_unit) = replace_first_mei(next, "த்") {
                     push_plain(
                         proposals,
@@ -1158,7 +1478,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                         split_unit,
                     );
                 }
-            } else if next_mei.as_deref() == Some("ட்") {
+            } else if next_mei == Some("ட்") {
                 if let Some(t_unit) = replace_first_mei(next, "த்") {
                     push_plain(
                         proposals,
@@ -1173,7 +1493,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
                 push_plain(
                     proposals,
                     format!("{prefix}வ்"),
-                    after_cur,
+                    after_cur.to_owned(),
                     split_byte,
                     split_unit,
                 );
@@ -1186,7 +1506,7 @@ fn propose_structural_splits(spans: &[UnitSpan<'_>], proposals: &mut Vec<RawProp
 fn propose_chariyai_and_closed_class(
     surface: &str,
     spans: &[UnitSpan<'_>],
-    poetic: bool,
+    _poetic: bool,
     proposals: &mut Vec<RawProposal>,
 ) {
     let n = spans.len();
@@ -1194,51 +1514,61 @@ fn propose_chariyai_and_closed_class(
     let last_byte = spans[last_internal].byte_start;
 
     // Pattern 23 (`219 + 244 + 252` `-த்து-` / `-த்த்-` + case/word):
-    for i in 1..n {
-        let prefix = slice_units(spans, 0, i);
-        let rest = slice_units(spans, i, n);
-        if rest.starts_with("த்த") || rest.starts_with("த்து") {
-            let split_byte = spans[i].byte_start;
-            let stem_m = format!("{prefix}ம்");
-            let mut bases = vec![stem_m];
-            if prefix == "மக" {
-                bases.push("மக".to_owned());
-            }
-            for base in bases {
-                for case_sfx in ["ஐ", "ஆல்", "ஆன்", "ஒடு", "ஓடு", "கு", "இன்", "இல்", "அது", "கண்"]
-                {
-                    push_plain(proposals, base.clone(), case_sfx.to_owned(), split_byte, i);
+    if surface.contains("த்த") || surface.contains("த்து") {
+        for i in 1..n {
+            let rest = slice_units_ref(surface, spans, i, n);
+            if rest.starts_with("த்த") || rest.starts_with("த்து") {
+                let prefix = slice_units_ref(surface, spans, 0, i);
+                let split_byte = spans[i].byte_start;
+                let stem_m = format!("{prefix}ம்");
+                let mut bases = vec![stem_m];
+                if prefix == "மக" {
+                    bases.push("மக".to_owned());
                 }
-                if let Some(after_ttu) = rest.strip_prefix("த்து") {
-                    if let Some(after_stop) = after_ttu
-                        .strip_prefix("க்")
-                        .or_else(|| after_ttu.strip_prefix("ச்"))
-                        .or_else(|| after_ttu.strip_prefix("த்"))
-                        .or_else(|| after_ttu.strip_prefix("ப்"))
+                for base in bases {
+                    for case_sfx in ["ஐ", "ஆல்", "ஆன்", "ஒடு", "ஓடு", "கு", "இன்", "இல்", "அது", "கண்"]
                     {
-                        if !after_stop.is_empty() {
+                        if case_suffix_could_match_rest(rest, case_sfx) {
+                            push_plain(proposals, base.clone(), case_sfx.to_owned(), split_byte, i);
+                        }
+                    }
+                    if let Some(after_ttu) = rest.strip_prefix("த்து") {
+                        if let Some(after_stop) = after_ttu
+                            .strip_prefix("க்")
+                            .or_else(|| after_ttu.strip_prefix("ச்"))
+                            .or_else(|| after_ttu.strip_prefix("த்"))
+                            .or_else(|| after_ttu.strip_prefix("ப்"))
+                        {
+                            if !after_stop.is_empty() {
+                                push_plain(
+                                    proposals,
+                                    base.clone(),
+                                    after_stop.to_owned(),
+                                    split_byte,
+                                    i,
+                                );
+                            }
+                        } else if !after_ttu.is_empty() {
                             push_plain(
                                 proposals,
                                 base.clone(),
-                                after_stop.to_owned(),
+                                after_ttu.to_owned(),
                                 split_byte,
                                 i,
                             );
                         }
-                    } else if !after_ttu.is_empty() {
-                        push_plain(proposals, base.clone(), after_ttu.to_owned(), split_byte, i);
-                    }
-                } else if i + 1 < n {
-                    if let Ok(parts) = split_uyirmei(spans[i + 1].text) {
-                        if parts.mei == "த்" && parts.uyir != "உ" {
-                            let tail = slice_units(spans, i + 2, n);
-                            push_plain(
-                                proposals,
-                                base.clone(),
-                                format!("{}{tail}", parts.uyir),
-                                split_byte,
-                                i,
-                            );
+                    } else if i + 1 < n {
+                        if let Some((mei, uyir)) = fast_split_uyirmei_nfc(spans[i + 1].text) {
+                            if mei == "த்" && uyir != "உ" {
+                                let tail = slice_units_ref(surface, spans, i + 2, n);
+                                push_plain(
+                                    proposals,
+                                    base.clone(),
+                                    format!("{uyir}{tail}"),
+                                    split_byte,
+                                    i,
+                                );
+                            }
                         }
                     }
                 }
@@ -1266,16 +1596,6 @@ fn propose_chariyai_and_closed_class(
     {
         let sb = spans[2.min(last_internal)].byte_start;
         let su = 2.min(last_internal);
-        let rat_ctx = vec![ctx_class(
-            GrammaticalRelation::Vetrumai,
-            LexicalClass::RationalNoun,
-            poetic,
-        )];
-        let nonrat_ctx = vec![ctx_class(
-            GrammaticalRelation::Vetrumai,
-            LexicalClass::NonRationalNoun,
-            poetic,
-        )];
         for &cs in &case_suffixes {
             push_with_ctx(
                 proposals,
@@ -1283,15 +1603,7 @@ fn propose_chariyai_and_closed_class(
                 cs.to_owned(),
                 sb,
                 su,
-                nonrat_ctx.clone(),
-            );
-            push_with_ctx(
-                proposals,
-                "எல்லாம்".to_owned(),
-                cs.to_owned(),
-                sb,
-                su,
-                rat_ctx.clone(),
+                CTX_ELLAAM_RAT_NONRAT,
             );
             push_plain(proposals, "எல்லாரும்".to_owned(), cs.to_owned(), sb, su);
         }
@@ -1375,15 +1687,15 @@ fn propose_chariyai_and_closed_class(
                 &[("அவற்", "அவ்"), ("இவற்", "இவ்"), ("உவற்", "உவ்"), ("எவற்", "எவ்")]
             {
                 if let Some(after_cut) = surface.strip_prefix(arru_cut) {
-                    let mut rem_units = Letters::new(after_cut);
+                    let mut rem_units = FastLetters::new(after_cut);
                     if let Some(first_u) = rem_units.next() {
-                        if let Ok(parts) = split_uyirmei(first_u) {
-                            if parts.mei == "ற்" {
-                                let tail: String = rem_units.collect();
+                        if let Some((mei, uyir)) = fast_split_uyirmei_nfc(first_u) {
+                            if mei == "ற்" {
+                                let tail = &after_cut[first_u.len()..];
                                 push_plain(
                                     proposals,
                                     orig_stem.to_owned(),
-                                    format!("{}{tail}", parts.uyir),
+                                    format!("{uyir}{tail}"),
                                     sb,
                                     su,
                                 );
@@ -1407,12 +1719,11 @@ fn propose_chariyai_and_closed_class(
                 if let Some(after_n) = surface.strip_prefix(n_stem) {
                     if !after_n.is_empty() {
                         push_plain(proposals, orig_stem.to_owned(), after_n.to_owned(), sb, su);
-                        let mut rem_units = Letters::new(after_n);
-                        if let Some(first_u) = rem_units.next() {
-                            if let Ok(parts) = split_uyirmei(first_u) {
-                                if parts.mei == "ற்" {
-                                    if let Ok(t_u) = compose_uyirmei("த்", &parts.uyir) {
-                                        let tail: String = rem_units.collect();
+                        if let Some(first_u) = FastLetters::new(after_n).next() {
+                            if let Some((mei, uyir)) = fast_split_uyirmei_nfc(first_u) {
+                                if mei == "ற்" {
+                                    if let Some(t_u) = fast_compose_uyirmei_nfc("த்", uyir) {
+                                        let tail = &after_n[first_u.len()..];
                                         push_plain(
                                             proposals,
                                             orig_stem.to_owned(),
@@ -1427,20 +1738,20 @@ fn propose_chariyai_and_closed_class(
                     }
                 }
                 if let Some(pre_no_n) = n_stem.strip_suffix("ன்") {
-                    let pre_units = Letters::new(pre_no_n).count();
-                    if n > pre_units && slice_units(spans, 0, pre_units) == pre_no_n {
-                        if let Ok(parts) = split_uyirmei(spans[pre_units].text) {
-                            let tail = slice_units(spans, pre_units + 1, n);
+                    let pre_units = FastLetters::new(pre_no_n).count();
+                    if n > pre_units && slice_units_ref(surface, spans, 0, pre_units) == pre_no_n {
+                        if let Some((mei, uyir)) = fast_split_uyirmei_nfc(spans[pre_units].text) {
+                            let tail = slice_units_ref(surface, spans, pre_units + 1, n);
                             let sb_n = spans[pre_units].byte_start;
-                            if parts.mei == "ன்" {
+                            if mei == "ன்" {
                                 push_plain(
                                     proposals,
                                     orig_stem.to_owned(),
-                                    format!("{}{tail}", parts.uyir),
+                                    format!("{uyir}{tail}"),
                                     sb_n,
                                     pre_units,
                                 );
-                                if let Ok(n_u) = compose_uyirmei("ந்", &parts.uyir) {
+                                if let Some(n_u) = fast_compose_uyirmei_nfc("ந்", uyir) {
                                     push_plain(
                                         proposals,
                                         orig_stem.to_owned(),
@@ -1505,17 +1816,18 @@ fn propose_chariyai_and_closed_class(
         }
     }
     if surface.ends_with("க்கு") {
-        for i in 1..n {
-            let prefix = slice_units(spans, 0, i);
-            let rest = slice_units(spans, i, n);
-            if rest == "க்கு" {
-                let sb = spans[i].byte_start;
-                push_plain(proposals, prefix.clone(), "கு".to_owned(), sb, i);
-                if let Some(base) = prefix.strip_suffix("மாட") {
-                    push_plain(proposals, format!("{base}மாடம்"), "கு".to_owned(), sb, i);
-                }
+        let su = n - 1;
+        // `rest == "க்கு"` can only happen when `spans[i..n]` is `["க்", "கு"]` (i.e. `i = n - 2`).
+        if n >= 3 && spans[n - 2].text == "க்" && spans[n - 1].text == "கு" {
+            let i = n - 2;
+            let prefix = slice_units_ref(surface, spans, 0, i);
+            let sb = spans[i].byte_start;
+            push_plain(proposals, prefix.to_owned(), "கு".to_owned(), sb, i);
+            if let Some(base) = prefix.strip_suffix("மாட") {
+                push_plain(proposals, format!("{base}மாடம்"), "கு".to_owned(), sb, i);
             }
         }
+        let _ = su;
     }
 
     // Pattern 25 (`247, 238` Oblique pronouns):
@@ -1555,107 +1867,69 @@ fn propose_chariyai_and_closed_class(
     }
 
     // Pattern 26 (Closed-class exact & prefix-mapped compounds: `136, 168-174, 180, 186-199, 203, 222, 233`):
-    let exact_compounds: &[(&str, &str, &str, Option<ContextSubtype>)] = &[
-        ("தொண்ணூறு", "ஒன்பது", "பத்து", None),
-        ("தொள்ளாயிரம்", "ஒன்பது", "நூறு", None),
-        (
-            "பன்னிரண்டு",
-            "பத்து",
-            "இரண்டு",
-            Some(ContextSubtype::Ummaithogai),
-        ),
-        ("தேங்காய்", "தெங்கு", "காய்", None),
-        ("தெங்கங்காய்", "தெங்கு", "காய்", None),
-        ("நாடுரி", "நாழி", "உரி", None),
-        ("பனாட்டு", "பனை", "அட்டு", None),
-        ("அங்கை", "அகம்", "கை", None),
-        ("அஞ்செவி", "அகம்", "செவி", None),
-        ("அஞ்சிறை", "அகம்", "சிறை", None),
-        ("அதான்று", "அது", "அன்று", None),
-        ("பலபல", "பல", "பல", None),
-        ("பலப்பல", "பல", "பல", None),
-        ("பற்பல", "பல", "பல", None),
-        ("பல்பல", "பல", "பல", None),
-        ("சிலசில", "சில", "சில", None),
-        ("சிலச்சில", "சில", "சில", None),
-        ("சிற்சில", "சில", "சில", None),
-        ("சில்சில", "சில", "சில", None),
-        (
-            "ஒவ்வொன்று",
-            "ஒன்று",
-            "ஒன்று",
-            Some(ContextSubtype::Distributive),
-        ),
-        (
-            "இவ்விரண்டு",
-            "இரண்டு",
-            "இரண்டு",
-            Some(ContextSubtype::Distributive),
-        ),
-        (
-            "மும்மூன்று",
-            "மூன்று",
-            "மூன்று",
-            Some(ContextSubtype::Distributive),
-        ),
-        ("நந்நான்கு", "நான்கு", "நான்கு", Some(ContextSubtype::Distributive)),
-        ("ஐவைந்து", "ஐந்து", "ஐந்து", Some(ContextSubtype::Distributive)),
-        ("அவ்வாறு", "ஆறு", "ஆறு", Some(ContextSubtype::Distributive)),
-        ("எவ்வேழு", "ஏழு", "ஏழு", Some(ContextSubtype::Distributive)),
-        (
-            "எவ்வெட்டு",
-            "எட்டு",
-            "எட்டு",
-            Some(ContextSubtype::Distributive),
-        ),
-        ("பப்பத்து", "பத்து", "பத்து", Some(ContextSubtype::Distributive)),
-        ("ஒருபது", "ஒன்று", "பத்து", None),
-        ("ஒருபஃது", "ஒன்று", "பத்து", None),
-        ("இருபது", "இரண்டு", "பத்து", None),
-        ("இருபஃது", "இரண்டு", "பத்து", None),
-        ("முப்பது", "மூன்று", "பத்து", None),
-        ("நாற்பது", "நான்கு", "பத்து", None),
-        ("ஐம்பது", "ஐந்து", "பத்து", None),
-        ("அறுபது", "ஆறு", "பத்து", None),
-        ("எழுபது", "ஏழு", "பத்து", None),
-        ("எண்பது", "எட்டு", "பத்து", None),
-        ("சிற்றூர்", "சிறுமை", "ஊர்", Some(ContextSubtype::Panputhogai)),
-        (
-            "வெற்றிலை",
-            "வெறுமை",
-            "இலை",
-            Some(ContextSubtype::Panputhogai),
-        ),
-        ("கரியன்", "கருமை", "அன்", Some(ContextSubtype::Panputhogai)),
-        ("பெரியன்", "பெருமை", "அன்", Some(ContextSubtype::Panputhogai)),
-        ("சேதாம்பல்", "செம்மை", "ஆம்பல்", Some(ContextSubtype::Panputhogai)),
-        ("பாசடை", "பசுமை", "அடை", Some(ContextSubtype::Panputhogai)),
-        ("நல்லன்", "நன்மை", "அன்", Some(ContextSubtype::Panputhogai)),
-        ("வல்லன்", "வன்மை", "அன்", Some(ContextSubtype::Panputhogai)),
-        ("மூதூர்", "முதுமை", "ஊர்", Some(ContextSubtype::Panputhogai)),
-        ("புத்தூர்", "புதுமை", "ஊர்", Some(ContextSubtype::Panputhogai)),
-        ("செம்மலர்", "செம்மை", "மலர்", Some(ContextSubtype::Panputhogai)),
-        ("செந்நீர்", "செம்மை", "நீர்", Some(ContextSubtype::Panputhogai)),
-        ("வெம்மதி", "வெம்மை", "மதி", Some(ContextSubtype::Panputhogai)),
-        ("பழந்தமிழ்", "பழமை", "தமிழ்", Some(ContextSubtype::Panputhogai)),
-        ("அருங்கடல்", "அருமை", "கடல்", Some(ContextSubtype::Panputhogai)),
-        ("இளந்தமிழ்", "இளமை", "தமிழ்", Some(ContextSubtype::Panputhogai)),
-        ("கடுஞ்சொல்", "கடுமை", "சொல்", Some(ContextSubtype::Panputhogai)),
-        ("நற்றமிழ்", "நன்மை", "தமிழ்", Some(ContextSubtype::Panputhogai)),
-        ("நற்குணம்", "நன்மை", "குணம்", Some(ContextSubtype::Panputhogai)),
-        ("தண்டமிழ்", "தண்மை", "தமிழ்", Some(ContextSubtype::Panputhogai)),
-        ("மென்பூ", "மென்மை", "பூ", Some(ContextSubtype::Panputhogai)),
-        ("பேரூர்", "பெருமை", "ஊர்", Some(ContextSubtype::Panputhogai)),
-    ];
-    for &(surf, f, s, sub) in exact_compounds {
-        if surface == surf {
-            let su = (n / 2).max(1).min(last_internal);
-            let sb = spans[su].byte_start;
-            let extra = sub
-                .map(|st| vec![ctx_sub(GrammaticalRelation::Alvazhi, st, poetic)])
-                .unwrap_or_default();
-            push_with_ctx(proposals, f.to_owned(), s.to_owned(), sb, su, extra);
+    let exact_match: Option<(&str, &str, &'static [PunarchiContext])> = match surface {
+        "தொண்ணூறு" => Some(("ஒன்பது", "பத்து", &[])),
+        "தொள்ளாயிரம்" => Some(("ஒன்பது", "நூறு", &[])),
+        "பன்னிரண்டு" => Some(("பத்து", "இரண்டு", CTX_ALVAZHI_UMMAITHOGAI)),
+        "தேங்காய்" => Some(("தெங்கு", "காய்", &[])),
+        "தெங்கங்காய்" => Some(("தெங்கு", "காய்", &[])),
+        "நாடுரி" => Some(("நாழி", "உரி", &[])),
+        "பனாட்டு" => Some(("பனை", "அட்டு", &[])),
+        "அங்கை" => Some(("அகம்", "கை", &[])),
+        "அஞ்செவி" => Some(("அகம்", "செவி", &[])),
+        "அஞ்சிறை" => Some(("அகம்", "சிறை", &[])),
+        "அதான்று" => Some(("அது", "அன்று", &[])),
+        "பலபல" | "பலப்பல" | "பற்பல" | "பல்பல" => {
+            Some(("பல", "பல", &[]))
         }
+        "சிலசில" | "சிலச்சில" | "சிற்சில" | "சில்சில" => {
+            Some(("சில", "சில", &[]))
+        }
+        "ஒவ்வொன்று" => Some(("ஒன்று", "ஒன்று", CTX_ALVAZHI_DISTRIBUTIVE)),
+        "இவ்விரண்டு" => Some(("இரண்டு", "இரண்டு", CTX_ALVAZHI_DISTRIBUTIVE)),
+        "மும்மூன்று" => Some(("மூன்று", "மூன்று", CTX_ALVAZHI_DISTRIBUTIVE)),
+        "நந்நான்கு" => Some(("நான்கு", "நான்கு", CTX_ALVAZHI_DISTRIBUTIVE)),
+        "ஐவைந்து" => Some(("ஐந்து", "ஐந்து", CTX_ALVAZHI_DISTRIBUTIVE)),
+        "அவ்வாறு" => Some(("ஆறு", "ஆறு", CTX_ALVAZHI_DISTRIBUTIVE)),
+        "எவ்வேழு" => Some(("ஏழு", "ஏழு", CTX_ALVAZHI_DISTRIBUTIVE)),
+        "எவ்வெட்டு" => Some(("எட்டு", "எட்டு", CTX_ALVAZHI_DISTRIBUTIVE)),
+        "பப்பத்து" => Some(("பத்து", "பத்து", CTX_ALVAZHI_DISTRIBUTIVE)),
+        "ஒருபது" | "ஒருபஃது" => Some(("ஒன்று", "பத்து", &[])),
+        "இருபது" | "இருபஃது" => Some(("இரண்டு", "பத்து", &[])),
+        "முப்பது" => Some(("மூன்று", "பத்து", &[])),
+        "நாற்பது" => Some(("நான்கு", "பத்து", &[])),
+        "ஐம்பது" => Some(("ஐந்து", "பத்து", &[])),
+        "அறுபது" => Some(("ஆறு", "பத்து", &[])),
+        "எழுபது" => Some(("ஏழு", "பத்து", &[])),
+        "எண்பது" => Some(("எட்டு", "பத்து", &[])),
+        "சிற்றூர்" => Some(("சிறுமை", "ஊர்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "வெற்றிலை" => Some(("வெறுமை", "இலை", CTX_ALVAZHI_PANPUTHOGAI)),
+        "கரியன்" => Some(("கருமை", "அன்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "பெரியன்" => Some(("பெருமை", "அன்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "சேதாம்பல்" => Some(("செம்மை", "ஆம்பல்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "பாசடை" => Some(("பசுமை", "அடை", CTX_ALVAZHI_PANPUTHOGAI)),
+        "நல்லன்" => Some(("நன்மை", "அன்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "வல்லன்" => Some(("வன்மை", "அன்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "மூதூர்" => Some(("முதுமை", "ஊர்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "புத்தூர்" => Some(("புதுமை", "ஊர்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "செம்மலர்" => Some(("செம்மை", "மலர்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "செந்நீர்" => Some(("செம்மை", "நீர்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "வெம்மதி" => Some(("வெம்மை", "மதி", CTX_ALVAZHI_PANPUTHOGAI)),
+        "பழந்தமிழ்" => Some(("பழமை", "தமிழ்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "அருங்கடல்" => Some(("அருமை", "கடல்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "இளந்தமிழ்" => Some(("இளமை", "தமிழ்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "கடுஞ்சொல்" => Some(("கடுமை", "சொல்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "நற்றமிழ்" => Some(("நன்மை", "தமிழ்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "நற்குணம்" => Some(("நன்மை", "குணம்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "தண்டமிழ்" => Some(("தண்மை", "தமிழ்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "மென்பூ" => Some(("மென்மை", "பூ", CTX_ALVAZHI_PANPUTHOGAI)),
+        "பேரூர்" => Some(("பெருமை", "ஊர்", CTX_ALVAZHI_PANPUTHOGAI)),
+        _ => None,
+    };
+    if let Some((f, s, extra)) = exact_match {
+        let su = (n / 2).max(1).min(last_internal);
+        let sb = spans[su].byte_start;
+        push_with_ctx(proposals, f.to_owned(), s.to_owned(), sb, su, extra);
     }
 
     // Prefix-based closed-class stems (Directions `186`, Numerals `188-197`, `168-174`, `233`):
@@ -1717,11 +1991,11 @@ fn propose_chariyai_and_closed_class(
     ];
     for &(pfx, orig) in prefix_maps {
         if surface.starts_with(pfx) {
-            let pfx_units = Letters::new(pfx).count();
+            let pfx_units = FastLetters::new(pfx).count();
             if pfx_units >= 1 && pfx_units < n {
                 let sb = spans[pfx_units].byte_start;
-                let rem = slice_units(spans, pfx_units, n);
-                push_plain(proposals, orig.to_owned(), rem.clone(), sb, pfx_units);
+                let rem = slice_units_ref(surface, spans, pfx_units, n);
+                push_plain(proposals, orig.to_owned(), rem.to_owned(), sb, pfx_units);
                 if pfx == "கீழ்" {
                     if let Some(rem_after_stop) = rem
                         .strip_prefix("க்")
@@ -1775,13 +2049,13 @@ fn propose_chariyai_and_closed_class(
     // Fused `நால் + V` (`நாலடி -> நான்கு + அடி`), `நான் + ந்` (`நானாழி -> நான்கு + நாழி`), `ஏழ் + V` (`ஏழாயிரம் -> ஏழு + ஆயிரம்`):
     if n >= 2 {
         if spans[0].text == "நா" {
-            if let Ok(parts) = split_uyirmei(spans[1].text) {
-                if matches!(parts.mei.as_str(), "ல்" | "ன்") {
-                    let tail = slice_units(spans, 2, n);
+            if let Some((mei, uyir)) = fast_split_uyirmei_nfc(spans[1].text) {
+                if matches!(mei, "ல்" | "ன்") {
+                    let tail = slice_units_ref(surface, spans, 2, n);
                     let sb = spans[1].byte_start;
-                    let second = if parts.mei == "ல்" {
-                        format!("{}{tail}", parts.uyir)
-                    } else if let Ok(na_u) = compose_uyirmei("ந்", &parts.uyir) {
+                    let second = if mei == "ல்" {
+                        format!("{uyir}{tail}")
+                    } else if let Some(na_u) = fast_compose_uyirmei_nfc("ந்", uyir) {
                         format!("{na_u}{tail}")
                     } else {
                         String::new()
@@ -1792,19 +2066,33 @@ fn propose_chariyai_and_closed_class(
                 }
             }
         } else if spans[0].text == "ஏ" {
-            if let Ok(parts) = split_uyirmei(spans[1].text) {
-                if parts.mei == "ழ்" {
-                    let tail = slice_units(spans, 2, n);
+            if let Some((mei, uyir)) = fast_split_uyirmei_nfc(spans[1].text) {
+                if mei == "ழ்" {
+                    let tail = slice_units_ref(surface, spans, 2, n);
                     let sb = spans[1].byte_start;
-                    push_plain(
-                        proposals,
-                        "ஏழு".to_owned(),
-                        format!("{}{tail}", parts.uyir),
-                        sb,
-                        1,
-                    );
+                    push_plain(proposals, "ஏழு".to_owned(), format!("{uyir}{tail}"), sb, 1);
                 }
             }
         }
+    }
+}
+
+#[inline]
+fn case_suffix_could_match_rest(rest: &str, case_sfx: &str) -> bool {
+    if rest.len() <= "த்து".len() {
+        return false;
+    }
+    match case_sfx {
+        "ஐ" => rest.ends_with('\u{0BC8}'),
+        "ஆல்" => rest.ends_with("ால்"),
+        "ஆன்" => rest.ends_with("ான்"),
+        "ஒடு" => rest.ends_with("ொடு"),
+        "ஓடு" => rest.ends_with("ோடு"),
+        "கு" => rest.ends_with("கு"),
+        "இன்" => rest.ends_with("ின்"),
+        "இல்" => rest.ends_with("ில்"),
+        "அது" => rest.ends_with("து"),
+        "கண்" => rest.ends_with("கண்"),
+        _ => false,
     }
 }

@@ -1,0 +1,1361 @@
+[metadata]
+profile = "senthamizh-v1"
+version = "0.1"
+license = "Apache-2.0"
+sources = [
+  "Pavananti Munivar, Nannul Ezhuttatikaram (Sutras 162, 164, 165, 183, 184, 204, 205, 219, 227, 240-244, 247-252) & Collatikaram Peyariyal/Vetrumaiyiyal (290-319), A. Thamodaran (1999) Critical Edition & Arumuka Navalar Kandigaiyurai (TVA bookid=6)",
+  "Thomas Lehmann (1993), A Grammar of Modern Tamil, 2nd ed., Pondicherry Institute of Linguistics and Culture, §§1.6-1.22, 2.3-2.11, 2.23-2.27, 2.51",
+  "A. H. Arden (1942), A Progressive Grammar of the Tamil Language, 5th ed., CLS Madras",
+  "G. U. Pope, A Tamil Hand-Book, digitized p. 119; Pope's Second Catechism of Tamil Grammar, digitized p. 11",
+  "Tamil Virtual Academy digitized Nandhivarman, p. 180",
+  "K. Sarveswaran, G. Dias & M. Butt (2021), ThamizhiMorph, Machine Translation (Springer)"
+]
+
+# =============================================================================
+# Nominal Plural Rules (Stem-Conditioned; never preceded by singular -அத்து-)
+# =============================================================================
+
+[[plural_rule]]
+id = "plural_m_to_ng"
+suffix = "கள்"
+stem_match = "m_to_ng"
+surface_transform = "final ம் assimilates to ங் before கள் (மரம் -> மரங்கள்)"
+allows_post_plural_chariyai = ["chariyai_in"]
+source_ref = "Nannul 219; Lehmann 1993 §1.11"
+
+[[plural_rule]]
+id = "plural_l_to_r"
+suffix = "கள்"
+stem_match = "l_to_r"
+surface_transform = "short-syllable or select ல் mutates to ற் before கள் (கல் -> கற்கள், பல் -> பற்கள், சொல் -> சொற்கள்)"
+allows_post_plural_chariyai = ["chariyai_in"]
+source_ref = "Nannul 227; Lehmann 1993 §1.11"
+
+[[plural_rule]]
+id = "plural_ll_to_t"
+suffix = "கள்"
+stem_match = "ll_to_t"
+surface_transform = "select ள் mutates to ட் before கள் (நாள் -> நாட்கள், முள் -> முட்கள், ஆள் -> ஆட்கள்)"
+allows_post_plural_chariyai = ["chariyai_in"]
+source_ref = "Nannul 227; Lehmann 1993 §1.11"
+
+[[plural_rule]]
+id = "plural_long_final_vowel"
+suffix = "க்கள்"
+stem_match = "long_final_vowel"
+surface_transform = "noun stems ending in a long vowel take க்கள் (பூ -> பூக்கள், ஈ -> ஈக்கள்)"
+allows_post_plural_chariyai = ["chariyai_in"]
+source_ref = "Lehmann 1993 §1.11"
+
+[[plural_rule]]
+id = "plural_short_u_two_short_syllables"
+suffix = "க்கள்"
+stem_match = "short_u_two_short_syllables"
+surface_transform = "stems with two short syllables ending in உ take க்கள் (பசு -> பசுக்கள், தெரு -> தெருக்கள்)"
+allows_post_plural_chariyai = ["chariyai_in"]
+source_ref = "Lehmann 1993 §1.11"
+
+[[plural_rule]]
+id = "plural_default"
+suffix = "கள்"
+stem_match = "default"
+surface_transform = "regular stem + கள் (நூல் -> நூல்கள், மனிதர் -> மனிதர்கள், பக்ஷி -> பக்ஷிகள்)"
+allows_post_plural_chariyai = ["chariyai_in"]
+source_ref = "Lehmann 1993 §1.11"
+
+# =============================================================================
+# Irregular Plurals & Reviewed Nominal Ambiguity Seeds
+# =============================================================================
+
+[[irregular_plural]]
+lemma = "மகன்"
+plural_surface = "மக்கள்"
+source_ref = "Madras Lexicon; Lehmann 1993 §1.11 (suppletive plural of மகன் / collective noun)"
+
+[[irregular_plural]]
+lemma = "மனிதன்"
+plural_surface = "மனிதர்கள்"
+source_ref = "Lehmann 1993 §1.11"
+
+[[irregular_plural]]
+lemma = "நாள்"
+plural_surface = "நாட்கள்"
+source_ref = "Nannul 227; Lehmann 1993 §1.11"
+
+[[irregular_plural]]
+lemma = "நாள்"
+plural_surface = "நாள்கள்"
+source_ref = "Lehmann 1993 Introduction pp. vii-viii (non-mutated variant alongside நாட்கள்)"
+
+[[irregular_plural]]
+lemma = "தாள்"
+plural_surface = "தாட்கள்"
+source_ref = "Nannul 227 (literary sense 'feet')"
+
+[[irregular_plural]]
+lemma = "தாள்"
+plural_surface = "தாள்கள்"
+source_ref = "Lehmann 1993 §1.11 (modern sense 'sheets of paper' alongside தாட்கள்)"
+
+[[irregular_plural]]
+lemma = "கல்"
+plural_surface = "கற்கள்"
+source_ref = "Nannul 227; Lehmann 1993 §1.11"
+
+[[irregular_plural]]
+lemma = "பல்"
+plural_surface = "பற்கள்"
+source_ref = "Nannul 227; Lehmann 1993 §1.11"
+
+[[irregular_plural]]
+lemma = "சொல்"
+plural_surface = "சொற்கள்"
+source_ref = "Nannul 227; Lehmann 1993 §1.11"
+
+[[irregular_plural]]
+lemma = "முள்"
+plural_surface = "முட்கள்"
+source_ref = "Nannul 227; Lehmann 1993 §1.11"
+
+[[irregular_plural]]
+lemma = "ஆள்"
+plural_surface = "ஆட்கள்"
+source_ref = "Nannul 227; Lehmann 1993 §1.11"
+
+[[irregular_plural]]
+lemma = "அவன்"
+plural_surface = "அவர்கள்"
+source_ref = "Lehmann 1993 §§2.3-2.9"
+
+[[irregular_plural]]
+lemma = "அவள்"
+plural_surface = "அவர்கள்"
+source_ref = "Lehmann 1993 §§2.3-2.9"
+
+[[irregular_plural]]
+lemma = "அது"
+plural_surface = "அவை"
+source_ref = "Nannul 244; Lehmann 1993 §§2.3-2.9"
+
+[[irregular_plural]]
+lemma = "இவன்"
+plural_surface = "இவர்கள்"
+source_ref = "Lehmann 1993 §§2.3-2.9"
+
+[[irregular_plural]]
+lemma = "இவள்"
+plural_surface = "இவர்கள்"
+source_ref = "Lehmann 1993 §§2.3-2.9"
+
+[[irregular_plural]]
+lemma = "இது"
+plural_surface = "இவை"
+source_ref = "Nannul 244; Lehmann 1993 §§2.3-2.9"
+
+[[irregular_plural]]
+lemma = "எவன்"
+plural_surface = "எவர்கள்"
+source_ref = "Lehmann 1993 §§2.10-2.11"
+
+[[irregular_plural]]
+lemma = "எது"
+plural_surface = "எவை"
+source_ref = "Nannul 244; Lehmann 1993 §§2.10-2.11"
+
+# =============================================================================
+# Stem-Conditioned Oblique & Chariyai Rules (referencing punarchi::CHARIYAIS)
+# =============================================================================
+
+[[oblique_rule]]
+id = "obl_am_to_attu"
+applies_to_number = "singular"
+pattern = "am_to_attu"
+chariyai_id = "chariyai_attu"
+exceptions = ["நாம்", "தாம்", "யாம்", "எல்லாம்"]
+source_ref = "Nannul 244, 252; Lehmann 1993 §§1.6-1.10 (மரம் -> மரத்து; never before plural -கள்)"
+
+[[oblique_rule]]
+id = "obl_tu_to_ttu"
+applies_to_number = "singular"
+pattern = "tu_to_ttu"
+exceptions = ["படு", "நடு", "வடு", "கடு", "கொடு", "விடு", "தொடு", "அடு", "உடு", "எடு", "நண்டு", "வண்டு", "கண்டு", "குண்டு", "பண்டு", "தண்டு", "மண்டு"]
+source_ref = "Nannul 183; Lehmann 1993 §§1.6-1.10 (Nedil/Uyir-totar Kurriyalugaram வீடு->வீட்டு, காடு->காட்டு, கூடு->கூட்டு; excludes Mutriyalugaram படு/நடு and nasal/idai codas நண்டு; note punarchi sutra_183_vetrumai_non_doublers compound exceptions காடகம்/நாடுகிழவோன்)"
+
+[[oblique_rule]]
+id = "obl_ru_to_rru"
+applies_to_number = "singular"
+pattern = "ru_to_rru"
+exceptions = ["சிறு", "உறு", "அறு", "இறு", "பொறு", "பெறு", "கன்று", "குன்று", "மன்று", "நன்று"]
+source_ref = "Nannul 183; Lehmann 1993 §§1.6-1.10 (Nedil/Uyir-totar Kurriyalugaram ஆறு->ஆற்று, வயிறு->வயிற்று; excludes Mutriyalugaram சிறு/பெறு and modern nasal codas)"
+
+[[oblique_rule]]
+id = "obl_thanikkuril_otru"
+applies_to_number = "singular"
+pattern = "thanikkuril_otru"
+exceptions = []
+source_ref = "Nannul 205; Lehmann 1993 §§1.6-1.10 (CVC single-short-vowel coda doubling before vowel suffix: கண்->கண்ணில், கல்->கல்லில்)"
+
+[[oblique_rule]]
+id = "obl_kurriyalugaram_drop"
+applies_to_number = "singular"
+pattern = "kurriyalugaram_drop"
+chariyai_id = "chariyai_in"
+exceptions = ["படு", "பசு", "தெரு", "அது", "இது", "எது"]
+source_ref = "Nannul 164, 244; Lehmann 1993 §§1.6-1.10 (final Kurriyalugaram drops before vowel-initial suffix/chariyai)"
+
+[[oblique_rule]]
+id = "obl_glide_y"
+applies_to_number = "singular"
+pattern = "glide_y"
+exceptions = []
+source_ref = "Nannul 162; Lehmann 1993 §§1.6-1.10 (இ/ஈ/ஐ stems insert ய் glide before vowel suffix: மலை+ஐ->மலையை)"
+
+[[oblique_rule]]
+id = "obl_glide_v"
+applies_to_number = "singular"
+pattern = "glide_v"
+exceptions = []
+source_ref = "Nannul 162; Lehmann 1993 §§1.6-1.10 (other vowel stems & Mutriyalugaram insert வ் glide before vowel suffix: பூ+ஐ->பூவை, பசு+ஐ->பசுவை)"
+
+[[oblique_rule]]
+id = "obl_chariyai_an_dem"
+applies_to_number = "singular"
+pattern = "kurriyalugaram_drop"
+chariyai_id = "chariyai_an"
+exceptions = []
+source_ref = "Nannul 244, 248 (demonstrative/interrogative அது->அதன், இது->இதன், எது->எதன்)"
+
+[[oblique_rule]]
+id = "obl_chariyai_arru_dem"
+applies_to_number = "plural"
+pattern = "kurriyalugaram_drop"
+chariyai_id = "chariyai_arru"
+exceptions = []
+source_ref = "Nannul 244, 250 (neuter plural demonstratives அவை->அவற்று, இவை->இவற்று, எவை->எவற்று, எல்லாம்->எல்லாவற்று)"
+
+[[oblique_rule]]
+id = "obl_chariyai_u_dative"
+applies_to_number = "singular"
+pattern = "kurriyalugaram_drop"
+chariyai_id = "chariyai_u"
+exceptions = []
+source_ref = "Nannul 244 (euphonic உ before dative கு on oblique/consonant stems: மரத்துக்கு, வீட்டுக்கு, அவனுக்கு)"
+
+# =============================================================================
+# 8 Vetrumai Case Allomorphs (Traditional case_number 2..=8 + Modern CaseTag)
+# =============================================================================
+
+[[case_allomorph]]
+id = "case_2_ai"
+case_number = 2
+case = "accusative"
+form = "ஐ"
+punarchi_case_ref = 2
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = true
+analysis_only = false
+source_ref = "Nannul 242; Lehmann 1993 §1.15"
+
+[[case_allomorph]]
+id = "case_3_aal"
+case_number = 3
+case = "instrumental"
+form = "ஆல்"
+punarchi_case_ref = 3
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = true
+analysis_only = false
+source_ref = "Nannul 242; Lehmann 1993 §1.18"
+
+[[case_allomorph]]
+id = "case_3_aan"
+case_number = 3
+case = "instrumental"
+form = "ஆன்"
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 294 (classical literary instrumental)"
+
+[[case_allomorph]]
+id = "case_3_oodu"
+case_number = 3
+case = "sociative"
+form = "ஓடு"
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 §1.19 (modern long-vowel sociative corresponding to Nannul 242 ஒடு)"
+
+[[case_allomorph]]
+id = "case_3_odu"
+case_number = 3
+case = "sociative"
+form = "ஒடு"
+punarchi_case_ref = 3
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 242 (classical short-vowel sociative)"
+
+[[case_allomorph]]
+id = "case_3_udan"
+case_number = 3
+case = "sociative"
+form = "உடன்"
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = false
+source_ref = "Lehmann 1993 §1.19 (bound sociative case/postposition)"
+
+[[case_allomorph]]
+id = "case_4_kku"
+case_number = 4
+case = "dative"
+form = "க்கு"
+allowed_after_plural = false
+requires_singular_oblique = false
+primary_for_generate = true
+analysis_only = false
+source_ref = "Nannul 165, 242; Lehmann 1993 §1.16 (standard dative after vowel/ய/ர/ழ stems, e.g., மலைக்கு, ராஜாவுக்கு)"
+
+[[case_allomorph]]
+id = "case_4_ku"
+case_number = 4
+case = "dative"
+form = "கு"
+punarchi_case_ref = 4
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = false
+source_ref = "Nannul 242; Lehmann 1993 §1.16 (dative after ன்/உ/அ, e.g., மரத்திற்கு, வீட்டிற்கு, எனக்கு, அவனுக்கு)"
+
+[[case_allomorph]]
+id = "case_4_ukku"
+case_number = 4
+case = "dative"
+form = "உக்கு"
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = false
+source_ref = "Lehmann 1993 §1.16 (euphonic உ + க்கு after consonant/oblique stems, e.g., மரங்களுக்கு, வீட்டுக்கு, அவனுக்கு)"
+
+[[case_allomorph]]
+id = "case_4_akku"
+case_number = 4
+case = "dative"
+form = "அக்கு"
+allowed_after_plural = false
+requires_singular_oblique = false
+primary_for_generate = false
+analysis_only = false
+source_ref = "Nannul 247; Lehmann 1993 §§1.10, 1.16 (oblique pronoun dative, e.g., எனக்கு, உனக்கு, தனக்கு, நமக்கு, உமக்கு, தமக்கு)"
+
+[[case_allomorph]]
+id = "case_5_iliruntu"
+case_number = 5
+case = "ablative"
+form = "இலிருந்து"
+allowed_after_plural = true
+requires_singular_oblique = true
+derived_postposition = "இருந்து"
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 §1.21 (inanimate ablative: locative இல் + postposition இருந்து)"
+
+[[case_allomorph]]
+id = "case_5_idamiruntu"
+case_number = 5
+case = "ablative"
+form = "இடமிருந்து"
+allowed_after_plural = true
+requires_singular_oblique = true
+derived_postposition = "இருந்து"
+primary_for_generate = false
+analysis_only = false
+source_ref = "Lehmann 1993 §1.21 (animate/human ablative: locative இடம் + postposition இருந்து)"
+
+[[case_allomorph]]
+id = "case_5_ininru"
+case_number = 5
+case = "ablative"
+form = "இனின்று"
+allowed_after_plural = true
+requires_singular_oblique = true
+derived_postposition = "நின்று"
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 242; Lehmann 1993 §1.21 (literary ablative: இன் + நின்று)"
+
+[[case_allomorph]]
+id = "case_5_il"
+case_number = 5
+case = "ablative"
+form = "இல்"
+punarchi_case_ref = 5
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 242, 297 (traditional Case 5 Neengal/Ellai/Opputai; ambiguous with Case 7 locative இல்)"
+
+[[case_allomorph]]
+id = "case_5_in"
+case_number = 5
+case = "ablative"
+form = "இன்"
+punarchi_case_ref = 5
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 242, 297 (traditional Case 5 இன்; ambiguous with Case 6 genitive இன் and Chariyai இன்)"
+
+[[case_allomorph]]
+id = "case_6_udaiya"
+case_number = 6
+case = "genitive"
+form = "உடைய"
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = true
+analysis_only = false
+source_ref = "Lehmann 1993 §1.22 (modern productive literary genitive)"
+
+[[case_allomorph]]
+id = "case_6_in"
+case_number = 6
+case = "genitive"
+form = "இன்"
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = false
+source_ref = "Lehmann 1993 §1.22; Nannul 244 (oblique/genitive இன்)"
+
+[[case_allomorph]]
+id = "case_6_atu"
+case_number = 6
+case = "genitive"
+form = "அது"
+punarchi_case_ref = 6
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = false
+source_ref = "Nannul 242, 300; Lehmann 1993 §1.22 (e.g., எனது, தனது, நமது, உமது)"
+
+[[case_allomorph]]
+id = "case_6_aatu"
+case_number = 6
+case = "genitive"
+form = "ஆது"
+punarchi_case_ref = 6
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 242, 300 (classical singular neuter genitive)"
+
+[[case_allomorph]]
+id = "case_6_a"
+case_number = 6
+case = "genitive"
+form = "அ"
+punarchi_case_ref = 6
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 242, 300 (classical plural neuter genitive)"
+
+[[case_allomorph]]
+id = "case_7_il"
+case_number = 7
+case = "locative"
+form = "இல்"
+punarchi_case_ref = 7
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = true
+analysis_only = false
+source_ref = "Nannul 242, 302; Lehmann 1993 §1.20 (inanimate locative; also listed under Case 5 in Nannul 242)"
+
+[[case_allomorph]]
+id = "case_7_idam"
+case_number = 7
+case = "locative"
+form = "இடம்"
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = false
+source_ref = "Lehmann 1993 §1.20 (animate/human locative)"
+
+[[case_allomorph]]
+id = "case_7_kan"
+case_number = 7
+case = "locative"
+form = "கண்"
+punarchi_case_ref = 7
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 242, 302 (classical literary locative)"
+
+[[case_allomorph]]
+id = "case_7_ul"
+case_number = 7
+case = "locative"
+form = "உள்"
+allowed_after_plural = true
+requires_singular_oblique = true
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 302 (classical internal locative, e.g., வீட்டினுள்)"
+
+[[case_allomorph]]
+id = "case_8_ee"
+case_number = 8
+case = "vocative"
+form = "ஏ"
+allowed_after_plural = true
+requires_singular_oblique = false
+primary_for_generate = true
+analysis_only = false
+source_ref = "Nannul 303-308 (vocative; homograph with emphatic clitic -ஏ)"
+
+[[case_allomorph]]
+id = "case_8_aay"
+case_number = 8
+case = "vocative"
+form = "ஆய்"
+allowed_after_plural = false
+requires_singular_oblique = false
+primary_for_generate = false
+analysis_only = true
+source_ref = "Nannul 304 (classical vocative)"
+
+# =============================================================================
+# Bound Postpositions (Lehmann §§2.23-2.27)
+# =============================================================================
+
+[[postposition]]
+id = "post_iruntu"
+form = "இருந்து"
+governs_case = "locative"
+gloss_en = "from"
+source_ref = "Lehmann 1993 §§1.21, 2.23-2.27"
+
+[[postposition]]
+id = "post_ninru"
+form = "நின்று"
+governs_case = "locative"
+gloss_en = "from (literary)"
+source_ref = "Nannul 242; Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_varai"
+form = "வரை"
+governs_case = "nominative"
+gloss_en = "until / up to"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_parri"
+form = "பற்றி"
+governs_case = "accusative"
+gloss_en = "about / concerning"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_poola"
+form = "போல"
+governs_case = "accusative"
+gloss_en = "like / as"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_udan"
+form = "உடன்"
+governs_case = "oblique"
+gloss_en = "with"
+source_ref = "Lehmann 1993 §§1.19, 2.23-2.27"
+
+[[postposition]]
+id = "post_muulam"
+form = "மூலம்"
+governs_case = "nominative"
+gloss_en = "through / by means of"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_aaka"
+form = "ஆக"
+governs_case = "dative"
+gloss_en = "for / as"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_ulla"
+form = "உள்ள"
+governs_case = "locative"
+gloss_en = "within / having"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_arra"
+form = "அற்ற"
+governs_case = "nominative"
+gloss_en = "without / devoid of"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_illaata"
+form = "இல்லாத"
+governs_case = "nominative"
+gloss_en = "without"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_toorum"
+form = "தோறும்"
+governs_case = "nominative"
+gloss_en = "every / each"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_mun"
+form = "முன்"
+governs_case = "dative"
+gloss_en = "before"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_pin"
+form = "பின்"
+governs_case = "dative"
+gloss_en = "after"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_meel"
+form = "மேல்"
+governs_case = "oblique"
+gloss_en = "on / upon"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+[[postposition]]
+id = "post_kiizh"
+form = "கீழ்"
+governs_case = "oblique"
+gloss_en = "under"
+source_ref = "Lehmann 1993 §§2.23-2.27"
+
+# =============================================================================
+# Closed-Class Pronouns (TN/SL literary baseline; aligned with punarchi oblique_forms)
+# =============================================================================
+
+[[pronoun]]
+lemma = "நான்"
+oblique_stems = ["என்"]
+analysis_only_obliques = []
+person = 1
+number = "singular"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "எனக்கு", genitive = "எனது" }
+source_ref = "Nannul 247; Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "யான்"
+oblique_stems = ["என்"]
+analysis_only_obliques = ["என்"]
+person = 1
+number = "singular"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "எனக்கு", genitive = "எனது" }
+source_ref = "Nannul 247 (classical 1sg pronoun; analysis_only oblique sharing என்)"
+
+[[pronoun]]
+lemma = "நாம்"
+oblique_stems = ["நம்"]
+analysis_only_obliques = []
+person = 1
+number = "plural"
+gender = "epicene"
+clusivity = "inclusive"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "நமக்கு", genitive = "நமது" }
+source_ref = "Nannul 247; Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "நாங்கள்"
+oblique_stems = ["எங்கள்"]
+analysis_only_obliques = []
+person = 1
+number = "plural"
+gender = "epicene"
+clusivity = "exclusive"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "எங்களுக்கு", genitive = "எங்களது" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "யாம்"
+oblique_stems = ["எம்"]
+analysis_only_obliques = ["எம்"]
+person = 1
+number = "plural"
+gender = "epicene"
+clusivity = "exclusive"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "எமக்கு", genitive = "எமது" }
+source_ref = "Nannul 247 (classical 1pl exclusive pronoun)"
+
+[[pronoun]]
+lemma = "நீ"
+oblique_stems = ["நின்", "உன்"]
+analysis_only_obliques = ["நின்"]
+person = 2
+number = "singular"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "உனக்கு", genitive = "உனது" }
+source_ref = "Nannul 247; Lehmann 1993 §§1.10, 2.3-2.9 (classical நின் marked analysis_only)"
+
+[[pronoun]]
+lemma = "நீர்"
+oblique_stems = ["நும்", "உம்"]
+analysis_only_obliques = ["நும்"]
+person = 2
+number = "singular"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "SL"
+case_overrides = { dative = "உமக்கு", genitive = "உமது" }
+source_ref = "Nannul 247; Lehmann 1993 §§1.10, 2.3-2.9 (SL & formal literary 2sg honorific; classical நும் marked analysis_only)"
+
+[[pronoun]]
+lemma = "நீங்கள்"
+oblique_stems = ["உங்கள்"]
+analysis_only_obliques = []
+person = 2
+number = "plural"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "உங்களுக்கு", genitive = "உங்களது" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "தான்"
+oblique_stems = ["தன்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "epicene"
+clusivity = "none"
+reflexive = true
+dialect_tag = "COMMON"
+case_overrides = { dative = "தனக்கு", genitive = "தனது" }
+source_ref = "Nannul 247; Lehmann 1993 §§1.10, 2.3-2.9 (reflexive pronoun, distinct from focus clitic -தான்)"
+
+[[pronoun]]
+lemma = "தாம்"
+oblique_stems = ["தம்"]
+analysis_only_obliques = []
+person = 3
+number = "plural"
+gender = "epicene"
+clusivity = "none"
+reflexive = true
+dialect_tag = "SL"
+case_overrides = { dative = "தமக்கு", genitive = "தமது" }
+source_ref = "Nannul 247; Lehmann 1993 §§1.10, 2.3-2.9 (SL & formal literary reflexive plural/honorific)"
+
+[[pronoun]]
+lemma = "தாங்கள்"
+oblique_stems = ["தங்கள்"]
+analysis_only_obliques = []
+person = 3
+number = "plural"
+gender = "epicene"
+clusivity = "none"
+reflexive = true
+dialect_tag = "COMMON"
+case_overrides = { dative = "தங்களுக்கு", genitive = "தங்களது" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "அவன்"
+oblique_stems = ["அவன்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "masculine"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "அவனுக்கு", genitive = "அவனுடைய" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "அவள்"
+oblique_stems = ["அவள்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "feminine"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "அவளுக்கு", genitive = "அவளுடைய" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "அவர்"
+oblique_stems = ["அவர்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "அவருக்கு", genitive = "அவருடைய" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "அவர்கள்"
+oblique_stems = ["அவர்கள்"]
+analysis_only_obliques = []
+person = 3
+number = "plural"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "அவர்களுக்கு", genitive = "அவர்களுடைய" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "அது"
+oblique_stems = ["அதன்", "அத"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "neuter"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "அதற்கு", genitive = "அதன்" }
+source_ref = "Nannul 248; Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "அவை"
+oblique_stems = ["அவற்று", "அவை"]
+analysis_only_obliques = []
+person = 3
+number = "plural"
+gender = "neuter"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { accusative = "அவற்றை", dative = "அவற்றுக்கு", locative = "அவற்றில்", genitive = "அவற்றின்" }
+source_ref = "Nannul 244, 250; Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "இவன்"
+oblique_stems = ["இவன்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "masculine"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "இவனுக்கு", genitive = "இவனுடைய" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "இவள்"
+oblique_stems = ["இவள்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "feminine"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "இவளுக்கு", genitive = "இவளுடைய" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "இவர்"
+oblique_stems = ["இவர்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "இவருக்கு", genitive = "இவருடைய" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "இவர்கள்"
+oblique_stems = ["இவர்கள்"]
+analysis_only_obliques = []
+person = 3
+number = "plural"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "இவர்களுக்கு", genitive = "இவர்களுடைய" }
+source_ref = "Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "இது"
+oblique_stems = ["இதன்", "இத"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "neuter"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "இதற்கு", genitive = "இதன்" }
+source_ref = "Nannul 248; Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "இவை"
+oblique_stems = ["இவற்று", "இவை"]
+analysis_only_obliques = []
+person = 3
+number = "plural"
+gender = "neuter"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { accusative = "இவற்றை", dative = "இவற்றுக்கு", locative = "இவற்றில்", genitive = "இவற்றின்" }
+source_ref = "Nannul 244, 250; Lehmann 1993 §§1.10, 2.3-2.9"
+
+[[pronoun]]
+lemma = "எவன்"
+oblique_stems = ["எவன்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "masculine"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "எவனுக்கு" }
+source_ref = "Lehmann 1993 §§2.10-2.11"
+
+[[pronoun]]
+lemma = "எவள்"
+oblique_stems = ["எவள்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "feminine"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "எவளுக்கு" }
+source_ref = "Lehmann 1993 §§2.10-2.11"
+
+[[pronoun]]
+lemma = "எவர்"
+oblique_stems = ["எவர்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "எவருக்கு" }
+source_ref = "Lehmann 1993 §§2.10-2.11"
+
+[[pronoun]]
+lemma = "எது"
+oblique_stems = ["எதன்", "எத"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "neuter"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "எதற்கு", genitive = "எதன்" }
+source_ref = "Nannul 248; Lehmann 1993 §§2.10-2.11"
+
+[[pronoun]]
+lemma = "எவை"
+oblique_stems = ["எவற்று", "எவை"]
+analysis_only_obliques = []
+person = 3
+number = "plural"
+gender = "neuter"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { accusative = "எவற்றை", dative = "எவற்றுக்கு", locative = "எவற்றில்", genitive = "எவற்றின்" }
+source_ref = "Nannul 244, 250; Lehmann 1993 §§2.10-2.11"
+
+[[pronoun]]
+lemma = "யார்"
+oblique_stems = ["யார்"]
+analysis_only_obliques = []
+person = 3
+number = "plural"
+gender = "epicene"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "யாருக்கு", genitive = "யாருடைய" }
+source_ref = "Lehmann 1993 §§2.10-2.11"
+
+[[pronoun]]
+lemma = "என்ன"
+oblique_stems = ["என்ன", "எதன்"]
+analysis_only_obliques = []
+person = 3
+number = "singular"
+gender = "neuter"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { dative = "எதற்கு" }
+source_ref = "Lehmann 1993 §§2.10-2.11"
+
+[[pronoun]]
+lemma = "எல்லாம்"
+oblique_stems = ["எல்லாவற்று", "எல்லா"]
+analysis_only_obliques = []
+person = 3
+number = "plural"
+gender = "neuter"
+clusivity = "none"
+reflexive = false
+dialect_tag = "COMMON"
+case_overrides = { accusative = "எல்லாவற்றையும்", dative = "எல்லாவற்றுக்கும்" }
+source_ref = "Nannul 244, 251; Lehmann 1993 §2.51"
+
+# =============================================================================
+# Protected Short Roots & Reviewed Ambiguity Seeds
+# =============================================================================
+
+[[protected_root]]
+lemma = "கை"
+pos = "noun"
+min_units = 1
+notes = "Monosyllabic open root (hand); never strip -ஐ as accusative"
+
+[[protected_root]]
+lemma = "தீ"
+pos = "noun"
+min_units = 1
+notes = "Monosyllabic open root (fire); never strip vowel"
+
+[[protected_root]]
+lemma = "பூ"
+pos = "noun"
+min_units = 1
+notes = "Monosyllabic open root (flower) / verb (bloom)"
+
+[[protected_root]]
+lemma = "மை"
+pos = "noun"
+min_units = 1
+notes = "Monosyllabic open root (ink); never strip -ஐ as accusative"
+
+[[protected_root]]
+lemma = "தை"
+pos = "noun"
+min_units = 1
+notes = "Monosyllabic open root (Thai month) / verb (sew); never strip -ஐ"
+
+[[protected_root]]
+lemma = "பை"
+pos = "noun"
+min_units = 1
+notes = "Monosyllabic open root (bag); never strip -ஐ as accusative"
+
+[[protected_root]]
+lemma = "ஈ"
+pos = "noun"
+min_units = 1
+notes = "Monosyllabic open root (fly)"
+
+[[protected_root]]
+lemma = "ஆ"
+pos = "noun"
+min_units = 1
+notes = "Monosyllabic open root (cow); distinct from clitic -ஆ"
+
+[[protected_root]]
+lemma = "மா"
+pos = "noun"
+min_units = 1
+notes = "Monosyllabic open root (mango / great)"
+
+[[protected_root]]
+lemma = "கோ"
+pos = "noun"
+min_units = 1
+notes = "Monosyllabic open root (king)"
+
+[[protected_root]]
+lemma = "நீ"
+pos = "pronoun"
+min_units = 1
+notes = "2sg nominative pronoun"
+
+[[protected_root]]
+lemma = "வா"
+pos = "verb"
+min_units = 1
+notes = "Irregular verb root (come)"
+
+[[protected_root]]
+lemma = "தா"
+pos = "verb"
+min_units = 1
+notes = "Irregular verb root (give)"
+
+[[protected_root]]
+lemma = "போ"
+pos = "verb"
+min_units = 1
+notes = "Irregular verb root (go)"
+
+[[protected_root]]
+lemma = "சா"
+pos = "verb"
+min_units = 1
+notes = "Irregular verb root (die)"
+
+[[protected_root]]
+lemma = "வே"
+pos = "verb"
+min_units = 1
+notes = "Irregular verb root (burn/boil)"
+
+[[protected_root]]
+lemma = "நொ"
+pos = "verb"
+min_units = 1
+notes = "Irregular verb root (suffer/ache)"
+
+[[protected_root]]
+lemma = "வை"
+pos = "verb"
+min_units = 1
+notes = "Verb root (place/keep); never strip -ஐ as accusative"
+
+[[protected_root]]
+lemma = "பல்"
+pos = "noun"
+min_units = 2
+notes = "Short CVC root (tooth); plural பற்கள்"
+
+[[protected_root]]
+lemma = "கல்"
+pos = "noun"
+min_units = 2
+notes = "Nominal/verbal ambiguity seed: noun 'stone' (plural கற்கள்) vs Class 5b verb 'learn' (கற்றான்)"
+
+[[protected_root]]
+lemma = "மண்"
+pos = "noun"
+min_units = 2
+notes = "Short CVC root (earth/soil)"
+
+[[protected_root]]
+lemma = "பொன்"
+pos = "noun"
+min_units = 2
+notes = "Short CVC root (gold)"
+
+[[protected_root]]
+lemma = "உள்"
+pos = "noun"
+min_units = 2
+notes = "Nominal/verbal/case ambiguity seed: noun 'interior', defective verb 'exist', and classical Case 7 suffix -உள்"
+
+[[protected_root]]
+lemma = "கண்"
+pos = "noun"
+min_units = 2
+notes = "Nominal/case ambiguity seed: noun 'eye/place' and classical Case 7 locative suffix -கண்"
+
+[[protected_root]]
+lemma = "இல்"
+pos = "noun"
+min_units = 2
+notes = "Nominal/case ambiguity seed: noun 'house/non-existence' and Case 5/7 suffix -இல்"
+
+[[protected_root]]
+lemma = "இடம்"
+pos = "noun"
+min_units = 3
+notes = "Nominal/case ambiguity seed: noun 'place' and Case 7 animate locative suffix -இடம்"
+
+[[protected_root]]
+lemma = "தான்"
+pos = "pronoun"
+min_units = 2
+notes = "Pronominal/clitic ambiguity seed: 3sg reflexive pronoun தான் vs focus clitic -தான்"
+
+[[protected_root]]
+lemma = "படு"
+pos = "verb"
+min_units = 2
+notes = "Mutriyalugaram short root (experience/passive); never strip -டு or double to *பட்டு as noun oblique"
+
+[[protected_root]]
+lemma = "காடு"
+pos = "noun"
+min_units = 2
+notes = "Nedil-totar Kurriyalugaram noun (forest -> oblique காட்டு -> காட்டில்); contrasts with non-doubling compound காடகம்"
+
+[[protected_root]]
+lemma = "கூடு"
+pos = "noun"
+min_units = 2
+notes = "Nominal/verbal ambiguity seed: noun 'nest/cage' (கூட்டில்) vs Class 3 verb 'gather/join'"
+
+[[protected_root]]
+lemma = "நாடு"
+pos = "noun"
+min_units = 2
+notes = "Nedil-totar Kurriyalugaram noun (country -> நாட்டில்) / Class 3 verb 'seek'"
+
+[[protected_root]]
+lemma = "வீடு"
+pos = "noun"
+min_units = 2
+notes = "Nedil-totar Kurriyalugaram noun (house -> வீட்டில்)"
+
+[[protected_root]]
+lemma = "ஆடு"
+pos = "noun"
+min_units = 2
+notes = "Nominal/verbal ambiguity seed: noun 'goat/sheep' vs Class 3 verb 'dance/move'"
+
+[[protected_root]]
+lemma = "பாடு"
+pos = "noun"
+min_units = 2
+notes = "Nominal/verbal ambiguity seed: noun 'hardship/side' vs Class 3 verb 'sing'"
+
+[[protected_root]]
+lemma = "படி"
+pos = "verb"
+min_units = 2
+notes = "Nominal/verbal ambiguity seed: Class 6 verb 'read/study' vs noun 'step/measure'"
+
+[[protected_root]]
+lemma = "சொல்"
+pos = "verb"
+min_units = 2
+notes = "Nominal/verbal ambiguity seed: irregular verb 'say' vs noun 'word' (plural சொற்கள்)"
+
+[[protected_root]]
+lemma = "ஆறு"
+pos = "noun"
+min_units = 2
+notes = "Nominal/numeral ambiguity seed: noun 'river/way' (ஆற்றில்) vs numeral 'six'"
+
+[[protected_root]]
+lemma = "நூல்"
+pos = "noun"
+min_units = 2
+notes = "Short root (book/thread); never strip -ல்"
+
+[[protected_root]]
+lemma = "பால்"
+pos = "noun"
+min_units = 2
+notes = "Short root (milk/portion); never strip -ல்"
+
+[[protected_root]]
+lemma = "மரம்"
+pos = "noun"
+min_units = 3
+notes = "Canonical -அம் -> -அத்து oblique / -ங்கள் plural witness (tree)"
+
+[[protected_root]]
+lemma = "அகம்"
+pos = "noun"
+min_units = 3
+notes = "Canonical -அம் noun (interior/home); never strip -அம் as verb/clitic"
+
+[[protected_root]]
+lemma = "புறம்"
+pos = "noun"
+min_units = 3
+notes = "Canonical -அம் noun (exterior/side)"
+
+[[protected_root]]
+lemma = "படம்"
+pos = "noun"
+min_units = 3
+notes = "Canonical -அம் noun (picture/film)"
+
+[[protected_root]]
+lemma = "எழுத்து"
+pos = "noun"
+min_units = 4
+notes = "The noun lemma includes த்து. G. U. Pope, A Tamil Hand-Book, digitized p. 119."
+
+[[protected_root]]
+lemma = "கருத்து"
+pos = "noun"
+min_units = 4
+notes = "The noun lemma includes த்து. G. U. Pope, A Tamil Hand-Book, digitized p. 119."
+
+[[protected_root]]
+lemma = "பாட்டு"
+pos = "noun"
+min_units = 3
+notes = "The noun lemma includes ட்டு. G. U. Pope, A Tamil Hand-Book, digitized p. 119."
+
+[[protected_root]]
+lemma = "காற்று"
+pos = "noun"
+min_units = 3
+notes = "The noun lemma includes ற்று. Pope's Second Catechism of Tamil Grammar, digitized p. 11."
+
+[[protected_root]]
+lemma = "கட்டில்"
+pos = "noun"
+min_units = 4
+notes = "The complete noun lemma ends in இல் on its lexical consonant. Nandhivarman, p. 180 (TVA digitization)."

@@ -1,7 +1,34 @@
-//! FST morphology, lemmatization, and case analysis.
+//! Foundations for literary Tamil morphology, lemmatization, and case analysis.
 //!
-//! Planned: add reviewed golden vectors and declarative rules before algorithms.
+//! The standalone Rust stemmer is available in every feature configuration.
 #![forbid(unsafe_code)]
 
-/// No linguistic behavior is implemented in this module yet.
-pub const STATUS: &str = "planned";
+#[cfg(feature = "analyze")]
+mod analyze;
+#[doc(hidden)]
+pub mod clitic;
+#[cfg(feature = "compound")]
+mod compound;
+mod fast_tamil;
+#[cfg(feature = "generate")]
+mod generate;
+#[doc(hidden)]
+pub mod lexicon_bridge;
+#[cfg(feature = "analyze")]
+mod nominal;
+mod stem;
+pub mod tables;
+mod types;
+#[cfg(feature = "analyze")]
+mod verbal;
+#[cfg(feature = "analyze")]
+pub use analyze::morph_analyze;
+#[cfg(feature = "compound")]
+pub use compound::morph_split_compound;
+#[cfg(feature = "generate")]
+pub use generate::morph_generate;
+pub use stem::morph_stem;
+pub use types::*;
+
+/// The cross-runtime morphology suite is active.
+pub const STATUS: &str = "active";

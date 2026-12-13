@@ -20,6 +20,20 @@ String inferCompiledProfile(List<Map<String, dynamic>> packs) {
   throw StateError('Unsupported compiled Dart lexicon packs: $packs');
 }
 
+void checkGoldenRow(TamilToolkit tamil, Map<String, dynamic> row) {
+  if (row.containsKey('expected_error')) {
+    expect(
+        () => tamil.execute(vectorRequest(row)),
+        throwsA(isA<ArgumentError>().having(
+          (error) => error.message,
+          'message',
+          row['expected_error'],
+        )));
+  } else {
+    expect(tamil.execute(vectorRequest(row)), equals(row['expected']));
+  }
+}
+
 void main() {
   final root = Directory('../..').absolute.path;
   final extension =
@@ -78,6 +92,7 @@ void main() {
           .toSet();
   var count = 0;
   var plannedReviewCount = 0;
+  final morphologyRows = <Map<String, dynamic>>[];
   var coreProfileCount = 0;
   var fullProfileCount = 0;
   var hasDeclaredFull = false;
@@ -173,23 +188,18 @@ void main() {
               (row['expected_error'] as String).isEmpty)) {
         throw StateError('Invalid expected error');
       }
-      count++;
-      if (suite['status'] == 'planned') plannedReviewCount++;
-      if (requiredProfile == 'core') coreProfileCount++;
-      if (requiredProfile == 'full') fullProfileCount++;
-      test(row['id'] as String, () {
-        if (row.containsKey('expected_error')) {
-          expect(
-              () => tamil.execute(vectorRequest(row)),
-              throwsA(isA<ArgumentError>().having(
-                (error) => error.message,
-                'message',
-                row['expected_error'],
-              )));
-        } else {
-          expect(tamil.execute(vectorRequest(row)), equals(row['expected']));
-        }
-      });
+      if (suite['status'] == 'planned') {
+        plannedReviewCount++;
+      } else {
+        count++;
+        if (requiredProfile == 'core') coreProfileCount++;
+        if (requiredProfile == 'full') fullProfileCount++;
+      }
+      if (suite['file'] == 'morph_v01.jsonl') {
+        morphologyRows.add(row);
+      } else {
+        test(row['id'] as String, () => checkGoldenRow(tamil, row));
+      }
     }
     if (excludedSuiteRows > 0) {
       excludedProfileCount += excludedSuiteRows;
@@ -228,9 +238,70 @@ void main() {
     stdout.writeln(
         'PRE-ACTIVATION REVIEW executed $plannedReviewCount selected planned vectors; they are not active parity coverage.');
   }
+  if (morphologyRows.isNotEmpty) {
+    group('morphology with mounted v2 evidence', () {
+      const fixtureId = 'morph_v01_fixture';
+      setUpAll(() {
+        final pack =
+            File('$root/tests/fixtures/morph-v0.1/morph_v01_fixture.tlpack');
+        final summary = tamil.lexiconLoadPackBytes(pack.readAsBytesSync());
+        expect(summary['pack_id'], fixtureId);
+        expect(summary['index_format_version'], 2);
+      });
+      tearDownAll(() => tamil.lexiconUnloadPack(fixtureId));
+      for (final row in morphologyRows) {
+        test(row['id'] as String, () => checkGoldenRow(tamil, row));
+      }
+    });
+  }
   test('invalid operation crosses C ABI as an error', () {
     expect(() => tamil.execute({'op': 'unknown', 'input': ''}),
         throwsArgumentError);
+  });
+  test('morphology typed wrappers preserve dispatcher output and errors', () {
+    final stem = tamil.morphStem('மரங்களிலும்', useLexicon: false);
+    expect(
+        stem,
+        tamil.execute({
+          'op': 'morph_stem',
+          'input': {'word': 'மரங்களிலும்', 'use_lexicon': false},
+        }));
+    expect(
+      tamil.morphAnalyze('படித்தார்கள்', useLexicon: false),
+      tamil.execute({
+        'op': 'morph_analyze',
+        'input': {'word': 'படித்தார்கள்', 'use_lexicon': false},
+      }),
+    );
+    expect(
+      tamil.morphSplitCompound('மலர்க்கொத்து', useLexicon: false),
+      tamil.execute({
+        'op': 'morph_split_compound',
+        'input': {'word': 'மலர்க்கொத்து', 'use_lexicon': false},
+      }),
+    );
+    const features = <String, Object?>{
+      'number': 'plural',
+      'case': 'locative',
+      'clitics': ['உம்'],
+    };
+    expect(
+      tamil.morphGenerate('மரம்', 'noun', features, useLexicon: false),
+      tamil.execute({
+        'op': 'morph_generate',
+        'input': {
+          'lemma': 'மரம்',
+          'pos': 'noun',
+          'features': features,
+          'use_lexicon': false,
+        },
+      }),
+    );
+    expect(
+      () => tamil.morphGenerate('மரம்', 'noun', const {'tense': 'past'},
+          useLexicon: false),
+      throwsArgumentError,
+    );
   });
   test('collation convenience APIs', () {
     final words = wordCase!;

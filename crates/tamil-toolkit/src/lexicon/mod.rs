@@ -32,6 +32,22 @@ fn runtime_registry_lock() -> &'static RwLock<PackRegistry> {
     REGISTRY.get_or_init(|| RwLock::new(PackRegistry::new()))
 }
 
+/// Borrows the runtime lexicon registry under a single read guard only when `use_lexicon` is
+/// `true`; passes `None` without touching the lock when `use_lexicon` is `false` or empty.
+pub(crate) fn with_runtime_store<T>(
+    use_lexicon: bool,
+    f: impl FnOnce(Option<&dyn LexiconStore>) -> Result<T, String>,
+) -> Result<T, String> {
+    if !use_lexicon {
+        return f(None);
+    }
+    let guard = runtime_registry_lock()
+        .read()
+        .map_err(|_| "lexicon: runtime registry lock poisoned".to_owned())?;
+    let store = (!guard.is_empty()).then_some(&*guard as &dyn LexiconStore);
+    f(store)
+}
+
 /// Mounts a `.tlpack` v1 or v2 binary image into the process runtime registry.
 pub fn load_pack_bytes(bytes: Vec<u8>) -> Result<CompactPackSummary, String> {
     let mut guard = runtime_registry_lock()
@@ -638,4 +654,32 @@ fn parse_packs_option(value: &Value) -> Result<Vec<String>, String> {
         out.push(s.to_owned());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    #[test]
+    fn morph_dispatch_skips_registry_read_guard_when_use_lexicon_is_false() {
+        let _write_guard = super::runtime_registry_lock().write().unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let res = crate::execute(&json!({
+                "op": "morph_stem",
+                "input": {
+                    "word": "மரங்களில்",
+                    "use_lexicon": false
+                }
+            }));
+            let _ = tx.send(res);
+        });
+        let res = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("use_lexicon=false must not acquire registry read lock");
+        assert_eq!(res.unwrap()["lemma"], "மரம்");
+    }
 }

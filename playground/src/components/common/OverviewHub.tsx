@@ -69,6 +69,8 @@ export function OverviewHub({
         return "தமிழ் = த + மி + ழ்";
       case "tokenizer":
         return "திரு. குமார் · சொற்கள் · தொடர்கள்";
+      case "morphology":
+        return "படித்தார்கள் → படி + த் + த் + ஆர்கள்";
       case "normalizer":
         return "NFC · NFD · மயங்கொலி";
       case "hyphenator":

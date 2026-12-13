@@ -8,7 +8,20 @@ This document specifies (1) the declarative TOML rule tables under `lexicon/` co
 
 ## 1. Declarative TOML Schemas (`lexicon/morph-*.toml`)
 
-All canonical TOML files MUST follow Constitution Principle II: UTF-8 (no BOM), LF line endings, uniform readable NFC UTF-8 Tamil for complete Tamil letters/digits/signs, and explicit escapes for detached combining marks (`U+0B82`, `U+0BBE..U+0BC2`, `U+0BC6..U+0BC8`, `U+0BCA..U+0BCD`, `U+0BD7`) and format controls. Zero executable code belongs in `lexicon/`. Every table entry MUST cite a pinned source edition/section locator.
+All canonical TOML files MUST follow Constitution Principle II: UTF-8 (no BOM), LF line endings, uniform readable NFC UTF-8 Tamil for complete Tamil letters/digits/signs, and explicit escapes for detached combining marks (`U+0B82`, `U+0BBE..U+0BC2`, `U+0BC6..U+0BC8`, `U+0BCA..U+0BCD`, `U+0BD7`) and format controls. Zero executable code belongs in `lexicon/`. Every linguistic rule or paradigm MUST cite a pinned source edition or section locator.
+
+Set `punarchi_case_ref` only on exact `(case_number, form)` pairs present in
+`tamil_punarchi::tables::CASE_SUFFIXES`. Modern allomorphs have their own
+source and omit this field. Nominative (case 1) has a zero ending.
+
+Use the `chariyai_id` and the declared host class for demonstrative and
+dative increments. The generic `kurriyalugaram_drop` pattern does not
+classify those hosts. For auxiliaries with irregular lemmas, use the
+curated principal parts before applying any regular subclass paradigm.
+
+The protected-root table records editorial guards and why each form needs
+protection. A guard alone does not license an inflected form or settle the
+part of speech of a homograph.
 
 ### 1.1 `lexicon/morph-clitics.toml`
 
@@ -20,7 +33,7 @@ Defines discourse clitics, explicit host compatibility, and explicit allowed cha
 | `[[clitic]].id` | `string` | Unique snake_case ID (`clitic_um`, `clitic_ee`, `clitic_oo`, `clitic_aa`, `clitic_taan`, `clitic_aavatu`, `clitic_kuuda`, `clitic_mattum`, `clitic_aam`). |
 | `[[clitic]].form` | `string` | Canonical NFC Tamil underlying form (`உம்`, `ஏ`, `ஓ`, `ஆ`, `தான்`, `ஆவது`, `கூட`, `மட்டும்`, `ஆம்`). |
 | `[[clitic]].tag` | `string` | Neutral morphological tag (`um`, `ee`, `oo`, `aa`, `taan`, `aavatu`, `kuuda`, `mattum`, `reportative_aam`) — avoids over-committing unresolved discourse sense in isolation. |
-| `[[clitic]].allowed_hosts` | `string[]` | Allowed host categories (`noun`, `pronoun`, `verb_finite`, `verb_conditional`, `verb_nonfinite`, `participial_noun`, `adverb`, `postposition`). |
+| `[[clitic]].allowed_hosts` | `string[]` | Allowed host categories (`noun`, `pronoun`, `verb_finite`, `verb_conditional`, `verb_nonfinite`, `participial_noun`, `adverb`, `postposition`, `numeral`). |
 | `[[clitic]].allowed_inner_clitics` | `string[]` | Explicit list of clitic IDs that may legally precede this clitic on its left (e.g., `clitic_aa` allows `clitic_um`; `clitic_ee` allows `clitic_taan` → `-தானே`). |
 | `[[clitic]].takes_glide` | `bool` | Whether *Udambadumei* (`ய்`/`வ்`) or *Kurriyalugaram* elision applies at the boundary. |
 | `[[clitic]].analysis_only` | `bool` | If `true`, recognized in analysis only and never emitted as primary generated form. |
@@ -33,7 +46,7 @@ Defines stem-conditioned nominal inflection rules, plurals, oblique alternations
 | Table / Field | Type | Constraints / Semantics |
 | :--- | :--- | :--- |
 | `[metadata]` | table | `profile = "senthamizh-v1"`, `version = "0.1"`, `license = "Apache-2.0"`, `sources`. |
-| `[[plural_rule]]` | table | `id`, `suffix` (`கள்` / `க்கள்`), `stem_match` (`m_to_ng`, `long_vowel_mono`, `short_u_mono`, `l_to_r`, `ll_to_t`, `default`), `surface_transform`, `allows_post_plural_chariyai` (`string[]`, e.g. `["chariyai_in"]`), `source_ref`. |
+| `[[plural_rule]]` | table | `id`, `suffix` (`கள்` / `க்கள்`), `stem_match` (`m_to_ng`, `long_final_vowel`, `short_u_two_short_syllables`, `l_to_r`, `ll_to_t`, `default`), `surface_transform`, `allows_post_plural_chariyai` (`string[]`, e.g. `["chariyai_in"]`), `source_ref`. |
 | `[[irregular_plural]]` | table | `lemma`, `plural_surface` (e.g., `மகன்`/`மனிதர்` / `மக்கள்` with explicit lexical witness), `source_ref`. |
 | `[[oblique_rule]]` | table | `id`, `applies_to_number` (`"singular"` only for `-அம்→-அத்து` / `-டு→-ட்டு` / `-று→-ற்று`), `pattern` (`am_to_attu`, `tu_to_ttu`, `ru_to_rru`, `thanikkuril_otru`, `kurriyalugaram_drop`, `glide_y`, `glide_v`), `chariyai_id` (validated against `tamil-punarchi::tables::CHARIYAIS`), `exceptions` (`string[]`, e.g., `கூடு`, `படு`-shaped lookalikes), `source_ref`. |
 | `[[case_allomorph]]` | table | `id`, `case_number` (`2..=8`), `case` (`accusative` \| `instrumental` \| `sociative` \| `dative` \| `ablative` \| `genitive` \| `locative` \| `vocative`), `form` (`ஐ`, `ஆல்`, `ஓடு`, `ஒடு`, `உடன்`, `கு`, `க்கு`, `உக்கு`, `அக்கு`, `இலிருந்து`, `இடமிருந்து`, `இனின்று`, `இன்`, `இல்`, `உடைய`, `அது`, `ஆது`, `இடம்`, `கண்`, `ஏ`), `punarchi_case_ref` (`Option<u8>`), `allowed_after_plural` (`bool`), `requires_singular_oblique` (`bool`), `derived_postposition` (`Option<String>`, e.g., `"இருந்து"` on `இலிருந்து`/`இடமிருந்து`), `primary_for_generate` (`bool`), `analysis_only` (`bool`), `source_ref`. |
@@ -50,7 +63,7 @@ Defines the corrected Graul 7-class ↔ Madras 12-class paradigm matrix, constru
 | `[metadata]` | table | `profile = "senthamizh-v1"`, `version = "0.1"`, `verb_system = "graul-7"`, `license = "Apache-2.0"`, `sources`. |
 | `[[verb_class_paradigm]]` | table | 12 exact regular sub-classes (`class1a→1`, `class1c→2`, `class1b→3`, `class2→4`, `class3→5`, `class4→6`, `class5a_nn→7`, `class5a_n→8`, `class5c→9`, `class5b→10`, `class6→11`, `class7→12`): `graul_class` (`1..=7`), `sub_class`, `madras_class` (`1..=12`), `strength` (`weak` \| `middle` \| `strong`), `past_sandhi`, `past_idainilai`, `present_sandhi`, `present_idainilai` (`கிறு`, `கின்று`), `present_neut_pl` (`கின்றன`, `க்கின்றன`), `future_sandhi`, `future_idainilai`, `future_personal_participle` (`ப்` vs `ப்ப்`), `future_neut_participle` (`வ்` vs `ப்ப்`), `infinitive_suffix`, `avp_suffix`, `neg_stem_suffix`, `imperative_pl_suffix`, `verbal_noun_suffix`, `source_ref`. |
 | `[[png_suffix]]` | table | `id`, `form`, `png` (`first_sg`..`third_pl_neut`), `tense_filter` (`string[]`), `primary_for_generate` (`bool`), `analysis_only` (`bool`), `source_ref`. |
-| `[[construction_rule]]` | table | Construction-specific suffixes & templates for `periphrastic_negative_villai` (`inf + வ் + இல்லை`), `periphrastic_negative_maattu` (`inf + மாட்டு + PNG`), `neuter_negative_aatu` (`neg_stem + ஆது`), `non_finite` (`infinitive`, `vinaiyecham`, `peyarecham`, `conditional`, `negative_conditional` `-ஆவிட்டால்`, `neg_vinaiyecham`, `neg_peyarecham`, `verbal_noun`), `imperative`, `optative`, `modal_aaku` (`inf + ஆம்`). |
+| `[[construction_rule]]` | table | Construction-specific suffixes & templates for `periphrastic_negative_villai` (`inf + வ் + இல்லை`), `periphrastic_negative_maattu` (`inf + மாட்டு + PNG`), `neuter_negative_aatu` (`neg_stem + ஆது`), `non_finite` (`infinitive`, `vinaiyecham`, `peyarecham`, `conditional`, `negative_conditional` `-ஆவிட்டால்`, `neg_vinaiyecham`, `neg_peyarecham`, `verbal_noun`), `imperative`, `optative`, `modal_aaku` (`infinitive + லாம்`). |
 | `[[nominalizer_head]]` | table | Participial noun heads (`அவன்`, `அவள்`, `அவர்`, `அவர்கள்`, `அது`, `அவை`) with `png`, `attaches_to` (`past_peyarecham` \| `present_peyarecham` \| `future_personal` \| `future_neuter` \| `neg_peyarecham`), and nominal declension class for outer case+clitic attachment. |
 | `[[auxiliary]]` | table | `id`, `lemma` (`கொள்`, `இரு`, `விடு`, `படு`, `ஆகு`, `போ`, `வா`, `வை`, `பார்`, `கொடு`), `sub_class`, `licensed_complement` (`vinaiyecham` \| `infinitive`), `aspect_or_voice`, `allowed_following_aux` (`string[]`), `source_ref`. |
 | `[[defective_verb]]` | table | Explicit paradigm cells for defective literary verbs (`உள்`, `இல்`, `வேண்டு`, `மாட்டு`, `அல்`) with exact surface forms (`உள்ளது`, `உள்ளன`, `இல்லை`, `வேண்டும்`, `வேண்டாம்`, `அல்ல`) and feature tags. |
@@ -212,7 +225,7 @@ pub enum MoodTag {
 3. **Total Ranking Key (`CompoundSplit`)** (descending priority):
    1. `all_lexicon_verified == true` > partial > none
    2. Count of `lexicon_verified` content-word constituents
-   3. Fewer constituents (2-part attested split beats unnecessary 3-part split)
+   3. Fewer constituents when lexical evidence, including verified content-word count, is tied.
    4. More `projectable_break == true` boundaries & standard non-poetic *Punarchi* rules
    5. Lexicographic tie-break on `(constituent_count, break_bytes, joined_lemmas)`.
 

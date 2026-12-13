@@ -8,7 +8,7 @@ registries = ["crates.io", "pypi", "npm"]
 public_crates = [
   "tamil-core", "tamil-norm", "tamil-collate", "tamil-numerals",
   "tamil-calendar", "tamil-codec", "tamil-hyphen", "tamil-punarchi", "tamil-translit",
-  "tamil-tokenize", "tamil-lexicon", "tamil-toolkit",
+  "tamil-tokenize", "tamil-lexicon", "tamil-morph", "tamil-toolkit",
 ]
 
 # All published crates.io archives are slim Apache-2.0 engine packages (< 10 MiB);

@@ -90,12 +90,13 @@ pub fn inventory_entry(sutra: u16) -> Option<&'static SutraInventoryEntry> {
 
 /// Look up a closed-class definition by `class_id`.
 pub fn closed_class(class_id: &str) -> Option<&'static ClosedClassDef> {
-    CLOSED_CLASSES.iter().find(|c| c.class_id == class_id)
+    closed_class_index(class_id).map(|idx| &CLOSED_CLASSES[idx])
 }
 
 /// Check whether `stem` belongs to a named closed class.
+#[inline]
 pub fn in_closed_class(class_id: &str, stem: &str) -> bool {
-    closed_class(class_id).is_some_and(|c| c.stems.contains(&stem))
+    in_closed_class_fast(class_id, stem)
 }
 
 /// Look up oblique stem forms for a stem in a named closed class.
@@ -109,18 +110,21 @@ pub fn oblique_forms(class_id: &str, stem: &str) -> Option<&'static [&'static st
 }
 
 /// Look up an overt case suffix definition by NFC Tamil form (e.g., `ஐ`, `ஆல்`, `கு`, `இன்`, `அது`, `கண்`).
+#[inline]
 pub fn case_suffix_info(form: &str) -> Option<&'static CaseSuffixDef> {
-    CASE_SUFFIXES.iter().find(|c| c.form == form)
+    case_suffix_index(form).map(|idx| &CASE_SUFFIXES[idx])
 }
 
 /// Return true if `form` is one of the overt oblique case suffixes (`2..=7`).
+#[inline]
 pub fn is_overt_case_suffix(form: &str) -> bool {
-    case_suffix_info(form).is_some()
+    form.len() <= 9 && case_suffix_info(form).is_some()
 }
 
 /// Look up a declarative rule definition by `id`.
+#[inline]
 pub fn rule_by_id(id: &str) -> Option<&'static PunarchiRuleDef> {
-    RULES.iter().find(|r| r.id == id)
+    rule_index(id).map(|idx| &RULES[idx])
 }
 
 /// Iterate over declarative rules linked to a specific sutra number.

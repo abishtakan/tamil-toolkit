@@ -3,11 +3,13 @@
 //! Built directly over `tamil_core::Letters`, `split_uyirmei`, `compose_uyirmei`,
 //! and `classify_quantity` without duplicating Tamil orthographic primitives.
 
-use tamil_core::{
-    classify_quantity, is_aytham, is_kuril, is_mei, is_nedil, split_uyirmei, LetterQuantity,
-    Letters,
+use crate::fast_tamil::{
+    fast_classify_quantity_nfc, fast_classify_ugaram_nfc, fast_contains_joiner,
+    fast_first_unit_nfc, fast_is_independent_uyir_nfc, fast_is_native_mei,
+    fast_is_thanikkuril_otru_nfc, fast_last_unit_nfc, fast_normalize_nfc, fast_split_uyirmei_nfc,
+    fast_unit_mei_nfc, fast_unit_vowel_nfc,
 };
-use tamil_norm::normalize_nfc;
+use tamil_core::{classify_quantity, split_uyirmei, LetterQuantity};
 
 const ZWNJ_CODE: u32 = 0x200C;
 const ZWJ_CODE: u32 = 0x200D;
@@ -79,19 +81,19 @@ pub fn is_joiner(ch: char) -> bool {
 /// Return true if a string slice contains ZWJ or ZWNJ.
 #[inline]
 pub fn contains_joiner(s: &str) -> bool {
-    s.chars().any(is_joiner)
+    fast_contains_joiner(s)
 }
 
 /// Return true if `unit` is a standalone independent Tamil vowel (12 vowels).
 #[inline]
 pub fn is_independent_uyir(unit: &str) -> bool {
-    ALL_VOWELS.contains(&unit)
+    fast_is_independent_uyir_nfc(unit)
 }
 
 /// Return true if `mei` is one of the 18 native Tamil pure consonants.
 #[inline]
 pub fn is_native_mei(mei: &str) -> bool {
-    NATIVE_MEI.contains(&mei)
+    fast_is_native_mei(mei)
 }
 
 /// Return true if `mei` is one of the 6 Vallinam pure consonants (`க், ச், ட், த், ப், ற்`).
@@ -114,11 +116,8 @@ pub fn is_idaiyinam_mei(mei: &str) -> bool {
 
 /// Extract the final vowel of a written unit (standalone vowel, Uyirmei's vowel, or conjunct ligature tail like `ஸ்ரீ`/`க்ஷ`).
 pub fn unit_vowel(unit: &str) -> Option<String> {
-    if is_independent_uyir(unit) {
-        return Some(unit.to_owned());
-    }
-    if let Ok(parts) = split_uyirmei(unit) {
-        return Some(parts.uyir);
+    if let Some(v) = fast_unit_vowel_nfc(unit) {
+        return Some(v.to_owned());
     }
     if !unit.ends_with('\u{0BCD}') {
         if let Some((_, tail)) = unit.rsplit_once('\u{0BCD}') {
@@ -132,20 +131,12 @@ pub fn unit_vowel(unit: &str) -> Option<String> {
 
 /// Extract the base pure consonant (`Mei` with pulli) of a pure consonant or Uyirmei unit.
 pub fn unit_mei(unit: &str) -> Option<String> {
-    if is_mei(unit) && is_native_mei(unit) {
-        return Some(unit.to_owned());
-    }
-    split_uyirmei(unit)
-        .ok()
-        .filter(|parts| is_native_mei(&parts.mei))
-        .map(|parts| parts.mei)
+    fast_unit_mei_nfc(unit).map(str::to_owned)
 }
 
 /// Return true if `unit` is a Vallinam-initial Uyirmei (`க/ச/த/ப`-series; also `ட/ற`).
 pub fn is_vallinam_initial_unit(unit: &str) -> bool {
-    split_uyirmei(unit)
-        .ok()
-        .is_some_and(|parts| matches!(parts.mei.as_str(), "க்" | "ச்" | "த்" | "ப்"))
+    fast_split_uyirmei_nfc(unit).is_some_and(|(mei, _)| matches!(mei, "க்" | "ச்" | "த்" | "ப்"))
 }
 
 /// Return the homorganic Mellinam nasal for a Vallinam stop Mei (`க்->ங்`, `ச்->ஞ்`, `ட்->ண்`, `த்->ந்`, `ப்->ம்`, `ற்->ன்`).
@@ -163,98 +154,56 @@ pub fn homorganic_nasal(vallinam_mei: &str) -> Option<&'static str> {
 
 /// Exact Nannool Sutra 94 decision tree classifying final `உ` into 6 *Kurriyalugaram* classes vs *Mutriyalugaram* vs `NonU`.
 pub fn classify_ugaram(word: &str) -> UgaramClass {
-    let nfc = normalize_nfc(word);
-    let units: Vec<&str> = Letters::new(&nfc).collect();
-    let Some(&last) = units.last() else {
-        return UgaramClass::NonU;
-    };
-
-    if last == "உ" {
-        return UgaramClass::Mutriyalugaram;
-    }
-
-    let Ok(last_parts) = split_uyirmei(last) else {
-        return UgaramClass::NonU;
-    };
-    if last_parts.uyir != "உ" {
-        return UgaramClass::NonU;
-    }
-    if !is_vallinam_mei(&last_parts.mei) {
-        return UgaramClass::Mutriyalugaram;
-    }
-
-    let n = units.len();
-    if n < 2 {
-        return UgaramClass::Mutriyalugaram;
-    }
-    // Two-unit short-vowel `C?V_short + C_v u` (`அது`, `பசு`, `புது`, `கடு`, `நடு`) is Mutriyalugaram.
-    if n == 2 && is_kuril(units[0]) {
-        return UgaramClass::Mutriyalugaram;
-    }
-
-    let prev = units[n - 2];
-    if is_aytham(prev) {
-        return UgaramClass::AythathThodar;
-    }
-    if is_mei(prev) {
-        if is_vallinam_mei(prev) {
-            return UgaramClass::Vanthodar;
-        }
-        if is_mellinam_mei(prev) {
-            return UgaramClass::Menthodar;
-        }
-        if IDAIYINAM_KURRIYAL_MEI.contains(&prev) {
-            return UgaramClass::Idaithodar;
-        }
-        return UgaramClass::Mutriyalugaram;
-    }
-
-    // Penultimate is a vowel or Uyirmei.
-    if n == 2 && is_nedil(prev) {
-        return UgaramClass::NedilThodar;
-    }
-    if n >= 3 && (is_kuril(prev) || is_nedil(prev)) {
-        return UgaramClass::UyirThodar;
-    }
-
-    UgaramClass::Mutriyalugaram
+    let nfc = fast_normalize_nfc(word);
+    fast_classify_ugaram_nfc(nfc.as_ref())
 }
 
 /// Sutra 93: Returns true if `(first, second)` forms a *Kurriyaligaram* context
 /// (either `first` is *Kurriyalugaram* before `ய`-initial `second`, or `second == "மியா"`).
 pub fn is_kurriyaligaram_context(first: &str, second: &str) -> bool {
-    let second_nfc = normalize_nfc(second);
-    if second_nfc == "மியா" {
+    let second_nfc = fast_normalize_nfc(second);
+    let second_ref = second_nfc.as_ref();
+    if second_ref == "மியா" {
         return true;
     }
     if !classify_ugaram(first).is_kurriyalugaram() {
         return false;
     }
-    let Some(first_unit) = Letters::new(&second_nfc).next() else {
+    let Some(first_unit) = fast_first_unit_nfc(second_ref) else {
         return false;
     };
-    split_uyirmei(first_unit)
-        .ok()
-        .is_some_and(|parts| parts.mei == "ய்")
+    fast_split_uyirmei_nfc(first_unit).is_some_and(|(mei, _)| mei == "ய்")
 }
 
 /// Sutras 102-106: Classical native Tamil word-initial (*Mozhi-muthal*) phonotactic validator.
 ///
 /// `left_context` supplies the preceding word when checking Sutra 106 bound `ஙனம்`.
 pub fn is_valid_mozhi_muthal(word: &str, left_context: Option<&str>) -> bool {
-    let nfc = normalize_nfc(word);
-    let Some(first_unit) = Letters::new(&nfc).next() else {
+    let nfc = fast_normalize_nfc(word);
+    is_valid_mozhi_muthal_nfc_inner(nfc.as_ref(), left_context, false)
+}
+
+#[inline]
+pub(crate) fn is_valid_mozhi_muthal_nfc(nfc_word: &str, left_nfc: Option<&str>) -> bool {
+    is_valid_mozhi_muthal_nfc_inner(nfc_word, left_nfc, true)
+}
+
+#[inline]
+fn is_valid_mozhi_muthal_nfc_inner(
+    nfc_ref: &str,
+    left_context: Option<&str>,
+    left_is_nfc: bool,
+) -> bool {
+    let Some(first_unit) = fast_first_unit_nfc(nfc_ref) else {
         return false;
     };
 
-    if is_independent_uyir(first_unit) {
+    if fast_is_independent_uyir_nfc(first_unit) {
         return true;
     }
-    let Ok(parts) = split_uyirmei(first_unit) else {
+    let Some((mei, uyir)) = fast_split_uyirmei_nfc(first_unit) else {
         return false;
     };
-    let mei = parts.mei.as_str();
-    let uyir = parts.uyir.as_str();
 
     if UNRESTRICTED_MUTHAL_MEI.contains(&mei) {
         return true;
@@ -265,10 +214,14 @@ pub fn is_valid_mozhi_muthal(word: &str, left_context: Option<&str>) -> bool {
         "ஞ்" => NJA_MUTHAL_VOWELS.contains(&uyir),
         "ங்" => {
             uyir == "அ"
-                && nfc == "ஙனம்"
+                && nfc_ref == "ஙனம்"
                 && left_context.is_some_and(|left| {
-                    let left_nfc = normalize_nfc(left);
-                    NGANAM_TRIGGERS.contains(&left_nfc.as_str())
+                    if left_is_nfc {
+                        NGANAM_TRIGGERS.contains(&left)
+                    } else {
+                        let left_nfc = fast_normalize_nfc(left);
+                        NGANAM_TRIGGERS.contains(&left_nfc.as_ref())
+                    }
                 })
         }
         _ => false,
@@ -277,36 +230,40 @@ pub fn is_valid_mozhi_muthal(word: &str, left_context: Option<&str>) -> bool {
 
 /// Sutras 107-108: Classical native Tamil word-final (*Mozhi-eetru*) phonotactic validator.
 pub fn is_valid_mozhi_eetru(word: &str) -> bool {
-    let nfc = normalize_nfc(word);
-    let Some(last_unit) = Letters::new(&nfc).last() else {
+    let nfc = fast_normalize_nfc(word);
+    is_valid_mozhi_eetru_nfc(nfc.as_ref())
+}
+
+#[inline]
+pub(crate) fn is_valid_mozhi_eetru_nfc(nfc_ref: &str) -> bool {
+    let Some(last_unit) = fast_last_unit_nfc(nfc_ref) else {
         return false;
     };
 
-    if is_independent_uyir(last_unit) {
+    if fast_is_independent_uyir_nfc(last_unit) {
         return true;
     }
-    if is_mei(last_unit) {
+    if fast_classify_quantity_nfc(last_unit) == LetterQuantity::Mei {
         return LEGAL_EETRU_MEI.contains(&last_unit);
     }
-    let Ok(parts) = split_uyirmei(last_unit) else {
+    let Some((mei, uyir)) = fast_split_uyirmei_nfc(last_unit) else {
         return false;
     };
-    if !is_native_mei(&parts.mei) {
+    if !fast_is_native_mei(mei) {
         return false;
     }
-    match parts.uyir.as_str() {
+    match uyir {
         "எ" => false,
-        "ஒ" => parts.mei == "ந்",
-        "ஔ" => matches!(parts.mei.as_str(), "க்" | "வ்"),
+        "ஒ" => mei == "ந்",
+        "ஔ" => matches!(mei, "க்" | "வ்"),
         _ => true,
     }
 }
 
 /// Sutra 205: Returns true if `word` is a short-vowel monosyllable ending in a single native pure consonant (`தனிக்குறில் முன் ஒற்று`).
 pub fn is_thanikkuril_otru(word: &str) -> bool {
-    let nfc = normalize_nfc(word);
-    let units: Vec<&str> = Letters::new(&nfc).collect();
-    units.len() == 2 && is_kuril(units[0]) && is_mei(units[1]) && is_native_mei(units[1])
+    let nfc = fast_normalize_nfc(word);
+    fast_is_thanikkuril_otru_nfc(nfc.as_ref())
 }
 
 /// Detect whether the join boundary between `first` and `second` has a non-Tamil scalar
@@ -316,20 +273,27 @@ pub fn has_boundary_barrier(first: &str, second: &str) -> bool {
         return true;
     }
 
-    let first_nfc = normalize_nfc(first);
-    let second_nfc = normalize_nfc(second);
+    let first_nfc = fast_normalize_nfc(first);
+    let second_nfc = fast_normalize_nfc(second);
 
-    let Some(last_unit) = Letters::new(&first_nfc).last() else {
+    let Some(last_unit) = fast_last_unit_nfc(first_nfc.as_ref()) else {
         return true;
     };
-    let Some(first_unit) = Letters::new(&second_nfc).next() else {
+    let Some(first_unit) = fast_first_unit_nfc(second_nfc.as_ref()) else {
         return true;
     };
 
-    if contains_joiner(last_unit) || contains_joiner(first_unit) {
+    if fast_contains_joiner(last_unit) || fast_contains_joiner(first_unit) {
         return true;
     }
 
-    classify_quantity(last_unit) == LetterQuantity::Other
-        || classify_quantity(first_unit) == LetterQuantity::Other
+    let q_last = fast_classify_quantity_nfc(last_unit);
+    if q_last == LetterQuantity::Other && classify_quantity(last_unit) == LetterQuantity::Other {
+        return true;
+    }
+    let q_first = fast_classify_quantity_nfc(first_unit);
+    if q_first == LetterQuantity::Other && classify_quantity(first_unit) == LetterQuantity::Other {
+        return true;
+    }
+    false
 }

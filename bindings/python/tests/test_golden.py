@@ -73,15 +73,54 @@ def test_golden():
         f"Python selected {selection.active_count} active golden vectors for profile {profile!r} "
         f"(excluded {selection.excluded_profile_count} active vectors requiring other profiles)."
     )
+    morphology_cases = []
     for case in cases:
-        if "expected_error" in case:
-            assert "expected" not in case, case["id"]
-            with pytest.raises(ValueError) as failure:
-                tamil.execute(vector_request(case))
-            assert str(failure.value) == case["expected_error"], case["id"]
+        if case["op"].startswith("morph_"):
+            morphology_cases.append(case)
         else:
-            assert "expected" in case, case["id"]
-            assert tamil.execute(vector_request(case)) == case["expected"], case["id"]
+            assert_golden_case(case)
+    if morphology_cases:
+        fixture_id = "morph_v01_fixture"
+        loaded = tamil.lexicon_load_pack(
+            _REPO_ROOT / "tests/fixtures/morph-v0.1/morph_v01_fixture.tlpack"
+        )
+        try:
+            assert [pack["pack_id"] for pack in loaded["loaded"]] == [fixture_id]
+            assert loaded["loaded"][0]["index_format_version"] == 2
+            for case in morphology_cases:
+                assert_golden_case(case)
+            print(f"Python executed {len(morphology_cases)} morphology golden vectors.")
+        finally:
+            tamil.lexicon_unload_pack(fixture_id)
+
+
+def assert_golden_case(case):
+    if "expected_error" in case:
+        assert "expected" not in case, case["id"]
+        with pytest.raises(ValueError) as failure:
+            tamil.execute(vector_request(case))
+        assert str(failure.value) == case["expected_error"], case["id"]
+    else:
+        assert "expected" in case, case["id"]
+        assert tamil.execute(vector_request(case)) == case["expected"], case["id"]
+
+
+def test_morphology_convenience_apis_match_dispatcher():
+    word = "\u0bae\u0bb0\u0bae\u0bcd"
+    request = {"word": word, "use_lexicon": False}
+    for operation in ("morph_stem", "morph_analyze", "morph_split_compound"):
+        assert getattr(tamil, operation)(**request) == tamil.execute(
+            {"op": operation, "input": request}
+        )
+    inflection = {
+        "lemma": word,
+        "pos": "noun",
+        "features": {"number": "plural", "case": "locative"},
+        "use_lexicon": False,
+    }
+    assert tamil.morph_generate(**inflection) == tamil.execute(
+        {"op": "morph_generate", "input": inflection}
+    )
 
 
 def test_tokenizer_convenience_api():

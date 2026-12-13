@@ -1,6 +1,8 @@
 # Morphology v0.1 Specification (`tamil-morph` — `senthamizh-v1`)
 
-**Status**: `specified` (Phase 11 planning complete & audited by Sol 6.2 Medium on `2026-12-01`; golden suite `tests/golden/morph_v01.jsonl` starts `"planned"` pending implementation, preactivation parity via `TAMIL_GOLDEN_INCLUDE_PLANNED=morph_v01.jsonl`, and owner-gated activation).
+**Status**: Standalone Rust foundations implemented. The public morphology
+operations and `tests/golden/morph_v01.jsonl` are planned. Preactivation parity
+and owner-reviewed activation follow public operation wiring.
 
 **Canonical SpecKit Package**:
 - Feature Specification: [specs/026-tamil-morph/spec.md](../../specs/026-tamil-morph/spec.md)
@@ -44,3 +46,281 @@
 - **University of Madras**, *Tamil Lexicon* (1924–1936), Conjugation Table (Classes `1`–`12` + `13` Irregulars).
 - **Thomas Lehmann (1993)**, *A Grammar of Modern Tamil* (2nd ed., Pondicherry Institute of Linguistics and Culture, `§§1.1–1.62`, `§§2.54–2.81`, `§§3.8–3.48`).
 - **ThamizhiMorph** (K. Sarveswaran, G. Dias & M. Butt, 2021, *Machine Translation*, Springer) — computational Tamil paradigm reference & SL literary parity cross-check.
+- **M. Raghava Iyengar (1958)**, *Vinaittiripu Vilakkam*, printed pp. 49–91, provides
+  lemma-level class evidence. The verb table gives page and entry locators where
+  used. The checked PDF has SHA-256
+  `9b96e01431f102ab42de33d914c31899a3fceb7a82254faf1f4cce1d7baaf3c3`.
+  [Digitized edition](https://commons.wikimedia.org/wiki/File:வினைத்திரிபு_விளக்கம்.pdf)
+
+## Foundation acceptance
+
+- Standalone tests exercise the Graul-family/Madras crosswalk, the shared
+  classical case and pronoun inventories, and *Chariyai* references. The
+  `class1a` and `class5c` style tags are toolkit identifiers for distinct rows
+  in the crosswalk.
+- The clitic peeler enumerates host- and chain-licensed candidates. Its caller
+  supplies the host category and accepts candidates after checking the
+  reconstructed host. An inserted glide or doubled coda supplies its own
+  sandhi span, sharing the following clitic's first written unit. Consonant
+  fusion and restored short `உ` share a unit with the preceding host instead.
+  The tests assert the clitic and verb-class portions of the planned vectors
+  and use a synthetic v2 pack mounted by the production `PackRegistry`.
+- The 30 foundation rows carry scalar-escaped inputs, sourced expectations, and
+  Rust-oracle-checked written-unit spans where present. These rows will need
+  execution through the four public operations before the suite can be activated.
+
+## Stemming fixtures (T013)
+
+The 85 added planned rows cover 70 shared literary Tamil, six Tamil Nadu,
+and nine Sri Lankan cases. They exercise 72 pack-free and 13 pack-backed
+inputs, including inflections, protected roots, Grantha loanwords, canonical
+normalization, joiner preservation, and the UTF-8 input limit.
+
+The fixtures list stripped suffixes from outermost to innermost and omit
+stem-internal alternations. The ablative `வீட்டிலிருந்து` lists `இருந்து`
+followed by `இல்`. The dative `ராஜாவுக்கு` lists `உக்கு`.
+
+The T014 fixture runner needs synthetic v2 pack noun entries for `மரம்`,
+`ராஜா`, `கை`, `பூ`, `கல்`, `கூடு`, `கக்கூசு`, `தொறவல்`, `கதிரை`,
+`குசினி`, and `கந்தோர்`. Seed the verb `மினுக்கு` with Graul family `3`
+and `ஒதுங்கு` as a verb with no pack class tag. The regional source attests
+the latter headword and POS, and the class 3 past suffix is inferred.
+
+## Standalone Rust stemming
+
+The private `tamil-morph` crate exposes `morph_stem` under every feature
+configuration. The standalone runner reads the 93 stem rows from the shared
+planned fixture file and mounts a synthetic v2 `.tlpack` for pack-backed
+rows. It compares the complete typed result or the exact error message.
+The unknown-profile row checks the string-to-enum boundary in the runner.
+
+The selector uses closed-class and curated paradigms, bounded clitic and
+inflection recovery, and optional exact POS evidence from `LexiconStore`.
+It ranks structural evidence across parts of speech before comparing
+individual suffix matches. A tie between distinct inferred lemmas leaves
+the input unchanged when neither reading has stronger evidence.
+Weak verbal endings require lexical or curated evidence when the ending
+alone would also strip common nouns. Dispatcher and binding verification,
+corpus benchmarks, and suite activation remain later milestones.
+
+## Nominal analysis fixtures
+
+T017 adds 80 planned `morph_analyze` rows with 98 expected readings. The
+rows cover all eight Vetrumai case numbers, modern case tags, Tamil Nadu and
+Sri Lankan witnesses, classical pronoun obliques, Grantha loanwords, bound
+postpositions, and chains of up to three clitics. The pack-backed cases can
+reuse the eleven synthetic noun entries listed for T014.
+
+The fixtures rank Case 7 locative before the analysis-only Case 5 reading
+of `இல்` when both are licensed. They rank the modern `நான்` before
+classical `யான்` for shared forms and use case number to break the tie
+between the two `மக்களே` readings. The new rows record vowel fusion at
+oblique and chariyai boundaries. They report short-`உ` elision separately
+at lexical stem or postposition boundaries where applicable.
+
+The T011 `வீட்டிலுமா` fixture includes the secondary Case 5 analysis of
+`இல்`, aligned with the same written-unit spans and surface slices as its
+Case 7 locative reading.
+
+The standalone Rust runner checks the typed payload and written-unit
+alignment for the 80 T017 rows and seven nominal T011 rows. Its `analyze`
+feature-gated runtime test mounts the synthetic noun pack and compares
+complete `morph_analyze` results, including the UTF-8 byte limit.
+
+`tamil_morph::morph_analyze` is available with the `analyze` feature. The
+entry point normalizes the input, handles passthrough, and ranks nominal
+and verbal candidates under shared search and lexicon lookup budgets. Its
+segment coordinates refer to the returned surface.
+
+Eight T017 pronoun rows now include the Nannūl 247 oblique trace licensed by
+the compiled Punarchi table. The runtime comparison checks those traces and
+the T011 `இல்` secondary reading against the public analyzer.
+
+## Verbal analysis fixtures
+
+The Rust runner compares complete public results for 155 verbal rows,
+including 140 new T021 rows and 15 from T011. They cover the 12 regular
+Madras classes, 10 declared irregular roots, all 11 construction variants,
+and Tamil Nadu and Sri Lankan witnesses. Pack-backed rows mount a synthetic
+v2 registry and check that coarse family evidence preserves missing subclass
+metadata. Auxiliary analyses require a licensed complement and at most two
+auxiliary links. Participial nouns share the nominal case and clitic machinery.
+
+The combined analyzer retains independently supported readings across parts
+of speech. The `அறத்தான்` fixture contains both the curated infinitive of
+`அறு` with `தான்` and the classical instrumental of `அறம்`. The suite stays
+planned for dispatcher and binding parity.
+
+## Compound splitting fixtures
+
+The `compound` feature exposes `tamil_morph::morph_split_compound` without
+requiring `analyze`. The 44 fixtures exercise both pack-free reconstruction
+and exact evidence from a synthetic v2 pack. Recursion can split either
+constituent and stays within the requested constituent count, capped at four.
+An output cap or exhausted work budget sets `truncated`.
+
+Where complete lexicon-backed splits are available, they take precedence
+over partial or unverified splits. The splitter reports original NFC
+written-unit and byte spans, including shared units at fused boundaries.
+The `மலர்க்கொத்து` split projects to byte 12, unit 3. A downstream line
+breaker still applies Tamil line-breaking rules to that position.
+
+The splitter skips recursive paths where a length-changing outer sandhi
+prevents mapping a constituent back to the original text. For rightmost
+constituents, an independently licensed plural stays attached to its noun,
+including when a case or clitic follows it. A mounted pack can distinguish
+an attested noun ending in `ஐ` from a bare accusative reading.
+
+## Forward generation fixtures
+
+The planned suite includes 68 successful requests and 10 validation errors.
+It covers all eight nominal cases, TN and SL pronouns, and all 12 regular
+verb subclasses. The analyzer preflight checks that each expected primary
+form has a compatible lemma and feature bundle within its top five results.
+
+The standalone Rust `generate` feature exposes
+`tamil_morph::morph_generate`. Results carry NFC byte and written-unit
+spans for the primary form. For singular nouns with a strong oblique
+stem, the literary dative defaults to `-இற்கு` with `-உக்கு` as an
+alternative. The plural dative uses the reverse order. An explicit verb
+subclass selects among the lemma's curated paradigms. For an unlisted
+lemma without supporting pack evidence, an explicit compatible subclass
+is reported with `rule_inferred` provenance.
+
+Generation accepts bound `உடன்` as a postposition. For a compatible
+oblique host, the analyzer represents that same attachment as Case 3
+sociative with `உடன்` as the case segment. A caller comparing request
+and analysis metadata must account for that representation.
+
+The stem round-trip property covers the declared unambiguous domain. It
+excludes participial nouns, standalone bound postpositions, and
+`புத்தகத்தைத்தான்`, for which the stemmer currently selects the competing
+host `புத்தகத்தை`. The analyzer property covers those forms as well.
+
+## Release-mode performance baseline (T033)
+
+Observed on Windows x86-64 with an AMD Ryzen 5 7640HS and Rust 1.95.0.
+The pinned literary corpora contain 24 words for stemming and analysis
+and 16 for compound splitting, each at most 64 UTF-8 bytes. The adversarial
+corpus contains four inputs of 252–256 UTF-8 bytes. The mounted run uses a
+real synthetic v2 pack. The table reports the first release-mode measurement.
+
+| Operation | Pack-free | Mounted pack | Adversarial |
+| --- | ---: | ---: | ---: |
+| Stem throughput | 6,022.4 words/s | 8,403.8 words/s | 2,288.4 words/s |
+| Stem median | 117.50 µs | 96.90 µs | 639.50 µs |
+| Analyze p95 | 528.10 µs | 528.70 µs | 1,326.20 µs |
+| Split compound p95 | 8,536.20 µs | 8,679.90 µs | 2,036,374.60 µs |
+
+Each literary mode measured 120,000 stem calls, 9,600 analysis calls, and
+3,200 compound calls. The adversarial runs measured 2,000, 400, and 20 calls
+respectively. Compound splitting disclosed truncation on three of the four
+adversarial inputs and peaked at 2,124,855.70 µs.
+
+Analysis met the 1 ms literary p95 target. Stem throughput and compound
+splitting missed their SC-005 targets. The benchmark reports these deficits
+and retains the pinned corpus for follow-up measurements.
+
+## Optimized performance (T039)
+
+The Rust stemmer reuses borrowed NFC written units and precomputed suffix
+matches. Compound splitting reuses these primitives through light stemming
+and direct written-unit alignment. Punarchi verifies inverse proposals with
+the existing forward rules and ranks only branches that reproduce the
+requested surface. The request budgets and pinned benchmark corpora are the
+same as in the baseline.
+
+The optimized candidate reproduced 2,478 saved dispatcher outputs for
+stemming, analysis, and compound splitting across pack-free and mounted
+modes. All six Cargo feature combinations passed tests and Clippy. The
+Punarchi suite passed, and the Unicode and release-file checks passed on
+`master`. The independent optimization review could not run because the
+requested review model had reached its quota.
+
+The final single-threaded release run on the same Windows host passed all
+four structural benchmark tests. It used the same corpora and sample
+counts listed above. The timings below were measured in `master` with the
+same morphology and Punarchi source as the candidate.
+
+| Operation | Pack-free | Mounted pack | Adversarial |
+| --- | ---: | ---: | ---: |
+| Stem throughput | 33,707.5 words/s | 21,958.9 words/s | 17,177.1 words/s |
+| Stem median | 26.00 µs | 39.40 µs | 70.80 µs |
+| Analyze p95 | 383.80 µs | 659.20 µs | 1,568.60 µs |
+| Split compound p95 | 2,695.70 µs | 2,647.70 µs | 211,786.60 µs |
+
+Compound splitting disclosed truncation on three of the four adversarial
+inputs and peaked at 226,551.80 µs. Stemming and analysis met their literary
+SC-005 targets in both pack modes in that run. Compound p95 was above the
+1 ms literary target. Per-word measurements identified recursive inverse
+Punarchi verification as a source of compound latency.
+
+### Inverse verification and compound latency follow-up
+
+Inverse Punarchi now probes the existing forward rules before constructing
+full traces, and compound splitting reuses request-local intermediates.
+The saved comparisons exposed missing dative increments after pronoun
+reduction. Running Stage 2 on Stage 1's output restored the readings.
+The corrected implementation matched 2,163 saved Punarchi responses and
+2,478 saved morphology responses exactly. The Rust candidate passed 457
+planned morphology vectors and 40,551 active vectors. The Punarchi and
+morphology suites passed, including the new stage-order regression and the
+10,000-case properties. Clippy passed for both crates.
+
+The corrected single-threaded release run measured the following against
+the pinned corpora.
+
+| Operation | Pack-free | Mounted pack |
+| --- | ---: | ---: |
+| Stem throughput | 39,220.2 words/s | 28,296.4 words/s |
+| Stem median | 21.50 µs | 30.80 µs |
+| Analyze p95 | 606.60 µs | 527.60 µs |
+| Compound p95 | 987.20 µs | 936.80 µs |
+
+Four subsequent compound-only runs measured pack-free p95 values of
+1,042.30, 1,282.50, 1,026.10, and 949.90 µs. The mounted values were
+922.20, 958.90, 936.80, and 939.10 µs. The full run met SC-005. Pack-free
+compound splitting remains close enough to the 1 ms target that three
+repeat runs exceeded it.
+
+### Compound latency margin
+
+Compound splitting now ranks borrowed candidates before building public
+results and shares repeated constituent data within each request. Inverse
+Punarchi checks candidate boundaries before constructing full rule traces.
+
+The final single-threaded release run met all SC-005 thresholds on the
+pinned corpora.
+
+| Operation | Pack-free | Mounted pack |
+| --- | ---: | ---: |
+| Stem throughput | 33,260.2 words/s | 24,873.8 words/s |
+| Analyze p95 | 373.10 µs | 536.30 µs |
+| Compound p95 | 888.80 µs | 842.20 µs |
+
+In two alternating baseline/final comparisons, pack-free p95 moved from
+681.50 to 520.50 µs and from 670.30 to 553.70 µs. Mounted p95 moved from
+742.00 to 593.10 µs and from 775.80 to 586.90 µs. Four further compound-only
+runs measured 501.30–509.30 µs pack-free and 574.20–603.80 µs mounted.
+The full compound run reported truncation in three of four adversarial
+inputs. Timing varied with host conditions. The performance target is the
+pinned literary corpus measured in release mode.
+
+The final candidate's Rust dispatcher passed all 457 planned morphology
+vectors and 40,551 active vectors. It matched 2,163 saved Punarchi and 2,478
+saved morphology responses exactly. The morphology suite remains planned
+for owner review.
+
+The candidate's independent full release run also passed SC-005. Stem
+throughput was 34,286.4 words/s pack-free and 24,579.5 words/s mounted,
+with medians of 25.60 and 36.20 µs. Analyze p95 was 378.40 and 505.90 µs.
+Compound p95 was 734.60 and 789.10 µs. The adversarial compound p95 was
+34,978.60 µs, with three of four inputs disclosing truncation.
+
+With the final sources and rebuilt bindings, Rust, Python, Node WASM,
+browser-target WASM, and Dart each passed the same 457 planned morphology
+vectors. The candidate passed 403 Rust workspace tests with two skips,
+plus doctests. Python passed 34 tests, Node and browser-target WASM passed
+41,043 with one skip, and Dart passed 41,039. The source Unicode, fixture
+schema, and release-file checks passed. The release-policy check still
+reports the unpublished morphology dependency pending T041.

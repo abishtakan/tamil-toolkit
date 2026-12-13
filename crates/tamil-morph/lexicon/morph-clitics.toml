@@ -1,0 +1,107 @@
+[metadata]
+profile = "senthamizh-v1"
+version = "0.1"
+license = "Apache-2.0"
+sources = [
+  "Thomas Lehmann (1993), A Grammar of Modern Tamil, 2nd ed., Pondicherry Institute of Linguistics and Culture, §§2.54-2.81",
+  "Pavananti Munivar, Nannul Collatikaram / Itaiyiyal (Arumuka Navalar Kandigaiyurai, TVA bookid=6)",
+  "Harold F. Schiffman (1999), A Reference Grammar of Spoken Tamil, §7.8 (independent witness for the -taan + -ee sequence)",
+  "K. Sarveswaran, G. Dias & M. Butt (2021), ThamizhiMorph, Machine Translation (Springer)"
+]
+
+# Host- and chain-licensed clitics for literary Senthamizh (senthamizh-v1).
+# Layering forms an acyclic graph (max 3 clitics stacked right-to-left):
+#   inner focus/scalar (மட்டும், கூட, ஆவது, தான்)
+#   -> conjunctive/emphatic/interrogative (உம், ஏ, ஓ, ஆ)
+#   -> outer reportative (ஆம்)
+# Neutral morphological tags avoid over-committing unresolved discourse sense in isolation.
+
+[[clitic]]
+id = "clitic_mattum"
+form = "மட்டும்"
+tag = "mattum"
+allowed_hosts = ["noun", "pronoun", "participial_noun", "adverb", "postposition", "numeral"]
+allowed_inner_clitics = []
+takes_glide = false
+analysis_only = false
+source_ref = "Lehmann 1993 §§2.54, 2.73, 2.81"
+
+[[clitic]]
+id = "clitic_kuuda"
+form = "கூட"
+tag = "kuuda"
+allowed_hosts = ["noun", "pronoun", "verb_nonfinite", "participial_noun", "adverb", "postposition", "numeral"]
+allowed_inner_clitics = []
+takes_glide = false
+analysis_only = false
+source_ref = "Lehmann 1993 §§2.54, 2.74, 2.81"
+
+[[clitic]]
+id = "clitic_aavatu"
+form = "ஆவது"
+tag = "aavatu"
+allowed_hosts = ["noun", "pronoun", "participial_noun", "adverb", "postposition", "numeral"]
+allowed_inner_clitics = []
+takes_glide = true
+analysis_only = false
+source_ref = "Lehmann 1993 §§2.75-2.79, 2.81"
+
+[[clitic]]
+id = "clitic_taan"
+form = "தான்"
+tag = "taan"
+allowed_hosts = ["noun", "pronoun", "verb_finite", "verb_conditional", "verb_nonfinite", "participial_noun", "adverb", "postposition", "numeral"]
+allowed_inner_clitics = ["clitic_mattum"]
+takes_glide = false
+analysis_only = false
+source_ref = "Lehmann 1993 §§2.3, 2.54, 2.71, 2.81 (distinct from the anaphoric pronoun தான்)"
+
+[[clitic]]
+id = "clitic_um"
+form = "உம்"
+tag = "um"
+allowed_hosts = ["noun", "pronoun", "verb_conditional", "verb_nonfinite", "participial_noun", "adverb", "postposition", "numeral"]
+allowed_inner_clitics = ["clitic_mattum"]
+takes_glide = true
+analysis_only = false
+source_ref = "Lehmann 1993 §§2.55-2.60, 2.81; Nannul Itaiyiyal (distinct from finite/relative -உம்)"
+
+[[clitic]]
+id = "clitic_ee"
+form = "ஏ"
+tag = "ee"
+allowed_hosts = ["noun", "pronoun", "verb_finite", "verb_conditional", "verb_nonfinite", "participial_noun", "adverb", "postposition", "numeral"]
+allowed_inner_clitics = ["clitic_taan", "clitic_mattum", "clitic_um", "clitic_aavatu"]
+takes_glide = true
+analysis_only = false
+source_ref = "Lehmann 1993 §§2.67-2.70, 2.81; Schiffman 1999 §7.8 (focus -தான் followed by -ஏ)"
+
+[[clitic]]
+id = "clitic_oo"
+form = "ஓ"
+tag = "oo"
+allowed_hosts = ["noun", "pronoun", "verb_finite", "verb_conditional", "verb_nonfinite", "participial_noun", "adverb", "postposition", "numeral"]
+allowed_inner_clitics = ["clitic_taan", "clitic_mattum", "clitic_um", "clitic_kuuda", "clitic_aavatu"]
+takes_glide = true
+analysis_only = false
+source_ref = "Lehmann 1993 §§2.61-2.66, 2.81"
+
+[[clitic]]
+id = "clitic_aa"
+form = "ஆ"
+tag = "aa"
+allowed_hosts = ["noun", "pronoun", "verb_finite", "verb_conditional", "verb_nonfinite", "participial_noun", "adverb", "postposition", "numeral"]
+allowed_inner_clitics = ["clitic_um", "clitic_taan", "clitic_mattum", "clitic_kuuda", "clitic_aavatu"]
+takes_glide = true
+analysis_only = false
+source_ref = "Lehmann 1993 §§2.54, 2.55, 2.72, 2.81 (interrogative; வீட்டிலுமா is a constructed chain fixture)"
+
+[[clitic]]
+id = "clitic_aam"
+form = "ஆம்"
+tag = "reportative_aam"
+allowed_hosts = ["noun", "pronoun", "verb_finite", "verb_conditional", "participial_noun", "adverb", "postposition", "numeral"]
+allowed_inner_clitics = ["clitic_taan", "clitic_ee", "clitic_oo", "clitic_um", "clitic_mattum", "clitic_kuuda", "clitic_aavatu"]
+takes_glide = true
+analysis_only = false
+source_ref = "Lehmann 1993 §§2.80-2.81 (sentence-final reportative; the bare infinitive is excluded here)"

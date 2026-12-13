@@ -98,13 +98,13 @@ A flat `stem + sandhi + idainilai + vikuti` template cannot model modern literar
 7. **`imperative` & `optative`**:
    - Affirmative imperative (`படி`, `படியுங்கள்`, `வாருங்கள்`), negative imperative (`படிக்காதே`, `படிக்காதீர்கள்`), optative *Viyaṅkōḷ* (`வாழ்க`, `வருக`, `படிக்கட்டும்`).
 8. **`modal_aaku` & `defective`**:
-   - Modal `infinitive + ஆம்` (`படிக்கலாம்` = `படி` + `inf` + `ஆகும் → ஆம்` modal permissive/possibility — explicitly scoped and distinct from reportative clitic `-ஆம்`!).
+   - Analyze the modern modal as `infinitive + லாம்`, for example `படிக்க + லாம்`. The historical analysis has an infinitive in `-அல்` followed by `ஆகும்`. The reportative clitic has its own entry. [Schiffman, *Tamil modal verbs and their sources*, item 1](https://ccat.sas.upenn.edu/~haroldfs/dravling/modals/tammodals.html)
    - Frequent defective literary forms (`உள்ளது`, `உள்ளன`, `இல்லை`, `வேண்டும்`, `வேண்டாம்`, `அல்ல`).
 9. **`auxiliary_chain`** (bounded `<= 2` non-final auxiliary links):
    - Each non-final link enforces its **licensed complement form**, while only the final auxiliary carries outer inflection (finite/non-finite/participial/clitic):
      - `AvP + கொள்` + `AvP + இரு` + finite: `படித்துக்கொண்டிருக்கிறான்` = `[படி (AvP: படித்து)] + [கொள் (AvP: கொண்டு)] + [இரு (pres 3sg.masc: இருக்கிறான்)]`
      - `AvP + விடு` (`செய்துவிட்டான்`), `AvP + இரு` (`படித்திருக்கிறான்`), `AvP + போ/வா/வை/பார்/கொடு`
-     - `Infinitive + படு` (passive: `எழுதப்பட்டது`, `செய்யப்படும்`), `Infinitive + ஆகு` (`படிக்கலாம்`).
+     - `Infinitive + படு` (passive: `எழுதப்பட்டது`, `செய்யப்படும்`). The contracted permissive `லாம்` uses the `modal_aaku` construction above.
 
 ---
 

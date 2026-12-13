@@ -4,13 +4,27 @@ use crate::context::{
     AlterationKind, ContextSubtype, DerivationStep, GrammaticalRelation, LexicalClass,
     PunarchiContext,
 };
-use crate::phonology::{
-    classify_ugaram, homorganic_nasal, is_independent_uyir, is_vallinam_initial_unit, unit_mei,
-    unit_vowel, UgaramClass,
+use crate::fast_tamil::{
+    fast_classify_ugaram_nfc, fast_compose_uyirmei_nfc, fast_first_unit_nfc,
+    fast_is_independent_uyir_nfc, fast_last_unit_nfc, fast_split_uyirmei_nfc, fast_unit_mei_nfc,
+    fast_unit_vowel_nfc, FastLetters,
 };
-use crate::pipeline::BoundaryState;
+use crate::phonology::{homorganic_nasal, is_vallinam_initial_unit, UgaramClass};
+use crate::pipeline::{BoundaryState, EvalState, RelationTrack, SmallStates};
 use crate::tables;
-use tamil_core::{compose_uyirmei, split_uyirmei, Letters};
+
+/// Fast borrowed check whether Stage 3A can fire on a plain `(first, second)` boundary (`is_chariyai_attu == false`).
+#[inline]
+pub(crate) fn stage_3a_might_apply(first: &str, second: &str, context: &PunarchiContext) -> bool {
+    matches!(
+        (first, second),
+        ("விண்", "அத்து") | ("செல்", "உழி") | ("சார்", "உழி")
+    ) || (second == "ஙனம்" && matches!(first, "யா" | "ஆ" | "ஈ" | "ஊ"))
+        || (context.poetic
+            && first == "ஆ"
+            && context.lexical_class == Some(LexicalClass::Demonstrative))
+        || tables::in_closed_class("deictic_interrogative_clitics", first)
+}
 
 /// Stage 3A Overrides (`252` `அத்தின் அகரம்`, `163` demonstratives/interrogatives + `106` `ஙனம்` + `R163.4` non-udambadumei `வ்`).
 ///
@@ -19,15 +33,21 @@ pub fn apply_stage_3a(
     state: BoundaryState,
     context: &PunarchiContext,
 ) -> Option<Vec<BoundaryState>> {
-    let l_owned = state.left.clone();
-    let r_owned = state.right.clone();
-    let l = l_owned.as_str();
-    let r = r_owned.as_str();
+    apply_stage_3a_inner(state, context).ok()
+}
+
+#[allow(clippy::result_large_err)]
+pub(crate) fn apply_stage_3a_inner(
+    state: BoundaryState,
+    context: &PunarchiContext,
+) -> Result<Vec<BoundaryState>, BoundaryState> {
+    let l = state.left.as_str();
+    let r = state.right.as_str();
 
     // 1. Sutra 252 (`அத்தின் அகரம்`): `அ`-final + `அத்து` (`is_chariyai_attu`) -> drop initial `அ` of `அத்து` BEFORE `162`!
     if state.flags.is_chariyai_attu && r == "அத்து" {
-        let last_l = Letters::new(l).last().unwrap_or("");
-        if unit_vowel(last_l).as_deref() == Some("அ") {
+        let last_l = fast_last_unit_nfc(l).unwrap_or("");
+        if fast_unit_vowel_nfc(last_l) == Some("அ") {
             let mut s = state;
             let before = format!("{} + அத்து", s.left);
             s.right = "த்து".to_owned();
@@ -40,7 +60,7 @@ pub fn apply_stage_3a(
                 before,
                 after,
             });
-            return Some(vec![s]);
+            return Ok(vec![s]);
         }
     }
 
@@ -48,9 +68,9 @@ pub fn apply_stage_3a(
     if matches!((l, r), ("விண்", "அத்து") | ("செல்", "உழி") | ("சார்", "உழி"))
     {
         let mut s = state;
-        let new_left = format!("{l}வ்");
-        let before = format!("{l} + {r}");
-        let after = format!("{new_left} + {r}");
+        let new_left = format!("{}வ்", s.left);
+        let before = format!("{} + {}", s.left, s.right);
+        let after = format!("{new_left} + {}", s.right);
         s.steps.push(DerivationStep {
             sutra: 163,
             rule_id: "nannool_163_non_udambadumei_v".to_owned(),
@@ -61,15 +81,15 @@ pub fn apply_stage_3a(
         });
         s.left = new_left;
         s.flags.suppress_205 = true;
-        return Some(vec![s]);
+        return Ok(vec![s]);
     }
 
     // 3. Sutra 106 & R163.4: `யா/ஆ/ஈ/ஊ + ஙனம் -> யாங்ஙனம் / ஆங்ஙனம் / ...`.
     if r == "ஙனம்" && matches!(l, "யா" | "ஆ" | "ஈ" | "ஊ") {
         let mut s = state;
-        let new_left = format!("{l}ங்");
-        let before = format!("{l} + {r}");
-        let after = format!("{new_left} + {r}");
+        let new_left = format!("{}ங்", s.left);
+        let before = format!("{} + {}", s.left, s.right);
+        let after = format!("{new_left} + {}", s.right);
         s.steps.push(DerivationStep {
             sutra: 163,
             rule_id: "nannool_163_deictic_geminate".to_owned(),
@@ -79,22 +99,22 @@ pub fn apply_stage_3a(
             after,
         });
         s.left = new_left;
-        return Some(vec![s]);
+        return Ok(vec![s]);
     }
 
     // 4. Sutra 163.3 (poetic): lengthened demonstrative `ஆ` + vowel -> prose `வ்` (162) + poetic `ய்` (`ஆ + இடை -> ஆயிடை`).
-    let r_first = Letters::new(r).next().unwrap_or("");
+    let r_first = fast_first_unit_nfc(r).unwrap_or("");
     if context.poetic
         && l == "ஆ"
         && context.lexical_class == Some(LexicalClass::Demonstrative)
-        && is_independent_uyir(r_first)
+        && fast_is_independent_uyir_nfc(r_first)
     {
         let primary =
-            insert_udambadumei(state.clone(), "வ்", "nannool_162_udambadumei_v", false, 25);
+            insert_udambadumei_boundary(state.clone(), "வ்", "nannool_162_udambadumei_v", false, 25);
         let mut s = state;
         let new_left = "ஆய்".to_owned();
-        let before = format!("{l} + {r}");
-        let after = format!("{new_left} + {r}");
+        let before = format!("{} + {}", s.left, s.right);
+        let after = format!("{new_left} + {}", s.right);
         s.steps.push(DerivationStep {
             sutra: 163,
             rule_id: "nannool_163_poetic_aa_y".to_owned(),
@@ -107,7 +127,7 @@ pub fn apply_stage_3a(
         s.optional_variant = true;
         s.poetic = true;
         s.priority_rank = 55;
-        return Some(vec![primary, s]);
+        return Ok(vec![primary, s]);
     }
 
     // 5. Sutra 163 (`அ, இ, உ, எ` demonstratives/interrogatives) + Sutra 106 (`ஙனம்`):
@@ -115,11 +135,11 @@ pub fn apply_stage_3a(
     //    - Before `ஙனம்` -> Sutra 106 (`அங்ஙனம்`, `இங்ஙனம்`, `உங்ஙனம்`, `எங்ஙனம்`).
     //    - Before any other consonant (`க, ச, த, ப, ஞ, ந, ம, வ`) -> geminate that initial consonant (`அக்குதிரை`, `எஞ்ஞாலம்`).
     if tables::in_closed_class("deictic_interrogative_clitics", l) {
-        if is_independent_uyir(r_first) || unit_mei(r_first).as_deref() == Some("ய்") {
+        if fast_is_independent_uyir_nfc(r_first) || fast_unit_mei_nfc(r_first) == Some("ய்") {
             let mut s = state;
-            let new_left = format!("{l}வ்");
-            let before = format!("{l} + {r}");
-            let after = format!("{new_left} + {r}");
+            let new_left = format!("{}வ்", s.left);
+            let before = format!("{} + {}", s.left, s.right);
+            let after = format!("{new_left} + {}", s.right);
             s.steps.push(DerivationStep {
                 sutra: 163,
                 rule_id: "nannool_163_deictic_v".to_owned(),
@@ -129,14 +149,14 @@ pub fn apply_stage_3a(
                 after,
             });
             s.left = new_left;
-            return Some(vec![s]);
+            return Ok(vec![s]);
         }
-        if let Some(rm) = unit_mei(r_first) {
+        if let Some(rm) = fast_unit_mei_nfc(r_first) {
             let mut s = state;
-            let new_left = format!("{l}{rm}");
-            let before = format!("{l} + {r}");
-            let after = format!("{new_left} + {r}");
-            let (sutra, rule_id) = if r == "ஙனம்" {
+            let new_left = format!("{}{rm}", s.left);
+            let before = format!("{} + {}", s.left, s.right);
+            let after = format!("{new_left} + {}", s.right);
+            let (sutra, rule_id) = if s.right == "ஙனம்" {
                 (106, "nannool_106_mozhi_muthal_nga_bound")
             } else {
                 (163, "nannool_163_deictic_geminate")
@@ -150,11 +170,11 @@ pub fn apply_stage_3a(
                 after,
             });
             s.left = new_left;
-            return Some(vec![s]);
+            return Ok(vec![s]);
         }
     }
 
-    None
+    Err(state)
 }
 
 /// Attested Sutra 183 *Vetrumai* non-doubling pair exceptions (`நாடுகிழவோன்`, `காடகம்`, `மிடறணியல்`).
@@ -171,6 +191,16 @@ const SUTRA_183_ALVAZHI_DOUBLERS: &[(&str, &str)] = &[
     ("வெளிறு", "பனை"),
 ];
 
+#[inline]
+pub(crate) fn is_sutra_183_vetrumai_exception(first: &str, second: &str) -> bool {
+    SUTRA_183_VETRUMAI_EXCEPTIONS.contains(&(first, second))
+}
+
+#[inline]
+pub(crate) fn is_sutra_183_alvazhi_doubler(first: &str, second: &str) -> bool {
+    SUTRA_183_ALVAZHI_DOUBLERS.contains(&(first, second))
+}
+
 /// Stage 1C (Sutra 183): Pre-elision `டு/று -> ட்டு/ற்று` doubling on Nedil/Uyir-thodar Kurriyalugaram.
 ///
 /// Must execute before Stage 3 (`164` elision and `165` Valimigal) and unlocks `force_165 = true` per Sutra 182.
@@ -180,21 +210,23 @@ pub fn apply_stage_1c(state: BoundaryState, context: &PunarchiContext) -> Vec<Bo
     {
         return vec![state];
     }
-    let ugaram = classify_ugaram(&state.left);
+    if !(state.left.ends_with("டு") || state.left.ends_with("று")) {
+        return vec![state];
+    }
+    let doubled_tail = if state.left.ends_with("டு") {
+        "ட்டு"
+    } else {
+        "ற்று"
+    };
+    let tail_len = if state.left.ends_with("டு") {
+        "டு".len()
+    } else {
+        "று".len()
+    };
+    let ugaram = fast_classify_ugaram_nfc(&state.left);
     if !matches!(ugaram, UgaramClass::NedilThodar | UgaramClass::UyirThodar) {
         return vec![state];
     }
-
-    let left_src = state.left.clone();
-    let units: Vec<&str> = Letters::new(&left_src).collect();
-    let Some(&last) = units.last() else {
-        return vec![state];
-    };
-    let doubled_tail = match last {
-        "டு" => "ட்டு",
-        "று" => "ற்று",
-        _ => return vec![state],
-    };
 
     let rel = context.effective_relation();
     let is_vetrumai_exc =
@@ -204,7 +236,7 @@ pub fn apply_stage_1c(state: BoundaryState, context: &PunarchiContext) -> Vec<Bo
 
     let make_doubled =
         |mut s: BoundaryState, req_ctx: Option<String>, rank: u32| -> BoundaryState {
-            let prefix: String = units[..units.len() - 1].concat();
+            let prefix = &s.left[..s.left.len() - tail_len];
             let new_left = format!("{prefix}{doubled_tail}");
             let before = format!("{} + {}", s.left, s.right);
             let after = format!("{new_left} + {}", s.right);
@@ -259,47 +291,66 @@ pub fn apply_stage_3c_vowel_final(
     state: BoundaryState,
     context: &PunarchiContext,
 ) -> Vec<BoundaryState> {
-    let left_src = state.left.clone();
-    let right_src = state.right.clone();
-    let left_units: Vec<&str> = Letters::new(&left_src).collect();
-    let right_units: Vec<&str> = Letters::new(&right_src).collect();
-    let (Some(&last_l), Some(&first_r)) = (left_units.last(), right_units.first()) else {
-        return vec![state];
-    };
+    let mut track = RelationTrack::default();
+    apply_stage_3c_vowel_final_eval::<true>(EvalState::from_boundary(state), context, &mut track)
+        .into_boundary_vec()
+}
 
-    let Some(final_vowel) = unit_vowel(last_l) else {
-        return vec![state];
+pub(crate) fn apply_stage_3c_vowel_final_eval<const TRACE: bool>(
+    mut es: EvalState,
+    context: &PunarchiContext,
+    track: &mut RelationTrack,
+) -> SmallStates {
+    let Some(last_l) = fast_last_unit_nfc(&es.s.left) else {
+        return SmallStates::One(es);
+    };
+    let last_l_len = last_l.len();
+    let is_single_unit = last_l_len == es.s.left.len();
+    let Some(final_vowel) = fast_unit_vowel_nfc(last_l) else {
+        return SmallStates::One(es);
+    };
+    let last_l_split = fast_split_uyirmei_nfc(last_l);
+
+    let Some(first_r) = fast_first_unit_nfc(&es.s.right) else {
+        return SmallStates::One(es);
+    };
+    let first_r_is_uyir = fast_is_independent_uyir_nfc(first_r);
+    let right_mei_opt = fast_unit_mei_nfc(first_r);
+    let first_r_is_vallinam = is_vallinam_initial_unit(first_r);
+
+    let ugaram = if final_vowel == "உ" {
+        fast_classify_ugaram_nfc(&es.s.left)
+    } else {
+        UgaramClass::NonU
     };
 
     // Case A: Vowel-final + Vowel-initial (`164` Kurriyalugaram > `162` Udambadumei; Mutriyalugaram `162` > opt `164.3`).
-    if is_independent_uyir(first_r) {
-        return apply_vowel_plus_vowel(state, &left_units, &final_vowel);
+    if first_r_is_uyir {
+        return apply_vowel_plus_vowel::<TRACE>(es, last_l_len, last_l_split, final_vowel, ugaram);
     }
 
-    let Some(right_mei) = unit_mei(first_r) else {
-        return vec![state];
+    let Some(right_mei) = right_mei_opt else {
+        return SmallStates::One(es);
     };
 
     // Case B: Kurriyalugaram + `ய`-initial -> Sutra 93/164 Kurriyaligaram (`உ -> இ`).
-    let ugaram = classify_ugaram(&state.left);
     if right_mei == "ய்" && ugaram.is_kurriyalugaram() {
-        if let Ok(parts) = split_uyirmei(last_l) {
-            if let Ok(mutated) = compose_uyirmei(&parts.mei, "இ") {
-                let mut s = state;
-                let prefix: String = left_units[..left_units.len() - 1].concat();
-                let new_left = format!("{prefix}{mutated}");
-                let before = format!("{} + {}", s.left, s.right);
-                let after = format!("{new_left} + {}", s.right);
-                s.steps.push(DerivationStep {
-                    sutra: 93,
-                    rule_id: "nannool_093_kurriyaligaram".to_owned(),
-                    stage: 3,
-                    transform: AlterationKind::Thirithal,
-                    before,
-                    after,
-                });
-                s.left = new_left;
-                return vec![s];
+        if let Some((mei, _)) = last_l_split {
+            if let Some(mutated) = fast_compose_uyirmei_nfc(mei, "இ") {
+                let prefix_len = es.s.left.len() - last_l_len;
+                let mut new_left = String::with_capacity(prefix_len + mutated.len());
+                new_left.push_str(&es.s.left[..prefix_len]);
+                new_left.push_str(mutated);
+                es.push_step::<TRACE>(
+                    93,
+                    "nannool_093_kurriyaligaram",
+                    3,
+                    AlterationKind::Thirithal,
+                    |l, r| format!("{l} + {r}"),
+                    |_, r| format!("{new_left} + {r}"),
+                );
+                es.s.left = new_left;
+                return SmallStates::One(es);
             }
         }
     }
@@ -307,179 +358,173 @@ pub fn apply_stage_3c_vowel_final(
     // Mutriyalugaram optional `உ -> இ` before `ய` (Sutra 164.3, e.g. `கதவு + யாது -> கதவியாது`).
     if right_mei == "ய்"
         && ugaram == UgaramClass::Mutriyalugaram
-        && tables::in_closed_class("mutriyalugaram_elision_stems", &state.left)
+        && tables::in_closed_class("mutriyalugaram_elision_stems", &es.s.left)
     {
-        let mut out = vec![apply_158_iyalbu(state.clone())];
-        if let Ok(parts) = split_uyirmei(last_l) {
-            if let Ok(mutated) = compose_uyirmei(&parts.mei, "இ") {
-                let mut alt = state;
-                let prefix: String = left_units[..left_units.len() - 1].concat();
-                let new_left = format!("{prefix}{mutated}");
-                let before = format!("{} + {}", alt.left, alt.right);
-                let after = format!("{new_left} + {}", alt.right);
-                alt.steps.push(DerivationStep {
-                    sutra: 164,
-                    rule_id: "nannool_164_mutriyalugaram_y_igaram".to_owned(),
-                    stage: 3,
-                    transform: AlterationKind::Thirithal,
-                    before,
-                    after,
-                });
-                alt.left = new_left;
-                alt.optional_variant = true;
-                alt.priority_rank = 60;
-                out.push(alt);
+        let primary = apply_158_iyalbu::<TRACE>(es.clone());
+        if let Some((mei, _)) = last_l_split {
+            if let Some(mutated) = fast_compose_uyirmei_nfc(mei, "இ") {
+                let prefix_len = es.s.left.len() - last_l_len;
+                let mut new_left = String::with_capacity(prefix_len + mutated.len());
+                new_left.push_str(&es.s.left[..prefix_len]);
+                new_left.push_str(mutated);
+                es.push_step::<TRACE>(
+                    164,
+                    "nannool_164_mutriyalugaram_y_igaram",
+                    3,
+                    AlterationKind::Thirithal,
+                    |l, r| format!("{l} + {r}"),
+                    |_, r| format!("{new_left} + {r}"),
+                );
+                es.s.left = new_left;
+                es.s.optional_variant = true;
+                es.s.priority_rank = 60;
+                return SmallStates::Two(primary, es);
             }
         }
-        return out;
+        return SmallStates::One(primary);
     }
 
     // Case C: Sutra 158 — Nasals (`ஞ, ந, ம`) and Approximants (`ய, வ`).
-    if matches!(right_mei.as_str(), "ஞ்" | "ந்" | "ம்" | "ய்" | "வ்") {
-        let is_single_ai = left_units.len() == 1 && final_vowel == "ஐ";
-        let is_no_or_tu = matches!(state.left.as_str(), "நொ" | "து");
-        let doubles_nasal =
-            (is_single_ai || is_no_or_tu) && matches!(right_mei.as_str(), "ஞ்" | "ந்" | "ம்");
-        let doubles_approx = is_no_or_tu && matches!(right_mei.as_str(), "ய்" | "வ்");
+    if matches!(right_mei, "ஞ்" | "ந்" | "ம்" | "ய்" | "வ்") {
+        let is_single_ai = is_single_unit && final_vowel == "ஐ";
+        let is_no_or_tu = matches!(es.s.left.as_str(), "நொ" | "து");
+        let doubles_nasal = (is_single_ai || is_no_or_tu) && matches!(right_mei, "ஞ்" | "ந்" | "ம்");
+        let doubles_approx = is_no_or_tu && matches!(right_mei, "ய்" | "வ்");
 
         if doubles_nasal || doubles_approx {
-            let mut s = state;
-            let new_left = format!("{}{right_mei}", s.left);
-            let before = format!("{} + {}", s.left, s.right);
-            let after = format!("{new_left} + {}", s.right);
-            s.steps.push(DerivationStep {
-                sutra: 158,
-                rule_id: "nannool_158_kuril_y_ai_no_tu_nasal_double".to_owned(),
-                stage: 3,
-                transform: AlterationKind::Thonral,
-                before,
-                after,
-            });
-            s.left = new_left;
-            return vec![s];
+            let mut new_left = String::with_capacity(es.s.left.len() + right_mei.len());
+            new_left.push_str(&es.s.left);
+            new_left.push_str(right_mei);
+            es.push_step::<TRACE>(
+                158,
+                "nannool_158_kuril_y_ai_no_tu_nasal_double",
+                3,
+                AlterationKind::Thonral,
+                |l, r| format!("{l} + {r}"),
+                |_, r| format!("{new_left} + {r}"),
+            );
+            es.s.left = new_left;
+            return SmallStates::One(es);
         }
 
         // Default Sutra 158 natural join when no earlier Stage 1-3 rule altered the boundary.
-        return vec![apply_158_iyalbu(state)];
+        return SmallStates::One(apply_158_iyalbu::<TRACE>(es));
     }
 
     // Case D: Vallinam initial (`க, ச, த, ப`) -> Sutras 165, 181, 182.
-    if is_vallinam_initial_unit(first_r) {
-        return apply_vowel_plus_vallinam(state, context, &right_mei, ugaram);
+    if first_r_is_vallinam {
+        return apply_vowel_plus_vallinam::<TRACE>(es, context, right_mei, ugaram, track);
     }
 
-    vec![state]
+    SmallStates::One(es)
 }
 
-fn apply_158_iyalbu(mut s: BoundaryState) -> BoundaryState {
-    if s.steps.is_empty() || s.steps.last().is_some_and(|st| st.sutra == 172) {
-        let before = format!("{} + {}", s.left, s.right);
-        let after = format!("{}{}", s.left, s.right);
-        s.steps.push(DerivationStep {
-            sutra: 158,
-            rule_id: "nannool_158_nasal_approximant_iyalbu".to_owned(),
-            stage: 3,
-            transform: AlterationKind::Iyalbu,
-            before,
-            after,
-        });
+fn apply_158_iyalbu<const TRACE: bool>(mut es: EvalState) -> EvalState {
+    if es.meta.count == 0 || es.meta.last_sutra == 172 {
+        es.push_step::<TRACE>(
+            158,
+            "nannool_158_nasal_approximant_iyalbu",
+            3,
+            AlterationKind::Iyalbu,
+            |l, r| format!("{l} + {r}"),
+            |l, r| format!("{l}{r}"),
+        );
     }
-    s
+    es
 }
 
-fn apply_vowel_plus_vowel(
-    state: BoundaryState,
-    left_units: &[&str],
+fn apply_vowel_plus_vowel<const TRACE: bool>(
+    mut es: EvalState,
+    last_l_len: usize,
+    last_l_split: Option<(&'static str, &'static str)>,
     final_vowel: &str,
-) -> Vec<BoundaryState> {
-    let ugaram = classify_ugaram(&state.left);
-
+    ugaram: UgaramClass,
+) -> SmallStates {
     // Sutra 164.1: Kurriyalugaram + Vowel -> elide `உ` (`மெய் விட்டோடும்`).
     if ugaram.is_kurriyalugaram() {
-        if let Ok(parts) = split_uyirmei(left_units[left_units.len() - 1]) {
-            let mut s = state;
-            let prefix: String = left_units[..left_units.len() - 1].concat();
-            let new_left = format!("{prefix}{}", parts.mei);
-            let before = format!("{} + {}", s.left, s.right);
-            let after = format!("{new_left} + {}", s.right);
-            s.steps.push(DerivationStep {
-                sutra: 164,
-                rule_id: "nannool_164_kurriyalugaram_elision".to_owned(),
-                stage: 3,
-                transform: AlterationKind::Keduthal,
-                before,
-                after,
-            });
-            s.left = new_left;
-            return vec![s];
+        if let Some((mei, _)) = last_l_split {
+            let prefix_len = es.s.left.len() - last_l_len;
+            let mut new_left = String::with_capacity(prefix_len + mei.len());
+            new_left.push_str(&es.s.left[..prefix_len]);
+            new_left.push_str(mei);
+            es.push_step::<TRACE>(
+                164,
+                "nannool_164_kurriyalugaram_elision",
+                3,
+                AlterationKind::Keduthal,
+                |l, r| format!("{l} + {r}"),
+                |_, r| format!("{new_left} + {r}"),
+            );
+            es.s.left = new_left;
+            return SmallStates::One(es);
         }
     }
 
     // Sutra 162: Udambadumei (`இ, ஈ, ஐ -> ய்`; `ஏ -> ய் | வ்`; others -> `வ்`).
-    let mut branches = Vec::new();
     match final_vowel {
-        "இ" | "ஈ" | "ஐ" => {
-            branches.push(insert_udambadumei(
-                state,
-                "ய்",
-                "nannool_162_udambadumei_y",
-                false,
-                40,
-            ));
-        }
+        "இ" | "ஈ" | "ஐ" => SmallStates::One(insert_udambadumei::<TRACE>(
+            es,
+            "ய்",
+            "nannool_162_udambadumei_y",
+            false,
+            40,
+        )),
         "ஏ" => {
-            branches.push(insert_udambadumei(
-                state.clone(),
+            let b1 = insert_udambadumei::<TRACE>(
+                es.clone(),
                 "ய்",
                 "nannool_162_udambadumei_y",
                 false,
                 40,
-            ));
-            branches.push(insert_udambadumei(
-                state,
-                "வ்",
-                "nannool_162_udambadumei_v",
-                true,
-                45,
-            ));
+            );
+            let b2 = insert_udambadumei::<TRACE>(es, "வ்", "nannool_162_udambadumei_v", true, 45);
+            SmallStates::Two(b1, b2)
         }
         _ => {
-            let primary =
-                insert_udambadumei(state.clone(), "வ்", "nannool_162_udambadumei_v", false, 40);
-            branches.push(primary);
-
             // Sutra 164.3: Attested Mutriyalugaram stems (`கதவு`, `அது`, `இது`, ...) optionally elide `உ`.
             if ugaram == UgaramClass::Mutriyalugaram
-                && tables::in_closed_class("mutriyalugaram_elision_stems", &state.left)
+                && tables::in_closed_class("mutriyalugaram_elision_stems", &es.s.left)
             {
-                if let Ok(parts) = split_uyirmei(left_units[left_units.len() - 1]) {
-                    let mut alt = state;
-                    let prefix: String = left_units[..left_units.len() - 1].concat();
-                    let new_left = format!("{prefix}{}", parts.mei);
-                    let before = format!("{} + {}", alt.left, alt.right);
-                    let after = format!("{new_left} + {}", alt.right);
-                    alt.steps.push(DerivationStep {
-                        sutra: 164,
-                        rule_id: "nannool_164_mutriyalugaram_elision".to_owned(),
-                        stage: 3,
-                        transform: AlterationKind::Keduthal,
-                        before,
-                        after,
-                    });
-                    alt.left = new_left;
-                    alt.flags.suppress_205 = true;
-                    alt.optional_variant = true;
-                    alt.priority_rank = 60;
-                    branches.push(alt);
+                let primary = insert_udambadumei::<TRACE>(
+                    es.clone(),
+                    "வ்",
+                    "nannool_162_udambadumei_v",
+                    false,
+                    40,
+                );
+                if let Some((mei, _)) = last_l_split {
+                    let prefix_len = es.s.left.len() - last_l_len;
+                    let mut new_left = String::with_capacity(prefix_len + mei.len());
+                    new_left.push_str(&es.s.left[..prefix_len]);
+                    new_left.push_str(mei);
+                    es.push_step::<TRACE>(
+                        164,
+                        "nannool_164_mutriyalugaram_elision",
+                        3,
+                        AlterationKind::Keduthal,
+                        |l, r| format!("{l} + {r}"),
+                        |_, r| format!("{new_left} + {r}"),
+                    );
+                    es.s.left = new_left;
+                    es.s.flags.suppress_205 = true;
+                    es.s.optional_variant = true;
+                    es.s.priority_rank = 60;
+                    return SmallStates::Two(primary, es);
                 }
+                return SmallStates::One(primary);
             }
+            SmallStates::One(insert_udambadumei::<TRACE>(
+                es,
+                "வ்",
+                "nannool_162_udambadumei_v",
+                false,
+                40,
+            ))
         }
     }
-
-    branches
 }
 
-fn insert_udambadumei(
+fn insert_udambadumei_boundary(
     mut s: BoundaryState,
     glide: &str,
     rule_id: &str,
@@ -505,117 +550,155 @@ fn insert_udambadumei(
     s
 }
 
-fn apply_vowel_plus_vallinam(
-    state: BoundaryState,
+fn insert_udambadumei<const TRACE: bool>(
+    mut es: EvalState,
+    glide: &str,
+    rule_id: &str,
+    optional: bool,
+    rank: u32,
+) -> EvalState {
+    if TRACE {
+        let mut new_left = String::with_capacity(es.s.left.len() + glide.len());
+        new_left.push_str(&es.s.left);
+        new_left.push_str(glide);
+        es.push_step::<TRACE>(
+            162,
+            rule_id,
+            3,
+            AlterationKind::Thonral,
+            |l, r| format!("{l} + {r}"),
+            |_, r| format!("{new_left} + {r}"),
+        );
+        es.s.left = new_left;
+    } else {
+        es.meta.record(162);
+        es.s.left.push_str(glide);
+    }
+    if optional {
+        es.s.optional_variant = true;
+    }
+    es.s.priority_rank = es.s.priority_rank.min(rank);
+    es
+}
+
+fn apply_vowel_plus_vallinam<const TRACE: bool>(
+    mut es: EvalState,
     context: &PunarchiContext,
     right_mei: &str,
     ugaram: UgaramClass,
-) -> Vec<BoundaryState> {
+    track: &mut RelationTrack,
+) -> SmallStates {
     // Sutra 165.2: `நொ` and `து` obligatorily double `க, ச, த, ப`.
-    if matches!(state.left.as_str(), "நொ" | "து") {
-        let mut s = state;
-        let new_left = format!("{}{right_mei}", s.left);
-        let before = format!("{} + {}", s.left, s.right);
-        let after = format!("{new_left} + {}", s.right);
-        s.steps.push(DerivationStep {
-            sutra: 165,
-            rule_id: "nannool_165_no_tu_valimigal".to_owned(),
-            stage: 3,
-            transform: AlterationKind::Thonral,
-            before,
-            after,
-        });
-        s.left = new_left;
-        return vec![s];
+    if matches!(es.s.left.as_str(), "நொ" | "து") {
+        let mut new_left = String::with_capacity(es.s.left.len() + right_mei.len());
+        new_left.push_str(&es.s.left);
+        new_left.push_str(right_mei);
+        es.push_step::<TRACE>(
+            165,
+            "nannool_165_no_tu_valimigal",
+            3,
+            AlterationKind::Thonral,
+            |l, r| format!("{l} + {r}"),
+            |_, r| format!("{new_left} + {r}"),
+        );
+        es.s.left = new_left;
+        return SmallStates::One(es);
     }
 
-    if state.flags.block_165 && !state.flags.force_165 {
-        return vec![state];
+    if es.s.flags.block_165 && !es.s.flags.force_165 {
+        return SmallStates::One(es);
     }
 
     let rel = context.effective_relation();
-    let left_last_u = Letters::new(&state.left).last().unwrap_or("");
-    let left_vowel = unit_vowel(left_last_u);
+    let left_last_u = fast_last_unit_nfc(&es.s.left).unwrap_or("");
+    let left_vowel = fast_unit_vowel_nfc(left_last_u);
 
     // Sutra 159: Vowel-final RationalNoun / CommonNoun blocks 165 doubling unless `force_165` (`கு` per 242.2).
-    if !state.flags.force_165
+    if !es.s.flags.force_165
         && matches!(
             context.lexical_class,
             Some(LexicalClass::RationalNoun | LexicalClass::CommonNoun)
         )
     {
-        if tables::is_overt_case_suffix(&state.right) {
-            return vec![state];
+        if tables::is_overt_case_suffix(&es.s.right) {
+            return SmallStates::One(es);
         }
-        return vec![emit_kurriyal_iyalbu(
-            state,
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+            es,
             159,
             "nannool_159_uyartinai_poduppeyar_iyalbu",
             None,
             25,
-        )];
+        ));
     }
 
     // Sutra 160: Final interrogative clitics `ஆ, ஏ, ஓ` stay natural before Vallinam.
-    if !state.flags.force_165
+    if !es.s.flags.force_165
         && context.lexical_class == Some(LexicalClass::Interrogative)
-        && matches!(left_vowel.as_deref(), Some("ஆ" | "ஏ" | "ஓ"))
+        && matches!(left_vowel, Some("ஆ" | "ஏ" | "ஓ"))
     {
-        return vec![emit_kurriyal_iyalbu(
-            state,
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+            es,
             160,
             "nannool_160_interrogative_clitic_iyalbu",
             None,
             25,
-        )];
+        ));
     }
 
     // Sutra 161: Second-person finite verbs stay natural before Vallinam.
-    if !state.flags.force_165 && context.subtype == Some(ContextSubtype::SecondPersonVerb) {
-        return vec![emit_kurriyal_iyalbu(
-            state,
+    if !es.s.flags.force_165 && context.subtype == Some(ContextSubtype::SecondPersonVerb) {
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+            es,
             161,
             "nannool_161_second_person_verb_iyalbu",
             None,
             25,
-        )];
+        ));
     }
 
     // Sutra 166: Vowel-final tree names (`மா`, `விளா`, ...) insert homorganic nasal in Vetrumai (`மாங்காய்`).
     if rel == GrammaticalRelation::Vetrumai && context.lexical_class == Some(LexicalClass::TreeName)
     {
         if let Some(nasal) = homorganic_nasal(right_mei) {
-            let mut s = state;
-            let new_left = format!("{}{nasal}", s.left);
-            let before = format!("{} + {}", s.left, s.right);
-            let after = format!("{new_left} + {}", s.right);
-            s.steps.push(DerivationStep {
-                sutra: 166,
-                rule_id: "nannool_166_tree_name_nasal".to_owned(),
-                stage: 3,
-                transform: AlterationKind::Thonral,
-                before,
-                after,
-            });
-            s.left = new_left;
-            return vec![s];
+            let mut new_left = String::with_capacity(es.s.left.len() + nasal.len());
+            new_left.push_str(&es.s.left);
+            new_left.push_str(nasal);
+            es.push_step::<TRACE>(
+                166,
+                "nannool_166_tree_name_nasal",
+                3,
+                AlterationKind::Thonral,
+                |l, r| format!("{l} + {r}"),
+                |_, r| format!("{new_left} + {r}"),
+            );
+            es.s.left = new_left;
+            return SmallStates::One(es);
         }
     }
 
     // Sutra 167: Blocks Vallinam doubling after `அ`-finals in 6 Alvazhi contexts
     // (non-rational plural verbs, அன்ன/அத்தனை/இத்தனை/எத்தனை, உம்மைத்தொகை, வியங்கோள், செய்யிய வினையெச்சம், அம்ம இடைச்சொல்).
-    let is_seyyiya_vinaiyecham = context.subtype == Some(ContextSubtype::Vinaiyecham)
-        && state.left.ends_with('ய')
-        && Letters::new(&state.left)
-            .collect::<Vec<_>>()
-            .windows(2)
-            .last()
-            .and_then(|pair| unit_vowel(pair[0]))
-            .as_deref()
-            == Some("இ");
-    if !state.flags.force_165
+    if !es.s.flags.force_165
+        && ((left_vowel == Some("அ")
+            && matches!(es.s.left.as_str(), "அன்ன" | "இன்ன" | "என்ன" | "அம்ம"))
+            || matches!(es.s.left.as_str(), "அத்தனை" | "இத்தனை" | "எத்தனை"))
+    {
+        track.needs_alvazhi = true;
+    }
+    let is_seyyiya_vinaiyecham =
+        context.subtype == Some(ContextSubtype::Vinaiyecham) && es.s.left.ends_with('ய') && {
+            let mut prev = None;
+            let mut prev2 = None;
+            for u in FastLetters::new(&es.s.left) {
+                prev2 = prev;
+                prev = Some(u);
+            }
+            prev2.and_then(fast_unit_vowel_nfc) == Some("இ")
+        };
+    if !es.s.flags.force_165
         && rel == GrammaticalRelation::Alvazhi
-        && ((left_vowel.as_deref() == Some("அ")
+        && ((left_vowel == Some("அ")
             && (matches!(
                 context.subtype,
                 Some(
@@ -633,22 +716,22 @@ fn apply_vowel_plus_vallinam(
                     context.lexical_class,
                     Some(LexicalClass::NonRationalNoun | LexicalClass::CliticParticle)
                 )
-                || matches!(state.left.as_str(), "அன்ன" | "இன்ன" | "என்ன" | "அம்ம")))
-            || matches!(state.left.as_str(), "அத்தனை" | "இத்தனை" | "எத்தனை"))
+                || matches!(es.s.left.as_str(), "அன்ன" | "இன்ன" | "என்ன" | "அம்ம")))
+            || matches!(es.s.left.as_str(), "அத்தனை" | "இத்தனை" | "எத்தனை"))
     {
-        return vec![emit_kurriyal_iyalbu(
-            state,
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+            es,
             167,
             "nannool_167_akara_alvazhi_iyalbu",
             None,
             25,
-        )];
+        ));
     }
 
     // Sutra 171: Blocks Vallinam doubling after `ஆ`-finals in Alvazhi (negative plural verb, vili, peyarecham, imperative/viyankol, ummaithogai).
-    if !state.flags.force_165
+    if !es.s.flags.force_165
         && rel == GrammaticalRelation::Alvazhi
-        && left_vowel.as_deref() == Some("ஆ")
+        && left_vowel == Some("ஆ")
         && (context.lexical_class == Some(LexicalClass::NegativePluralVerb)
             || matches!(
                 context.subtype,
@@ -665,54 +748,60 @@ fn apply_vowel_plus_vallinam(
                 )
             ))
     {
-        return vec![emit_kurriyal_iyalbu(
-            state,
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+            es,
             171,
             "nannool_171_aakara_alvazhi_iyalbu",
             None,
             25,
-        )];
+        ));
     }
 
     // Sutra 176: Non-rational `இ`/`ஐ`-final nouns in Alvazhi block 165 (except panputhogai/uvamaithogai).
-    if !state.flags.force_165
+    if !es.s.flags.force_165
         && rel == GrammaticalRelation::Alvazhi
-        && matches!(left_vowel.as_deref(), Some("இ" | "ஐ"))
+        && matches!(left_vowel, Some("இ" | "ஐ"))
         && context.lexical_class == Some(LexicalClass::NonRationalNoun)
         && !matches!(
             context.subtype,
             Some(ContextSubtype::Panputhogai | ContextSubtype::Uvamaithogai)
         )
     {
-        return vec![emit_kurriyal_iyalbu(
-            state,
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+            es,
             176,
             "nannool_176_ikara_aikara_alvazhi_iyalbu",
             None,
             25,
-        )];
+        ));
     }
 
     // Sutra 179: Mutriyalugaram in `அது/இது/உது`, Case-3 `-ஒடு`, Case-6 `-அது`, and `vinaithogai` stays natural.
-    if !state.flags.force_165
+    if !es.s.flags.force_165
+        && ugaram == UgaramClass::Mutriyalugaram
+        && matches!(es.s.left.as_str(), "அது" | "இது" | "உது")
+    {
+        track.needs_alvazhi = true;
+    }
+    if !es.s.flags.force_165
         && ugaram == UgaramClass::Mutriyalugaram
         && (context.subtype == Some(ContextSubtype::Vinaithogai)
             || context.lexical_class == Some(LexicalClass::Demonstrative)
-            || state.left.ends_with("ஒடு")
+            || es.s.left.ends_with("ஒடு")
             || (rel == GrammaticalRelation::Alvazhi
-                && matches!(state.left.as_str(), "அது" | "இது" | "உது")))
+                && matches!(es.s.left.as_str(), "அது" | "இது" | "உது")))
     {
-        return vec![emit_kurriyal_iyalbu(
-            state,
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+            es,
             179,
             "nannool_179_mutriyalugaram_iyalbu",
             None,
             25,
-        )];
+        ));
     }
 
     // Sutra 176 & Valimigaa Alvazhi subtypes: finite verbs, participles, subject/vocative/coordinated compounds stay natural.
-    if !state.flags.force_165
+    if !es.s.flags.force_165
         && rel == GrammaticalRelation::Alvazhi
         && matches!(
             context.subtype,
@@ -727,159 +816,157 @@ fn apply_vowel_plus_vallinam(
             )
         )
     {
-        let (sutra, rid) = if matches!(left_vowel.as_deref(), Some("இ" | "ஐ")) {
+        let (sutra, rid) = if matches!(left_vowel, Some("இ" | "ஐ")) {
             (176, "nannool_176_ikara_aikara_alvazhi_iyalbu")
         } else {
             (153, "nannool_153_iyalbu_passthrough")
         };
-        return vec![emit_kurriyal_iyalbu(state, sutra, rid, None, 25)];
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(es, sutra, rid, None, 25));
     }
 
     // Sutra 255: Case-2 Vetrumaithogai (`உண்மை + கண்டான்`) stays natural without Sutra 165 doubling
     // on underived vowel stems when no overt `ஐ` is present (allowing `219`-elided `மர -> மரக்குறைத்தான்`).
-    if !state.flags.force_165
-        && !state.flags.is_derived_final
+    if !es.s.flags.force_165
+        && !es.s.flags.is_derived_final
         && context.subtype == Some(ContextSubtype::Case2)
-        && !tables::is_overt_case_suffix(&state.right)
+        && !tables::is_overt_case_suffix(&es.s.right)
     {
-        return vec![emit_kurriyal_iyalbu(
-            state,
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+            es,
             255,
             "nannool_255_case2_thogai_equivalence",
             None,
             25,
-        )];
+        ));
     }
 
     // Sutra 181: Locative particles (`அங்கு, இங்கு, உங்கு, எங்கு, யாண்டு`) double Vallinam (`அங்குக்கொண்டான்`).
     if context.lexical_class == Some(LexicalClass::LocativeParticle) {
-        let mut s = state;
-        let new_left = format!("{}{right_mei}", s.left);
-        let before = format!("{} + {}", s.left, s.right);
-        let after = format!("{new_left} + {}", s.right);
-        s.steps.push(DerivationStep {
-            sutra: 181,
-            rule_id: "nannool_181_locative_particle_valimigal".to_owned(),
-            stage: 3,
-            transform: AlterationKind::Thonral,
-            before,
-            after,
-        });
-        s.left = new_left;
-        return vec![s];
+        let mut new_left = String::with_capacity(es.s.left.len() + right_mei.len());
+        new_left.push_str(&es.s.left);
+        new_left.push_str(right_mei);
+        es.push_step::<TRACE>(
+            181,
+            "nannool_181_locative_particle_valimigal",
+            3,
+            AlterationKind::Thonral,
+            |l, r| format!("{l} + {r}"),
+            |_, r| format!("{new_left} + {r}"),
+        );
+        es.s.left = new_left;
+        return SmallStates::One(es);
     }
 
     // Sutra 201: `ஏ`/`ஓ` clitic particles in first word block 165 doubling (`அவனே + கொண்டான் -> அவனேகொண்டான்`).
-    if !state.flags.force_165
+    if !es.s.flags.force_165
         && context.lexical_class == Some(LexicalClass::CliticParticle)
-        && matches!(left_vowel.as_deref(), Some("ஏ" | "ஓ"))
+        && matches!(left_vowel, Some("ஏ" | "ஓ"))
     {
-        return vec![emit_kurriyal_iyalbu(
-            state,
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+            es,
             201,
             "nannool_201_ee_oo_clitic_iyalbu",
             None,
             25,
-        )];
+        ));
     }
 
     // Sutra 178: `பீ, நீ, மீ` in Alvazhi block 165 (`மீ` also allows optional doubling/nasal).
-    if matches!(state.left.as_str(), "பீ" | "நீ" | "மீ") && rel == GrammaticalRelation::Alvazhi
+    if matches!(es.s.left.as_str(), "பீ" | "நீ" | "மீ") {
+        track.needs_alvazhi = true;
+    }
+    if matches!(es.s.left.as_str(), "பீ" | "நீ" | "மீ") && rel == GrammaticalRelation::Alvazhi
     {
-        let mut s_nat = state.clone();
-        let before = format!("{} + {}", s_nat.left, s_nat.right);
-        let after = format!("{}{}", s_nat.left, s_nat.right);
-        s_nat.steps.push(DerivationStep {
-            sutra: 178,
-            rule_id: "nannool_178_pee_nee_mee".to_owned(),
-            stage: 3,
-            transform: AlterationKind::Iyalbu,
-            before,
-            after,
-        });
-        if state.left == "மீ" {
-            let mut s_dbl = apply_165_valimigal(state.clone(), right_mei);
-            s_dbl.optional_variant = true;
-            s_dbl.priority_rank = 45;
-            let mut out = vec![s_nat, s_dbl];
+        let mut es_nat = es.clone();
+        es_nat.push_step::<TRACE>(
+            178,
+            "nannool_178_pee_nee_mee",
+            3,
+            AlterationKind::Iyalbu,
+            |l, r| format!("{l} + {r}"),
+            |l, r| format!("{l}{r}"),
+        );
+        if es.s.left == "மீ" {
+            let mut es_dbl = apply_165_valimigal_eval::<TRACE>(es.clone(), right_mei);
+            es_dbl.s.optional_variant = true;
+            es_dbl.s.priority_rank = 45;
             if let Some(nasal) = homorganic_nasal(right_mei) {
-                let mut s_nas = state;
-                let new_left = format!("{}{nasal}", s_nas.left);
-                let before = format!("{} + {}", s_nas.left, s_nas.right);
-                let after = format!("{new_left} + {}", s_nas.right);
-                s_nas.steps.push(DerivationStep {
-                    sutra: 178,
-                    rule_id: "nannool_178_pee_nee_mee".to_owned(),
-                    stage: 3,
-                    transform: AlterationKind::Thonral,
-                    before,
-                    after,
-                });
-                s_nas.left = new_left;
-                s_nas.optional_variant = true;
-                s_nas.priority_rank = 50;
-                out.push(s_nas);
+                let mut new_left = String::with_capacity(es.s.left.len() + nasal.len());
+                new_left.push_str(&es.s.left);
+                new_left.push_str(nasal);
+                es.push_step::<TRACE>(
+                    178,
+                    "nannool_178_pee_nee_mee",
+                    3,
+                    AlterationKind::Thonral,
+                    |l, r| format!("{l} + {r}"),
+                    |_, r| format!("{new_left} + {r}"),
+                );
+                es.s.left = new_left;
+                es.s.optional_variant = true;
+                es.s.priority_rank = 50;
+                return SmallStates::Many(vec![es_nat, es_dbl, es]);
             }
-            return out;
+            return SmallStates::Two(es_nat, es_dbl);
         }
-        return vec![s_nat];
+        return SmallStates::One(es_nat);
     }
 
     // Sutra 175: Taste `புளி` (`TastePuli`) -> primary `165` (`புளிக்கறி`) + optional nasal (`புளிங்கறி`).
-    if state.left == "புளி" && context.lexical_class == Some(LexicalClass::TastePuli) {
-        let primary = apply_165_valimigal(state.clone(), right_mei);
-        let mut out = vec![primary];
+    if es.s.left == "புளி" && context.lexical_class == Some(LexicalClass::TastePuli) {
+        let primary = apply_165_valimigal_eval::<TRACE>(es.clone(), right_mei);
         if let Some(nasal) = homorganic_nasal(right_mei) {
-            let mut alt = state;
-            let new_left = format!("புளி{nasal}");
-            let before = format!("{} + {}", alt.left, alt.right);
-            let after = format!("{new_left} + {}", alt.right);
-            alt.steps.push(DerivationStep {
-                sutra: 175,
-                rule_id: "nannool_175_suvai_puli".to_owned(),
-                stage: 3,
-                transform: AlterationKind::Thonral,
-                before,
-                after,
-            });
-            alt.left = new_left;
-            alt.optional_variant = true;
-            alt.priority_rank = 50;
-            out.push(alt);
+            let mut new_left = String::with_capacity("புளி".len() + nasal.len());
+            new_left.push_str("புளி");
+            new_left.push_str(nasal);
+            es.push_step::<TRACE>(
+                175,
+                "nannool_175_suvai_puli",
+                3,
+                AlterationKind::Thonral,
+                |l, r| format!("{l} + {r}"),
+                |_, r| format!("{new_left} + {r}"),
+            );
+            es.s.left = new_left;
+            es.s.optional_variant = true;
+            es.s.priority_rank = 50;
+            return SmallStates::Two(primary, es);
         }
-        return out;
+        return SmallStates::One(primary);
     }
 
     // Sutra 200: `பூ` + Vallinam -> primary Sutra 200 homorganic nasal (`பூங்கொடி`, `பூஞ்சோலை`), optional Sutra 165 (`பூக்கொடி`).
-    if state.left == "பூ" && !state.flags.force_165 {
-        let mut out = Vec::new();
+    if es.s.left == "பூ" && !es.s.flags.force_165 {
         if let Some(nasal) = homorganic_nasal(right_mei) {
-            let mut primary = state.clone();
-            let new_left = format!("பூ{nasal}");
-            let before = format!("{} + {}", primary.left, primary.right);
-            let after = format!("{new_left} + {}", primary.right);
-            primary.steps.push(DerivationStep {
-                sutra: 200,
-                rule_id: "nannool_200_poo_nasal".to_owned(),
-                stage: 3,
-                transform: AlterationKind::Thonral,
-                before,
-                after,
-            });
-            primary.left = new_left;
-            primary.optional_variant = false;
-            primary.priority_rank = 25;
-            out.push(primary);
+            let mut primary = es.clone();
+            let mut new_left = String::with_capacity("பூ".len() + nasal.len());
+            new_left.push_str("பூ");
+            new_left.push_str(nasal);
+            primary.push_step::<TRACE>(
+                200,
+                "nannool_200_poo_nasal",
+                3,
+                AlterationKind::Thonral,
+                |l, r| format!("{l} + {r}"),
+                |_, r| format!("{new_left} + {r}"),
+            );
+            primary.s.left = new_left;
+            primary.s.optional_variant = false;
+            primary.s.priority_rank = 25;
+
+            let mut alt = apply_165_valimigal_eval::<TRACE>(es, right_mei);
+            alt.s.optional_variant = true;
+            alt.s.priority_rank = 45;
+            return SmallStates::Two(primary, alt);
         }
-        let mut alt = apply_165_valimigal(state, right_mei);
-        alt.optional_variant = true;
-        alt.priority_rank = 45;
-        out.push(alt);
-        return out;
+        let mut alt = apply_165_valimigal_eval::<TRACE>(es, right_mei);
+        alt.s.optional_variant = true;
+        alt.s.priority_rank = 45;
+        return SmallStates::One(alt);
     }
 
     // Sutras 181 & 182: Kurriyalugaram non-doubling classes (unless `force_165` was set by Sutra 183).
-    if ugaram.is_kurriyalugaram() && !state.flags.force_165 {
+    if ugaram.is_kurriyalugaram() && !es.s.flags.force_165 {
         let blocked_alvazhi = ugaram != UgaramClass::Vanthodar;
         let blocked_vetrumai = matches!(
             ugaram,
@@ -891,46 +978,47 @@ fn apply_vowel_plus_vallinam(
 
         match rel {
             GrammaticalRelation::Alvazhi if blocked_alvazhi => {
-                return vec![emit_kurriyal_iyalbu(
-                    state,
+                return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+                    es,
                     181,
                     "nannool_181_kurriyalugaram_alvazhi_iyalbu",
                     None,
                     25,
-                )];
+                ));
             }
             GrammaticalRelation::Vetrumai if blocked_vetrumai => {
-                return vec![emit_kurriyal_iyalbu(
-                    state,
+                return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+                    es,
                     182,
                     "nannool_182_kurriyalugaram_vetrumai_iyalbu",
                     None,
                     25,
-                )];
+                ));
             }
             GrammaticalRelation::Unspecified => {
                 if blocked_alvazhi && blocked_vetrumai {
-                    return vec![emit_kurriyal_iyalbu(
-                        state,
+                    track.needs_vetrumai = true;
+                    return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+                        es,
                         181,
                         "nannool_181_kurriyalugaram_alvazhi_iyalbu",
                         None,
                         25,
-                    )];
+                    ));
                 }
                 if blocked_alvazhi && !blocked_vetrumai {
                     // Menthodar: Alvazhi natural (181), Vetrumai doubles (165).
-                    let alvazhi = emit_kurriyal_iyalbu(
-                        state.clone(),
+                    let alvazhi = emit_kurriyal_iyalbu::<TRACE>(
+                        es.clone(),
                         181,
                         "nannool_181_kurriyalugaram_alvazhi_iyalbu",
                         None,
                         25,
                     );
-                    let mut vetrumai = apply_165_valimigal(state, right_mei);
-                    vetrumai.required_context = Some("vetrumai".to_owned());
-                    vetrumai.priority_rank = 50;
-                    return vec![alvazhi, vetrumai];
+                    let mut vetrumai = apply_165_valimigal_eval::<TRACE>(es, right_mei);
+                    vetrumai.s.required_context = Some("vetrumai".to_owned());
+                    vetrumai.s.priority_rank = 50;
+                    return SmallStates::Two(alvazhi, vetrumai);
                 }
             }
             _ => {}
@@ -938,47 +1026,57 @@ fn apply_vowel_plus_vallinam(
     }
 
     // Default Sutra 165 *Valimigal*.
-    vec![apply_165_valimigal(state, right_mei)]
+    SmallStates::One(apply_165_valimigal_eval::<TRACE>(es, right_mei))
 }
 
-fn emit_kurriyal_iyalbu(
-    mut s: BoundaryState,
+fn emit_kurriyal_iyalbu<const TRACE: bool>(
+    mut es: EvalState,
     sutra: u16,
     rule_id: &str,
     req_ctx: Option<String>,
     rank: u32,
-) -> BoundaryState {
-    if s.steps.is_empty() {
-        let before = format!("{} + {}", s.left, s.right);
-        let after = format!("{}{}", s.left, s.right);
-        s.steps.push(DerivationStep {
+) -> EvalState {
+    if es.meta.count == 0 {
+        es.push_step::<TRACE>(
             sutra,
-            rule_id: rule_id.to_owned(),
-            stage: 3,
-            transform: AlterationKind::Iyalbu,
-            before,
-            after,
-        });
+            rule_id,
+            3,
+            AlterationKind::Iyalbu,
+            |l, r| format!("{l} + {r}"),
+            |l, r| format!("{l}{r}"),
+        );
     }
     if req_ctx.is_some() {
-        s.required_context = req_ctx;
+        es.s.required_context = req_ctx;
     }
-    s.priority_rank = s.priority_rank.min(rank);
-    s
+    es.s.priority_rank = es.s.priority_rank.min(rank);
+    es
 }
 
-pub fn apply_165_valimigal(mut s: BoundaryState, right_mei: &str) -> BoundaryState {
-    let new_left = format!("{}{right_mei}", s.left);
-    let before = format!("{} + {}", s.left, s.right);
-    let after = format!("{new_left} + {}", s.right);
-    s.steps.push(DerivationStep {
-        sutra: 165,
-        rule_id: "nannool_165_valimigal".to_owned(),
-        stage: 3,
-        transform: AlterationKind::Thonral,
-        before,
-        after,
-    });
-    s.left = new_left;
-    s
+pub fn apply_165_valimigal(s: BoundaryState, right_mei: &str) -> BoundaryState {
+    apply_165_valimigal_eval::<true>(EvalState::from_boundary(s), right_mei).s
+}
+
+pub(crate) fn apply_165_valimigal_eval<const TRACE: bool>(
+    mut es: EvalState,
+    right_mei: &str,
+) -> EvalState {
+    if TRACE {
+        let mut new_left = String::with_capacity(es.s.left.len() + right_mei.len());
+        new_left.push_str(&es.s.left);
+        new_left.push_str(right_mei);
+        es.push_step::<TRACE>(
+            165,
+            "nannool_165_valimigal",
+            3,
+            AlterationKind::Thonral,
+            |l, r| format!("{l} + {r}"),
+            |_, r| format!("{new_left} + {r}"),
+        );
+        es.s.left = new_left;
+    } else {
+        es.meta.record(165);
+        es.s.left.push_str(right_mei);
+    }
+    es
 }

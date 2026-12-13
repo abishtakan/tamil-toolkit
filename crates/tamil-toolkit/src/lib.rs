@@ -6,6 +6,7 @@ mod calendar_features;
 pub mod host_batch;
 pub mod lexicon;
 pub mod lexicon_pack;
+mod morph_dispatch;
 pub mod source_records;
 
 pub use lexicon::{
@@ -17,6 +18,7 @@ pub use tamil_codec as codec;
 pub use tamil_collate as collate;
 pub use tamil_core as core;
 pub use tamil_hyphen as hyphen;
+pub use tamil_morph as morph;
 pub use tamil_norm as norm;
 pub use tamil_numerals as numerals;
 pub use tamil_punarchi as punarchi;
@@ -958,6 +960,11 @@ pub const OPERATIONS: &[&str] = &[
     "lexicon_relations",
     "lexicon_source_bucket",
     "lexicon_source_lookup",
+    "morph_stem",
+    "morph_analyze",
+    "morph_split_compound",
+    #[cfg(feature = "morph-generate")]
+    "morph_generate",
 ];
 
 fn string(value: &Value) -> Result<&str, String> {
@@ -2309,6 +2316,11 @@ pub fn execute(request: &Value) -> Result<Value, String> {
         "punarchi_join" => execute_punarchi_join(input),
         "punarchi_split_candidates" => execute_punarchi_split_candidates(input),
         "punarchi_rules" => execute_punarchi_rules(input),
+        "morph_stem" => morph_dispatch::execute_stem(input),
+        "morph_analyze" => morph_dispatch::execute_analyze(input),
+        "morph_split_compound" => morph_dispatch::execute_split_compound(input),
+        #[cfg(feature = "morph-generate")]
+        "morph_generate" => morph_dispatch::execute_generate(input),
         op => Err(format!("unsupported operation: {op}")),
     }
 }

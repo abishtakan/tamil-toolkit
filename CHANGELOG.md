@@ -3,6 +3,77 @@
 
 ## Unreleased
 
+## [0.4.0] - 2026-12-13
+
+- Activated `tamil-morph` (`senthamizh-v1`, 457 golden vectors -> 41,008 active
+  vectors total) across Rust, CLI (`tamil-toolkit morph`), Python, Node/browser
+  WASM, Dart, and the Playground Morphology workbench; added `tamil-morph` to
+  the public `Apache-2.0` crate allowlist (`release-policy.toml`,
+  `tools/release_files.py`, `.github/workflows/publish-crate.yml`); and fixed
+  20 audited stemmer, nominal, verbal, and forward-generation bugs (including
+  `MoodTag::VerbalNoun` generation, Optative `-அட்டும்`, cliticized `அது`
+  participial nouns, independent-vowel nouns `ஈ`/`ஆ`, and neuter demonstrative
+  stemming).
+
+- Reduced compound-splitting latency with forward probes for inverse
+  Punarchi, shared request-local data, and ranking before public result
+  construction. Compound p95 was under 1 ms in both pack modes in the full
+  pinned release benchmark and four compound-only repeats.
+
+- Reduced Rust morphology and Punarchi processing time by reusing borrowed
+  NFC written units, precomputing suffix matches, and filtering inverse
+  join candidates before ranking. Stemming and analysis reached their
+  pinned targets. Compound p95 reached 2.70 ms pack-free and 2.65 ms with a
+  mounted pack against the 1 ms target. See the
+  [T039 evidence](docs/specs/morph-v0.1.md#optimized-performance-t039).
+
+- Added standalone Rust foundations for literary Tamil morphology, including
+  declarative rules, bounded clitic candidate peeling, and evidence from
+  optional lexicon packs. The morphology golden suite is planned pending the
+  public operations and cross-runtime verification.
+
+- Added 85 sourced stemming fixtures for shared literary Tamil, Tamil Nadu,
+  and Sri Lanka, including pack-backed cases and Unicode passthrough guards.
+
+- Added feature-independent `morph_stem` to the standalone Rust morphology
+  crate, with conservative nominal and verb recovery, optional v2 lexicon
+  evidence, and a runner for all 93 planned stemming cases.
+
+- Added 80 sourced nominal, pronoun, and clitic analysis fixtures covering
+  all eight Vetrumai cases, ambiguous readings, and fused written-unit spans.
+
+- Added a standalone Rust contract runner for the planned nominal analysis
+  fixtures. It checks the typed payloads, written-unit spans, and rule IDs.
+
+- Added internal Rust nominal analysis with optional v2 lexicon evidence.
+  It recovers singular obliques, plurals, pronouns, cases, postpositions,
+  and clitics with written-unit spans.
+
+- Exposed `morph_analyze` in the standalone Rust crate with the `analyze`
+  feature. The nominal analyzer returns ranked readings under shared work
+  limits and runs all 87 planned nominal goldens against the public API.
+
+- Added 140 sourced verbal analysis fixtures and a standalone Rust runner
+  that validates written-unit alignment and class and construction metadata.
+
+- Integrated construction-specific verbal readings into Rust `morph_analyze`,
+  including participial nouns, licensed auxiliary chains, and shared nominal
+  and verbal search budgets.
+
+- Added 44 sourced compound splitting fixtures and a Rust structural runner
+  for projected breaks, reconstructed constituents, and optional pack evidence.
+
+- Exposed `morph_split_compound` in the standalone Rust crate. It returns
+  ranked constituents, handles rightmost inflection, and reports breaks that
+  can be mapped back to the original normalized surface.
+
+- Added 78 sourced forward inflection fixtures covering nominal cases,
+  TN and SL pronouns, regular and irregular verbs, and typed request errors.
+
+- Exposed standalone Rust `morph_generate` under the `generate` feature.
+  It returns the primary inflection with aligned segments and rule traces,
+  plus licensed alternative surfaces where available.
+
 - Audited Sri Lankan and Jaffna Wiktionary coverage in the open packs and
   recovered three Sri Lanka-tagged definitions from the pinned source snapshot
   by recognizing Wiktionary's `lbl` template alias.

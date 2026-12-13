@@ -12,10 +12,10 @@ import {
 } from "../lib/tools";
 
 describe("Playground Navigation & Tool Registry", () => {
-  it("registers all 16 unique tools under valid navigation groups", () => {
-    expect(TOOLS).toHaveLength(16);
+  it("registers all 17 unique tools under valid navigation groups", () => {
+    expect(TOOLS).toHaveLength(17);
     const ids = TOOLS.map((tool) => tool.id);
-    expect(new Set(ids).size).toBe(16);
+    expect(new Set(ids).size).toBe(17);
 
     const validGroups = new Set(TOOL_GROUPS.map((g) => g.id));
     for (const tool of TOOLS) {
@@ -31,6 +31,7 @@ describe("Playground Navigation & Tool Registry", () => {
     expect(resolveToolFromSearch("?lang=ta")).toBe("home");
     expect(resolveToolFromSearch("?tool=lexicon&mode=historical")).toBe("lexicon");
     expect(resolveToolFromSearch("?tool=calendar")).toBe("calendar");
+    expect(resolveToolFromSearch("?tool=morphology")).toBe("morphology");
     expect(resolveToolFromSearch("?tool=unknown")).toBe("home");
 
     expect(resolveToolFromLocation("/tools/bamini-to-unicode/", "")).toBe("codec");
@@ -43,17 +44,25 @@ describe("Playground Navigation & Tool Registry", () => {
     expect(resolveToolFromLocation("/tools/tamil-tokenizer/", "")).toBe("tokenizer");
     expect(resolveToolFromLocation("/tools/tamil-punarchi/", "")).toBe("punarchi");
     expect(resolveToolFromLocation("/", "?tool=normalizer")).toBe("normalizer");
+    expect(resolveToolFromLocation("/", "?tool=morphology")).toBe("morphology");
 
     expect(getToolHref("home")).toBe("/");
     expect(getToolHref("codec")).toBe("/tools/bamini-to-unicode/");
     expect(getToolHref("translit")).toBe("/tools/tamil99-keyboard/");
     expect(getToolHref("tokenizer")).toBe("/tools/tamil-tokenizer/");
     expect(getToolHref("punarchi")).toBe("/tools/tamil-punarchi/");
+    expect(getToolHref("morphology")).toBe("/?tool=morphology");
     expect(getToolHref("lexicon")).toBe("/?tool=lexicon");
   });
 
   it("filters tools by English and Tamil titles and keywords", () => {
-    expect(filterToolsByQuery("", translations.en)).toHaveLength(16);
+    expect(filterToolsByQuery("", translations.en)).toHaveLength(17);
+
+    const morphHits = filterToolsByQuery("morphology", translations.en);
+    expect(morphHits.some((t) => t.id === "morphology")).toBe(true);
+
+    const morphHitsTa = filterToolsByQuery("உருபனியல்", translations.ta);
+    expect(morphHitsTa.some((t) => t.id === "morphology")).toBe(true);
 
     const punarchiHits = filterToolsByQuery("punarchi", translations.en);
     expect(punarchiHits.some((t) => t.id === "punarchi")).toBe(true);

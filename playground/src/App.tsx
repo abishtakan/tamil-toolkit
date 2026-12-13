@@ -46,6 +46,9 @@ const TokenizerTool = lazy(() =>
 const PunarchiTool = lazy(() =>
   import("./components/public-tools/PunarchiTool").then((m) => ({ default: m.PunarchiTool }))
 );
+const MorphologyTool = lazy(() =>
+  import("./components/public-tools/MorphologyTool").then((m) => ({ default: m.MorphologyTool }))
+);
 const ScalarInspector = lazy(() =>
   import("./components/developer-tools/ScalarInspector").then((m) => ({ default: m.ScalarInspector }))
 );
@@ -89,6 +92,7 @@ import {
   AlignLeft,
   ScanText,
   GitMerge,
+  Layers,
 } from "lucide-react";
 
 function BrandMark({ className }: { className?: string }) {
@@ -119,6 +123,8 @@ export function ToolIcon({ icon, className }: { icon: ToolIconKey; className?: s
       return <ScanText className={className} />;
     case "git-merge":
       return <GitMerge className={className} />;
+    case "layers":
+      return <Layers className={className} />;
     case "type":
       return <Type className={className} />;
     case "languages":
@@ -629,6 +635,7 @@ export function App() {
             {activeTool === "translit" && <TranslitTool engineReady={engineReady} />}
             {activeTool === "tokenizer" && <TokenizerTool engineReady={engineReady} />}
             {activeTool === "punarchi" && <PunarchiTool engineReady={engineReady} />}
+            {activeTool === "morphology" && <MorphologyTool engineReady={engineReady} />}
             {activeTool === "numeral" && <NumeralFormatter engineReady={engineReady} />}
             {activeTool === "calendar" && <CalendarExplorer engineReady={engineReady} />}
             {activeTool === "sorter" && <TextSorter engineReady={engineReady} />}

@@ -118,6 +118,7 @@ INPUTS = {
     "tamil-punarchi": ("punarchi-nannool-inventory.toml", "punarchi-nannool.toml"),
     "tamil-translit": ("translit.toml",),
     "tamil-tokenize": ("tokenize-unicode-v17.toml", "tokenize-v0.1.toml"),
+    "tamil-morph": ("morph-clitics.toml", "morph-nouns.toml", "morph-verbs.toml"),
 }
 SUMMARIES = {
     "tamil-core": "Tailored UAX #29 letter segmentation, Mei/Uyir splitting, Tholkappiyam phonology (mora/Maathirai, cognates/Ina Ezhuthu), zero-allocation syllable nuclei (Olippasai), and Unicode inspection.",
@@ -131,7 +132,8 @@ SUMMARIES = {
     "tamil-translit": "Lossless Tamil orthographic romanization (ISO 15919, Madras Lexicon, ITRANS, Harvard-Kyoto) and deterministic offline input (Tamil99, Anjal phonetic, Suratha Bamini, Phonetic v1).",
     "tamil-tokenize": "Offline, source-preserving Tamil word and sentence segmentation with exact UTF-8 byte and written-unit offsets, attested abbreviation handling, and opt-in stopword profiles.",
     "tamil-lexicon": "Pure-Rust, zero-unsafe TMLPACK1/TMLPACK2 binary lexicon reader, pack registry, FST prefix/fuzzy/stem search, Mayangoli folding, reverse English gloss index, and lexical relations engine.",
-    "tamil-toolkit": "Unified high-performance Rust entry point for Tamil text, Agara ordering, bounded exact numerals, Tholkappiyam phonology, Thirukanitham and classical Vākyakaraṇa profiles, selected TN observance rules, official annual holiday schedules, source-preserving tokenization, and legacy conversion APIs.",
+    "tamil-morph": "Literary Senthamizh Tamil stemmer/lemmatizer, 8-case Vetrumai nominal analyzer, 6-part Pagu-padham verbal analyzer (Graul 7-class / Madras 12-class), lexicon-validated compound splitter, and optional forward inflection generator.",
+    "tamil-toolkit": "Unified high-performance Rust entry point for Tamil text, Agara ordering, bounded exact numerals, Tholkappiyam phonology, Thirukanitham and classical Vākyakaraṇa profiles, selected TN observance rules, official annual holiday schedules, source-preserving tokenization, literary morphology, and legacy conversion APIs.",
 }
 FEATURE_TABLES = {
     "tamil-core": """| Area | Capabilities |
@@ -201,6 +203,12 @@ FEATURE_TABLES = {
 | **Binary Packs (`TMLPACK2`)** | Deterministic SHA-256-verified block-compressed `.tlpack` reader/builder (`CompactPack`, `PackRegistry`) with zero embedded dictionary bytes and `#![forbid(unsafe_code)]`. |
 | **Search & Lookup** | O(key) exact/prefix FST lookup (`define`, `prefix_search`), *Mayangoli*-folded search, reverse English-to-Tamil gloss search (`search_english`), bounded Damerau-Levenshtein `fuzzy_search`, and `longest_prefix_matches` for stem/morphology splitting. |
 | **Facets & Relations** | Atomic domain/region/register filtering, precomputed facet counts (`LexiconStoreStats`), cursor pagination, and indexed symmetric relations (`SYNONYM`, `ANTONYM`, `RELATED`, `HYPERNYM`). |""",
+    "tamil-morph": """| Area | Capabilities |
+| --- | --- |
+| **Stemming (`morph_stem`)** | Always-on, feature-invariant deterministic literary *Senthamizh* lemmatizer with explicit provenance (`lexicon_verified`, `closed_class`, `curated_verb_table`, `rule_inferred`, `passthrough`). |
+| **Analysis (`morph_analyze`)** | 8-case *Vetrumai* nominal/pronoun/clitic analysis and construction-specific 6-part *Pagu-padham* verbal analysis (Graul 7-class ↔ Madras 12-class crosswalk, irregulars, auxiliaries, participial nouns) with exact written-unit spans. |
+| **Compounds (`morph_split_compound`)** | Lexicon-validated recursive compound splitting with original-surface hyphenation break projection (`projectable_break`, `break_byte`, `break_unit`). |
+| **Generation (`morph_generate`)** | Optional (`generate` feature) forward inflection synthesis for nouns, pronouns, and verbs with aligned segments and attested alternatives. |""",
 }
 CONTRACTS = {
     "tamil-core": "docs/specs/core-v0.1.md",
@@ -214,6 +222,7 @@ CONTRACTS = {
     "tamil-translit": "docs/specs/translit-v0.1.md",
     "tamil-tokenize": "docs/specs/tokenize-v0.1.md",
     "tamil-lexicon": "docs/specs/lexicon-v0.2.md",
+    "tamil-morph": "docs/specs/morph-v0.1.md",
     "tamil-toolkit": "README.md#capability-contracts",
 }
 UNRELEASED_NOTES = {
@@ -315,6 +324,14 @@ fn main() -> Result<(), String> {
     registry.load_auto(LexiconProfile::Open)?;
     let hits = registry.search_english("gratitude", &LexiconSearchOptions::default())?;
     println!("{} matches", hits.hits.len());
+    Ok(())
+}''',
+    "tamil-morph": '''use tamil_morph::{morph_analyze, morph_stem, AnalyzeOptions, MorphProfile};
+
+fn main() -> Result<(), tamil_morph::MorphError> {
+    let stem = morph_stem("மரங்களிலும்", MorphProfile::SenthamizhV1, None)?;
+    let analyzed = morph_analyze("படித்தார்கள்", &AnalyzeOptions::default(), None)?;
+    println!("{} ({} analyses)", stem.lemma, analyzed.analyses.len());
     Ok(())
 }''',
     "tamil-toolkit": '''use tamil_toolkit::{codec, core, numerals};
@@ -574,7 +591,7 @@ def artifact_license_spdx(artifact: str, *, profiles=()) -> str:
     normalized = _validate_profiles(profiles)
     if artifact in ("tamil-core", "tamil-norm", "tamil-collate", "tamil-numerals",
                     "tamil-calendar", "tamil-codec", "tamil-hyphen", "tamil-punarchi",
-                    "tamil-translit", "tamil-tokenize", "tamil-lexicon"):
+                    "tamil-translit", "tamil-tokenize", "tamil-lexicon", "tamil-morph"):
         if normalized:
             raise ValueError(f"Lower crate {artifact} cannot enable dictionary pack profiles: {normalized}")
         return "Apache-2.0"

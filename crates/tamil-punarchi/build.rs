@@ -508,6 +508,22 @@ fn main() {
     }
     writeln!(out, "];").unwrap();
 
+    writeln!(
+        out,
+        "pub(crate) fn case_suffix_index(form: &str) -> Option<usize> {{"
+    )
+    .unwrap();
+    writeln!(out, "    match form {{").unwrap();
+    let mut seen_case_forms = std::collections::HashSet::new();
+    for (idx, cs) in rules.case_suffix.iter().enumerate() {
+        if seen_case_forms.insert(cs.form.as_str()) {
+            writeln!(out, "        {:?} => Some({idx}),", cs.form).unwrap();
+        }
+    }
+    writeln!(out, "        _ => None,").unwrap();
+    writeln!(out, "    }}").unwrap();
+    writeln!(out, "}}").unwrap();
+
     writeln!(out, "pub const CLOSED_CLASSES: &[ClosedClassDef] = &[").unwrap();
     for cc in &rules.closed_class {
         let mut map_entries = String::new();
@@ -527,6 +543,42 @@ fn main() {
     }
     writeln!(out, "];").unwrap();
 
+    writeln!(
+        out,
+        "pub(crate) fn closed_class_index(id: &str) -> Option<usize> {{"
+    )
+    .unwrap();
+    writeln!(out, "    match id {{").unwrap();
+    for (idx, cc) in rules.closed_class.iter().enumerate() {
+        writeln!(out, "        {:?} => Some({idx}),", cc.class_id).unwrap();
+    }
+    writeln!(out, "        _ => None,").unwrap();
+    writeln!(out, "    }}").unwrap();
+    writeln!(out, "}}").unwrap();
+
+    writeln!(
+        out,
+        "pub(crate) fn in_closed_class_fast(class_id: &str, stem: &str) -> bool {{"
+    )
+    .unwrap();
+    writeln!(out, "    match class_id {{").unwrap();
+    for cc in &rules.closed_class {
+        if cc.stems.is_empty() {
+            continue;
+        }
+        write!(out, "        {:?} => matches!(stem, ", cc.class_id).unwrap();
+        for (i, stem) in cc.stems.iter().enumerate() {
+            if i > 0 {
+                write!(out, " | ").unwrap();
+            }
+            write!(out, "{stem:?}").unwrap();
+        }
+        writeln!(out, "),").unwrap();
+    }
+    writeln!(out, "        _ => false,").unwrap();
+    writeln!(out, "    }}").unwrap();
+    writeln!(out, "}}").unwrap();
+
     writeln!(out, "pub const RULES: &[PunarchiRuleDef] = &[").unwrap();
     for r in &rules.rule {
         let subtype = match &r.subtype {
@@ -545,6 +597,19 @@ fn main() {
         .unwrap();
     }
     writeln!(out, "];").unwrap();
+
+    writeln!(
+        out,
+        "pub(crate) fn rule_index(id: &str) -> Option<usize> {{"
+    )
+    .unwrap();
+    writeln!(out, "    match id {{").unwrap();
+    for (idx, r) in rules.rule.iter().enumerate() {
+        writeln!(out, "        {:?} => Some({idx}),", r.id).unwrap();
+    }
+    writeln!(out, "        _ => None,").unwrap();
+    writeln!(out, "    }}").unwrap();
+    writeln!(out, "}}").unwrap();
 
     let out_path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("punarchi_tables.rs");
     fs::write(out_path, out).expect("write generated punarchi_tables.rs");

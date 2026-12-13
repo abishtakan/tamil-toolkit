@@ -6,7 +6,7 @@ publish = ["crates-io"]
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
-documentation = "https://docs.rs/tamil-toolkit/0.3.0"
+documentation = "https://docs.rs/tamil-toolkit/0.4.0"
 include = [
   "src/**",
   "build*.rs",
@@ -22,7 +22,8 @@ keywords = ["tamil", "unicode", "nlp", "agara-varisai", "bamini"]
 categories = ["text-processing", "encoding", "internationalization"]
 
 [features]
-default = []
+default = ["morph-generate"]
+morph-generate = ["tamil-morph/generate"]
 lexicon-core = []
 lexicon-terminology = []
 lexicon-names-taxa = []
@@ -37,6 +38,7 @@ tamil-numerals.workspace = true
 tamil-calendar.workspace = true
 tamil-codec.workspace = true
 tamil-hyphen.workspace = true
+tamil-morph.workspace = true
 tamil-punarchi.workspace = true
 tamil-translit.workspace = true
 tamil-tokenize.workspace = true

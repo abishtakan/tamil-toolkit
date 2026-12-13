@@ -6,6 +6,8 @@
 
 pub mod closed_class;
 pub mod context;
+#[doc(hidden)]
+pub mod fast_tamil;
 pub mod meyyeeru;
 pub mod phonology;
 pub mod pipeline;

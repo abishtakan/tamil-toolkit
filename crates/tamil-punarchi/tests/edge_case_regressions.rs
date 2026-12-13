@@ -24,6 +24,27 @@ fn has_split(surface: &str, first: &str, second: &str) -> bool {
 }
 
 #[test]
+fn split_checks_dative_increment_after_pronoun_reduction() {
+    for poetic in [false, true] {
+        let candidates = punarchi_split_candidates(
+            "\u{0b89}\u{0ba9}\u{0b95}\u{0bcd}\u{0b95}\u{0bc1}",
+            PunarchiProfile::NannoolV1,
+            poetic,
+        )
+        .unwrap();
+        assert!(candidates.iter().any(|candidate| {
+            candidate.first == "\u{0ba8}\u{0bc0}"
+                && candidate.second == "\u{0b95}\u{0bc1}"
+                && candidate.rule_id == "nannool_247_pronoun_oblique"
+                && candidate
+                    .steps
+                    .iter()
+                    .any(|step| step.rule_id == "nannool_247_pronoun_ku_a")
+        }));
+    }
+}
+
+#[test]
 fn edge_case_group_1_kurriyalugaram_vs_mutriyalugaram() {
     let unspec = PunarchiContext::default();
     let vetrumai = PunarchiContext {
