@@ -482,7 +482,7 @@ def rust(profile=None):
         (consumer / "Cargo.toml").write_text(
             consumer_cargo_toml(VERSION, extracted, spec), encoding="utf-8")
         shutil.copy2(SMOKE / "rust_consumer.rs", consumer / "src/main.rs")
-        consumer_env = {**os.environ, **profile_env(spec, include_planned=bool(spec.planned_suites))}
+        consumer_env = {**os.environ, **profile_env(spec, include_planned=bool(spec.planned_suites)), "TAMIL_MORPH_FIXTURE_PACK": str(ROOT / "tests/fixtures/morph-v0.1/morph_v01_fixture.tlpack")}
         run(
             "cargo",
             "run",
@@ -771,7 +771,7 @@ def verify_python(wheel, temp, profile=None):
     interpreter = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     run(interpreter, "-m", "pip", "install", "--no-deps", wheel)
     shutil.copy2(SMOKE / "python_consumer.py", temp / "consumer.py")
-    consumer_env = {**os.environ, **profile_env(spec, include_planned=bool(spec.planned_suites))}
+    consumer_env = {**os.environ, **profile_env(spec, include_planned=bool(spec.planned_suites)), "TAMIL_MORPH_FIXTURE_PACK": str(ROOT / "tests/fixtures/morph-v0.1/morph_v01_fixture.tlpack")}
     run(
         interpreter,
         "-I",
@@ -951,7 +951,7 @@ def npm(profile=None):
             shutil.copy2(SMOKE / source, consumer / source)
         run("node", package / "node_modules/typescript/bin/tsc", "--noEmit", "--strict", "--target", "ES2022",
             "--module", "NodeNext", "--moduleResolution", "NodeNext", "types_consumer.ts", cwd=consumer)
-        consumer_env = {**os.environ, **profile_env(spec, include_planned=bool(spec.planned_suites))}
+        consumer_env = {**os.environ, **profile_env(spec, include_planned=bool(spec.planned_suites)), "TAMIL_MORPH_FIXTURE_PACK": str(ROOT / "tests/fixtures/morph-v0.1/morph_v01_fixture.tlpack")}
         run(
             "node",
             "node_consumer.mjs",

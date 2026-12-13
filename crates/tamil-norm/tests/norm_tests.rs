@@ -203,6 +203,20 @@ mod nfc_nfd_validation {
         ]
     }
 
+    #[test]
+    fn repair_is_canonical_invariant_across_combining_mark_and_soft_hyphen() {
+        let input: String = ['a', '\u{0bcd}', '\u{0301}', '\u{00ad}', '\u{0bcd}']
+            .into_iter()
+            .collect();
+        let rep_nfc = repair_tamil_text(&normalize_nfc(&input), &RepairOptions::default());
+        let rep_nfd = repair_tamil_text(&normalize_nfd(&input), &RepairOptions::default());
+        assert_eq!(rep_nfc.text, rep_nfd.text);
+        assert_eq!(
+            rep_nfc.diagnostics.total_repairs,
+            rep_nfd.diagnostics.total_repairs
+        );
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(10_000))]
 

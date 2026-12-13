@@ -26,12 +26,28 @@ function assertLexiconContracts(api, unavailablePack) {
   assert.throws(() => api.lexicon_lookup("\u0b85\u0bb1\u0bbf\u0b95\u0bcd\u0b95\u0bc8", { register: "written" }), (e) => e.message === "lexicon: unknown register 'written'");
 }
 
+const MORPH_OPS = new Set(["morph_stem", "morph_analyze", "morph_split_compound", "morph_generate"]);
+const nonMorphCases = cases.filter((row) => !MORPH_OPS.has(row.op));
+const morphCases = cases.filter((row) => MORPH_OPS.has(row.op));
+const morphFixturePath = process.env.TAMIL_MORPH_FIXTURE_PACK;
+const morphFixtureBytes = morphFixturePath ? readFileSync(morphFixturePath) : undefined;
+
+function runCase(api, row) {
+  if (Object.hasOwn(row, "expected_error")) {
+    assert.throws(() => api.execute(vectorRequest(row)), (error) => error.message === row.expected_error, row.id);
+  } else {
+    assert.deepEqual(api.execute(vectorRequest(row)), row.expected, row.id);
+  }
+}
+
 for (const [name, api] of [["Node", node], ["browser-target", web]]) {
-  for (const row of cases) {
-    if (Object.hasOwn(row, "expected_error")) {
-      assert.throws(() => api.execute(vectorRequest(row)), (error) => error.message === row.expected_error, row.id);
-    } else {
-      assert.deepEqual(api.execute(vectorRequest(row)), row.expected, row.id);
+  for (const row of nonMorphCases) runCase(api, row);
+  if (morphCases.length > 0) {
+    if (morphFixtureBytes) api.lexicon_load_pack_bytes(morphFixtureBytes);
+    try {
+      for (const row of morphCases) runCase(api, row);
+    } finally {
+      if (morphFixtureBytes) api.lexicon_unload_pack("morph_v01_fixture");
     }
   }
   assert.equal(api.format_fraction(2, 4), "1/2");

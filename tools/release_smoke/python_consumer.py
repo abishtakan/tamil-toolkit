@@ -19,8 +19,9 @@ def vector_request(case):
     metadata = {"id", "expected", "expected_error", "dialect", "tags", "source", "unicode_exceptions"}
     return {key: value for key, value in case.items() if key not in metadata}
 
-for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
-    case = json.loads(line)
+MORPH_OPS = {"morph_stem", "morph_analyze", "morph_split_compound", "morph_generate"}
+
+def run_case(case):
     try:
         result = tamil.execute(vector_request(case))
     except ValueError as error:
@@ -28,7 +29,23 @@ for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
         assert str(error) == case["expected_error"], case["id"]
     else:
         assert "expected" in case and result == case["expected"], case["id"]
-    count += 1
+
+all_cases = [json.loads(line) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()]
+non_morph = [case for case in all_cases if case.get("op") not in MORPH_OPS]
+morph_cases = [case for case in all_cases if case.get("op") in MORPH_OPS]
+for case in non_morph:
+    run_case(case)
+if morph_cases:
+    fixture_pack = os.environ.get("TAMIL_MORPH_FIXTURE_PACK")
+    if fixture_pack:
+        tamil.lexicon_load_pack(fixture_pack)
+    try:
+        for case in morph_cases:
+            run_case(case)
+    finally:
+        if fixture_pack:
+            tamil.lexicon_unload_pack("morph_v01_fixture")
+count = len(all_cases)
 assert count > 0
 assert tamil.format_fraction(2, 4) == "1/2"
 assert tamil.format_currency(102550, "LKR", "SL") == "LKR 1,025.50"

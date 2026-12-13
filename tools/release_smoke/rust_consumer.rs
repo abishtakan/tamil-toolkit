@@ -134,21 +134,60 @@ fn verify_lexicon_profile() {
     }
 }
 
+fn is_morph_op(op: Option<&str>) -> bool {
+    matches!(
+        op,
+        Some("morph_stem" | "morph_analyze" | "morph_split_compound" | "morph_generate")
+    )
+}
+
+fn run_case(case: &Value) {
+    let actual = tamil_toolkit::execute(&vector_request(case));
+    if let Some(expected) = case.get("expected") {
+        assert_eq!(&actual.unwrap(), expected, "{}", case["id"]);
+    } else {
+        assert_eq!(
+            actual.unwrap_err(),
+            case["expected_error"].as_str().unwrap()
+        );
+    }
+}
+
 fn main() {
     let source = fs::read_to_string(env::args().nth(1).expect("golden JSONL path")).unwrap();
-    let mut count = 0;
+    let mut non_morph = Vec::new();
+    let mut morph = Vec::new();
     for line in source.lines() {
         let case: Value = serde_json::from_str(line).unwrap();
-        let actual = tamil_toolkit::execute(&vector_request(&case));
-        if let Some(expected) = case.get("expected") {
-            assert_eq!(&actual.unwrap(), expected, "{}", case["id"]);
+        if is_morph_op(case["op"].as_str()) {
+            morph.push(case);
         } else {
-            assert_eq!(
-                actual.unwrap_err(),
-                case["expected_error"].as_str().unwrap()
-            );
+            non_morph.push(case);
         }
-        count += 1;
+    }
+    let count = non_morph.len() + morph.len();
+    for case in &non_morph {
+        run_case(case);
+    }
+    if !morph.is_empty() {
+        let fixture_pack = env::var("TAMIL_MORPH_FIXTURE_PACK").ok();
+        if let Some(ref pack_path) = fixture_pack {
+            tamil_toolkit::execute(&json!({
+                "op": "lexicon_load_pack",
+                "input": {"path": pack_path}
+            }))
+            .expect("load morph fixture pack");
+        }
+        for case in &morph {
+            run_case(case);
+        }
+        if fixture_pack.is_some() {
+            tamil_toolkit::execute(&json!({
+                "op": "lexicon_unload_pack",
+                "input": {"pack_id": "morph_v01_fixture"}
+            }))
+            .expect("unload morph fixture pack");
+        }
     }
     assert!(count > 0);
     assert_eq!(tamil_toolkit::numerals::PROFILE, "numerals-v1");

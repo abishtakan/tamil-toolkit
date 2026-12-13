@@ -64,12 +64,13 @@ fn is_dependent_vowel_or_pulli(c: char) -> bool {
 
 /// Repair orthographic corruptions (duplicate pullis, visual kombus, soft-hyphens) in Tamil text.
 pub fn repair_tamil_text(text: &str, options: &RepairOptions) -> RepairResult {
-    let mut out = String::with_capacity(text.len());
+    let normalized = tamil_core::normalize_nfc(text);
+    let mut out = String::with_capacity(normalized.len());
     let mut duplicate_pulli_count = 0;
     let mut visual_kombu_count = 0;
     let mut stripped_control_count = 0;
 
-    let chars: Vec<char> = text.chars().collect();
+    let chars: Vec<char> = normalized.chars().collect();
     let mut i = 0;
 
     while i < chars.len() {
