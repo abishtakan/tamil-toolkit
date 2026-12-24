@@ -26,7 +26,7 @@
 | **Historical calendar kernels** | Unreleased source-pinned 1962 Vakiya solar and lunar calculations, including a caller-input local-sunrise correction; calendar fixtures remain planned. |
 
 Release `0.4.0`. Public APIs follow semantic versioning. This package provides bounded APIs and does not
-attempt complete Tamil linguistic coverage. This candidate includes owner-approved numerals v0.3 and experimental, bounded calendar APIs. Calendar acceptance suites remain planned and their selected review runs are separate from active numeral parity. Thirukanitham, Ujjain mean-sunrise Vakiya, named TN observances and annual holiday snapshots have explicit coverage. Arbitrary-location Vakiya daylight, official era reconciliation and Krishna Jayanthi remain deferred. See docs/releases/numerals-calendar-candidate.md for scope and limitations.
+attempt complete Tamil linguistic coverage.
 
 ## Install
 
@@ -34,7 +34,7 @@ attempt complete Tamil linguistic coverage. This candidate includes owner-approv
 cargo add tamil-numerals@=0.4.0
 ```
 
-Or add the exact alpha dependency to `Cargo.toml`:
+Or add the exact dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]

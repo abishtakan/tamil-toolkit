@@ -317,7 +317,7 @@ fn apply_nna_na<const TRACE: bool>(
 
     // Sutra 211: `ண்`-final branch/group names, `பரண்`, `கவண்` stay natural in Vetrumai; edible `எண்`/`சாண்` optional `ட்` in Alvazhi.
     if last_l == "ண்" && is_stop {
-        if matches!(es.s.left.as_str(), "பரண்" | "கவண்") {
+        if tables::in_closed_class("paran_kavan_211_stems", &es.s.left) {
             track.needs_vetrumai = true;
         }
         let rel = if es.s.flags.is_panputhogai_stem
@@ -328,7 +328,7 @@ fn apply_nna_na<const TRACE: bool>(
             context.effective_relation()
         };
         if rel == GrammaticalRelation::Vetrumai
-            && (matches!(es.s.left.as_str(), "பரண்" | "கவண்")
+            && (tables::in_closed_class("paran_kavan_211_stems", &es.s.left)
                 || context.lexical_class == Some(LexicalClass::BranchName))
         {
             es.push_step::<TRACE>(
@@ -1109,7 +1109,45 @@ fn apply_ya_ra_zha<const TRACE: bool>(
         ) || (last_l == "ய்"
             && context.subtype == Some(ContextSubtype::Vinaiyecham));
 
-        return match context.effective_relation() {
+        // Attested stems also take the homorganic nasal where they double (`வேய்ங்குழல்`, `பாழ்ங்கிணறு`).
+        let relation = context.effective_relation();
+        let nasal_context = if tables::in_closed_class("ya_ra_zha_nasal_224_vetrumai", &es.s.left) {
+            (relation != GrammaticalRelation::Alvazhi).then_some("vetrumai")
+        } else if tables::in_closed_class("ya_ra_zha_nasal_224_panputhogai", &es.s.left) {
+            (relation == GrammaticalRelation::Unspecified
+                || context.subtype == Some(ContextSubtype::Panputhogai))
+            .then_some("panputhogai")
+        } else {
+            None
+        };
+        if let Some((label, nasal)) = nasal_context.zip(homorganic_nasal(rm)) {
+            let mut alternant = es.clone();
+            let mut new_left = String::with_capacity(es.s.left.len() + nasal.len());
+            new_left.push_str(&es.s.left);
+            new_left.push_str(nasal);
+            alternant.push_step::<TRACE>(
+                224,
+                "nannool_224_ya_ra_zha_nasal",
+                3,
+                AlterationKind::Thonral,
+                |l, r| format!("{l} + {r}"),
+                |_, r| format!("{new_left} + {r}"),
+            );
+            alternant.s.left = new_left;
+            alternant.s.optional_variant = true;
+            alternant.s.priority_rank = 55;
+            if relation != GrammaticalRelation::Unspecified {
+                return SmallStates::Two(make_double(es, None, 35), alternant);
+            }
+            alternant.s.required_context = Some(label.to_owned());
+            return SmallStates::Many(vec![
+                make_iyalbu(es.clone(), 40),
+                make_double(es, Some("vetrumai".to_owned()), 50),
+                alternant,
+            ]);
+        }
+
+        return match relation {
             GrammaticalRelation::Vetrumai => SmallStates::One(make_double(es, None, 35)),
             GrammaticalRelation::Alvazhi if alvazhi_doubles => {
                 SmallStates::One(make_double(es, None, 35))

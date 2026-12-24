@@ -14,7 +14,7 @@ publisher equivalence or modern physical accuracy.
   Kuppanna Sastri and K. V. Sarma, 1962. Scan SHA-256:
   `27b4f655dc3ce19727b58df08a8be120c39c3db896eeeb3182fe6ecab57b3eab`.
   The scanned pages are image-only and the relevant equations/examples were
-  visually checked at printed pp. 250–256 (PDF pp. 287–293), xvi (PDF p. 23),
+  visually checked at printed pp. 250–257 (PDF pp. 287–294), xvi (PDF p. 23),
   and 267–269 (PDF pp. 304–306).
 - The Kali epoch's proleptic Gregorian equivalence and day-number convention
   are independently pinned by A. K. Bag, “Ahargaṇa and Weekdays as per Modern
@@ -42,20 +42,71 @@ day increments at that mean-sunrise boundary. Kali day zero is Friday,
 day number 588466 for this sunrise. The source's local mean time is not silently
 treated as Indian Standard Time.
 
-Date conversion has the exact Gregorian input domain 0001-03-13 through
+Date conversion has the exact Gregorian input domain 0001-03-12 through
 9999-12-31. The first date is the source-model Chithirai 1 for solar year 1;
 earlier Gregorian dates precede the finite year-number domain. The Saka elapsed
 year is found by matching the source ahargaṇa
 year-start boundaries, not by assuming a Gregorian year plus a constant. The
 ahargaṇa equation is evaluated in rational arithmetic and rounded to the
-nearest vināḍi (24 seconds). The civil date for each ingress is the first
-Ujjain mean sunrise at or after the source-model crossing. A crossing exactly
-at mean sunrise belongs to that date; any later crossing belongs to the next
-mean-sunrise date. This rule reproduces the edition's independent worked
-correspondence: at Kali day 1,844,004's mean sunrise, the Sun is 180 days
-19 nāḍi 41 vināḍi past Meṣa and the edition labels the date the end of the
-24th Kanyā. The footnote's day/night fraction rule applies to its reported
-whole-day ahargaṇa, not as a half-day threshold for solar-month starts.
+nearest vināḍi (24 seconds).
+
+### Day/night rule for the new year and month starts
+
+The mean-solar civil day starts at mean sunrise. Its first 30 nāḍi are daytime
+and its last 30 are night (`daytime_end_nadi` in the canonical data). An
+ingress in the daytime opens the month on the civil date it falls in. An
+ingress at night opens the month on the next civil date. The rule is the same
+for Chithirai 1 and for the other eleven month starts.
+
+The primary edition gives it as follows:
+
+- Printed p. 250, note 3: “The Kali days are usually computed for sunrise, so
+  as to be full days. For this purpose the fraction is left out or considered
+  as full, according as the New Year begins in the daytime or night-time.”
+- Printed p. 251, for Saka 1869: the Saṅkramaṇa “is at nāḍis 40-19 and it is
+  night. So the Kali days to the end of the day is 18,43,824 … The New Year's
+  day is Monday.” That Monday is 1947-04-14.
+- Printed p. 251, continuing: “The days gone from the beginning of the year to
+  the end of the month of Siṃha is 156. Adding this and 24 days gone in the
+  month of Kanyā, we have 18,44,004, the Kali days to the end of the 24th
+  Kanyā.”
+- Printed p. 257, verse 19b: values computed for a whole number of Kali days
+  “are for the end of the day, (i.e. for the beginning of the next day)”.
+
+So 1,844,004 days are gone when the 24th Kanyā *ends*, which is the mean
+sunrise of 1947-10-11. The 24th Kanyā is 1947-10-10, and 1947-10-11 is the
+25th. That year's Kanyā ingress is at 7 nāḍi 3 vināḍi, in the daytime: the
+day/night rule gives the printed 156 days to the end of Siṃha, and moving the
+ingress to the next sunrise would give 157.
+
+Note 3 states the rule for the new year. Its use for the other months rests on
+that printed 156, and on these published dates, each of which follows a daytime
+ingress. They corroborate the rule but do not name their almanac, so they are
+not its authority:
+
+| Civil date | Tamil date | Published in |
+| --- | --- | --- |
+| 2024-11-22 | Karthigai 7 | Tamil Nadu Government Gazette Extraordinary No. 375, masthead |
+| 2025-01-14 | Thai 1 (Pongal) | Tamil Nadu G.O. Ms. No. 792, 2025 public holidays |
+| 2025-08-27 | Avani 11 | Tamil Nadu Government Gazette No. 34, Part I, masthead |
+| 2025-09-24 | Purattasi 8 | Tamil Nadu Government Gazette No. 38, Part I, masthead |
+| 2026-01-14 | Margazhi 30 | Tamil Nadu Government Gazette No. 2, Part I, masthead |
+| 2026-04-14 | Chithirai 1 | Tamil Nadu G.O. Ms. No. 708 and Central Bank of Sri Lanka 2026 holidays |
+
+The edition does not say which side an ingress at exactly 30-0 belongs to.
+This profile counts it as daytime, matching the Thirukanitham rule that an
+ingress at or before sunset opens the same date. At this profile's one-vināḍi
+resolution the case arises for 104 ingresses in solar years 1–9999. Those
+between 1800 and 2200 are Aani 1860, Avani 1910, Margazhi 2007, Vaikasi 2136 and
+Karthigai 2152. None of the five has been checked against a dated publication,
+so their start dates rest on this choice; the other reading is one day later.
+
+**Correction.** Toolkit 0.4.0 and earlier misread the printed example. They
+took Kali day 1,844,004 as the label of the date that begins at that sunrise,
+called 1947-10-11 the 24th Kanyā, and moved every ingress to the next mean
+sunrise. Each month with a daytime ingress therefore started one day late, and
+so did the new year in years such as 2026 and 2027. This text and the vectors
+that repeated the misreading are corrected together.
 
 `context` is exactly `{ "reference_station": "ujjain", "time_zone": ... }`.
 The supported time-zone identifiers are `Asia/Kolkata` and `Asia/Colombo`;
@@ -109,9 +160,9 @@ the Gregorian start, exclusive end, and the source-model day count.
 
 The primary worked civil correspondence is Saka elapsed 1869 / Kali 5048:
 the edition gives ahargaṇa 1,843,823-40-19, assigns the New Year's day to
-Monday after the nighttime ingress, and gives Kali day 1,844,004 as the end
-of the 24th Kanyā. Bag's epoch equivalence maps Kali day 1,844,004 to
-1947-10-11. The same source's true-Sun example at 180 days 19 nāḍi 41
+Monday after the nighttime ingress, and gives 1,844,004 as the days gone at the
+end of the 24th Kanyā. Bag's epoch equivalence puts that instant at the mean
+sunrise of 1947-10-11, so the 24th Kanyā is 1947-10-10. The same source's true-Sun example at 180 days 19 nāḍi 41
 vināḍi is 173°28′33″; its Moon example for that Kali day is 4 rāśi,
 11°17′32″. These are the independent anchors in the planned vectors.
 
@@ -128,11 +179,30 @@ at a rounded vinadi carry. A civil-day scan includes its final second; rounded
 transition labels carry into day offset 1 at midnight and remain ordered by
 the exact underlying crossing time.
 
-The true Sun is evaluated from elapsed time since the source
-Meṣa event. The true Moon at integer Kali-day mean sunrise comes from the
-existing 1962 248/3031/12372-day kernel; within the day its printed daily
-motion is proportioned across elapsed vināḍi with integer truncation toward
-zero. No latitude correction or experimental Bhujaantara is applied.
+The true Sun and true Moon are computed at mean sunrises, that is, for whole
+Kali days. The Sun is evaluated from the time elapsed since the latest source
+Meṣa event at or before that sunrise. The Moon comes from the existing 1962
+248/3031/12372-day kernel. No latitude correction or experimental Bhujaantara
+is applied.
+
+Within a day both bodies are interpolated linearly between the mean sunrise
+that starts it and the next one, with integer truncation toward zero to a whole
+arcsecond. This is the edition's rule at printed p. 257, verse 19b: “From this
+they should be got for any time of the day by interpolation, using the
+respective daily motion.” Its Example 6 takes the Sun at sunrise as
+5ʳ 23°27′59″ with a daily motion of 59′36″ and gets 5ʳ 23°47′51″ at 20 nāḍi.
+
+The motion that applies from Kali day `K` to `K+1` is the true position at
+`K+1` minus the true position at `K`. The Moon kernel's `daily_motion` is a
+different quantity: printed p. 254 calls it “the daily motion for the Kali day
+ending 18,44,004”, the motion from `K−1` to `K`, and uses it only for the
+vināḍi correction at `K`. Because each day ends at the position where the next
+begins, the angles are continuous and no limb ever runs backwards.
+
+**Correction.** Toolkit 0.4.0 and earlier advanced the Moon through the day by
+the motion of the day that had just ended. Its position jumped at every mean
+sunrise (by −1,063″ to +2,173″ over one 12,372-day cycle), limb end times were
+wrong by up to about 71 minutes, and a limb could step back to its predecessor.
 
 The five limb sectors use the source profile's own sidereal Sun/Moon angles:
 

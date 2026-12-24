@@ -205,6 +205,15 @@ pub struct PeeledClitic {
     pub leading_sandhi: Option<CliticSandhi>,
 }
 
+impl PeeledClitic {
+    /// True for the `த்`/`க்` that doubles before `தான்`/`கூட`, not for a glide or a doubled coda.
+    pub(crate) fn has_valimigal(&self) -> bool {
+        self.leading_sandhi
+            .as_ref()
+            .is_some_and(|sandhi| VALLINAM_MEI.contains(&sandhi.form))
+    }
+}
+
 /// One valid candidate host and left-to-right (inner-to-outer) clitic sequence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliticCandidate {

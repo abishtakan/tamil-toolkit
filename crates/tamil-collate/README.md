@@ -30,7 +30,7 @@ attempt complete Tamil linguistic coverage.
 cargo add tamil-collate@=0.4.0
 ```
 
-Or add the exact alpha dependency to `Cargo.toml`:
+Or add the exact dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]

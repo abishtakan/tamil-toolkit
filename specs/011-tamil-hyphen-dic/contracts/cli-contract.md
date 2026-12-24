@@ -13,15 +13,15 @@ tamil-toolkit hyphen export-dic [OPTIONS]
 | Option | Short | Type | Default | Description |
 |---|---|---|---|---|
 | `--output <PATH>` | `-o` | Path | `hyph_ta_IN.dic` | Destination filepath for the `.dic` dictionary |
-| `--lefthyphenmin <N>` | `-l` | Integer | `2` | Minimum character margin before first hyphenation point |
-| `--righthyphenmin <N>` | `-r` | Integer | `2` | Minimum character margin after last hyphenation point |
+| `--lefthyphenmin <N>` | `-l` | Integer | `3` | Minimum character margin before first hyphenation point |
+| `--righthyphenmin <N>` | `-r` | Integer | `3` | Minimum character margin after last hyphenation point |
 | `--verify` | | Flag | `false` | Run simulated hyphenation against golden corpus after export |
 
 ### Output
 - Standard exit code `0` on success with summary to stdout:
   ```text
   Successfully exported 184 Frank Liang hyphenation patterns to hyph_ta_IN.dic
-  LEFTHYPHENMIN: 2, RIGHTHYPHENMIN: 2, Enforced locales: ta-IN, ta-LK, ta-SG, ta-MY, ta
+  LEFTHYPHENMIN: 3, RIGHTHYPHENMIN: 3, Enforced locales: ta-IN, ta-LK, ta-SG, ta-MY, ta
   ```
 - Exit code `1` on invalid arguments or write errors.
 

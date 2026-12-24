@@ -1334,12 +1334,10 @@ fn align_boundary(
                     } else if lpu + rpu == n + 1 && has_229 && lpu >= 2 && rpu >= 1 {
                         (lpu - 1, lpu - 1, false)
                     } else {
-                        let su = cand.split_unit.clamp(1, n.saturating_sub(1));
-                        (su, su, false)
+                        (cand.split_unit, cand.split_unit, false)
                     }
                 } else {
-                    let su = cand.split_unit.clamp(1, n.saturating_sub(1));
-                    (su, su, false)
+                    (cand.split_unit, cand.split_unit, false)
                 };
 
             let left_end_unit = left_end_unit.clamp(1, n);
@@ -1874,7 +1872,8 @@ mod tests {
 
     use super::morph_split_compound;
     use crate::{
-        CompoundOptions, CompoundSplitResult, MorphError, MorphProfile, MAX_MORPH_INPUT_BYTES,
+        CompoundOptions, CompoundSplitResult, MorphError, MorphProfile, HARD_MAX_ANALYSES,
+        MAX_MORPH_INPUT_BYTES,
     };
 
     fn synthetic_pack() -> PackRegistry {
@@ -2121,18 +2120,28 @@ mod tests {
         assert!(!d1.truncated);
         assert_eq!(d1.whole_word_attested, Some(true));
 
-        // max_depth = 2 stops before 3-part splits without setting truncated.
-        let d2 = morph_split_compound(
-            "பல்கலைக்கழகம்",
-            &CompoundOptions {
-                max_depth: 2,
-                ..CompoundOptions::default()
-            },
-            Some(&reg),
-        )
-        .unwrap();
+        // max_depth = 2 stops before 3-part splits without setting truncated. The widest
+        // `max_splits` keeps the split cap out of this check.
+        let depth_two = |max_splits| {
+            morph_split_compound(
+                "பல்கலைக்கழகம்",
+                &CompoundOptions {
+                    max_depth: 2,
+                    max_splits,
+                    ..CompoundOptions::default()
+                },
+                Some(&reg),
+            )
+            .unwrap()
+        };
+        let d2 = depth_two(HARD_MAX_ANALYSES);
         assert!(!d2.truncated);
         assert!(d2.splits.iter().all(|s| s.constituents.len() == 2));
+
+        // The `max_splits` cap drops the same word's lower-ranked splits and says so.
+        let capped = depth_two(d2.splits.len() - 1);
+        assert!(capped.truncated);
+        assert_eq!(capped.splits, d2.splits[..d2.splits.len() - 1]);
 
         // 4-part compound splits cleanly within HARD_MAX_COMPOUND_DEPTH = 4.
         let d4 = morph_split_compound(

@@ -5,6 +5,8 @@ use crate::tables;
 use tamil_numerals::{date_from_ordinal, ordinal_day, GregorianDate};
 
 const DAY_VINADIS: i64 = 3_600;
+const VINADIS_PER_NADI: i64 = 60;
+const CIRCLE_ARCSECONDS: i64 = 360 * 3_600;
 const SAFE_JSON_INTEGER: i64 = 9_007_199_254_740_991;
 const KALI_EPOCH_WEEKDAY_INDEX: i64 = 4; // Monday=0, Friday=4.
 const SECONDS_PER_LONGITUDE_DEGREE: i64 = 240;
@@ -164,7 +166,8 @@ pub struct VakyaCivilPanchangamDay {
 struct YearStart {
     solar_year: i64,
     ahargana: Ahargana,
-    sunrise_day: i64,
+    // Kali day of the civil day that is Chithirai 1.
+    civil_day: i64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -176,7 +179,7 @@ struct MeanSunriseTime {
 }
 
 pub fn vakya_civil_profile_info() -> Result<VakyaCivilProfileInfo, String> {
-    let first_start = year_start(1)?.sunrise_day;
+    let first_start = year_start(1)?.civil_day;
     let start_date = date_from_kali_day(first_start)?;
     let end_date = GregorianDate::new(tables::VAKYA_CIVIL_SOLAR_DATE_MAX_YEAR, 12, 31)
         .map_err(|_| "outside supported calendar coverage")?;
@@ -308,13 +311,15 @@ fn year_start(solar_year: i64) -> Result<YearStart, String> {
         return Err("outside supported calendar coverage".into());
     }
     let ahargana = super::vakya::vakya_ahargana(kali_year);
-    let time = i64::from(ahargana.nadi) * 60 + i64::from(ahargana.vinadi);
-    let sunrise_day = ahargana.days + i64::from(time > 0);
     Ok(YearStart {
         solar_year,
         ahargana,
-        sunrise_day,
+        civil_day: civil_day_of_ingress(ahargana.days, vinadi_of_day(ahargana)),
     })
+}
+
+fn vinadi_of_day(ahargana: Ahargana) -> i64 {
+    i64::from(ahargana.nadi) * VINADIS_PER_NADI + i64::from(ahargana.vinadi)
 }
 
 fn solar_month_starts(solar_year: i64) -> Result<[i64; 13], String> {
@@ -324,16 +329,15 @@ fn solar_month_starts(solar_year: i64) -> Result<[i64; 13], String> {
         return Err("outside supported calendar coverage".into());
     }
     let start = year_start(solar_year)?;
-    let time_vinadis = i64::from(start.ahargana.nadi) * 60 + i64::from(start.ahargana.vinadi);
+    let new_year_vinadi = vinadi_of_day(start.ahargana);
     let mut starts = [0_i64; 13];
-    starts[0] = start.sunrise_day;
+    starts[0] = start.civil_day;
     for (month_index, start_day) in starts.iter_mut().enumerate().take(12).skip(1) {
         let target_arcseconds = i64::try_from(month_index).unwrap() * 30 * 3_600;
         let elapsed_vinadis = find_solar_crossing(target_arcseconds)?;
-        *start_day =
-            assign_ingress_sunrise_day(start.ahargana.days, time_vinadis + elapsed_vinadis);
+        *start_day = civil_day_of_ingress(start.ahargana.days, new_year_vinadi + elapsed_vinadis);
     }
-    starts[12] = year_start(solar_year + 1)?.sunrise_day;
+    starts[12] = year_start(solar_year + 1)?.civil_day;
     if !starts.windows(2).all(|pair| pair[0] < pair[1]) {
         return Err("outside supported calendar coverage".into());
     }
@@ -369,10 +373,13 @@ fn true_sun_arcseconds(elapsed_vinadis: i64) -> Result<i64, String> {
     Ok(dms_arcseconds(sun.true_sun))
 }
 
-fn assign_ingress_sunrise_day(day: i64, vinadi_of_day: i64) -> i64 {
-    let day_carry = vinadi_of_day.div_euclid(DAY_VINADIS);
-    let time = vinadi_of_day.rem_euclid(DAY_VINADIS);
-    day + day_carry + i64::from(time > 0)
+/// Civil day opened by an ingress `vinadis` after the mean sunrise of `day`.
+/// 1962 edition, p. 250 note 3: a daytime ingress opens the day it falls in, a
+/// nighttime ingress the next one.
+fn civil_day_of_ingress(day: i64, vinadis: i64) -> i64 {
+    let is_night =
+        vinadis.rem_euclid(DAY_VINADIS) > tables::VAKYA_CIVIL_DAYTIME_END_NADI * VINADIS_PER_NADI;
+    day + vinadis.div_euclid(DAY_VINADIS) + i64::from(is_night)
 }
 
 fn kali_day_from_gregorian(date: GregorianDate) -> Result<i64, String> {
@@ -381,7 +388,7 @@ fn kali_day_from_gregorian(date: GregorianDate) -> Result<i64, String> {
     if !(0..=SAFE_JSON_INTEGER).contains(&kali_day) {
         return Err("outside supported calendar coverage".into());
     }
-    let first_supported = year_start(tables::VAKYA_CIVIL_SOLAR_DATE_MIN_YEAR)?.sunrise_day;
+    let first_supported = year_start(tables::VAKYA_CIVIL_SOLAR_DATE_MIN_YEAR)?.civil_day;
     if kali_day < first_supported {
         return Err("outside supported calendar coverage".into());
     }
@@ -403,8 +410,7 @@ pub fn vakya_panchangam_at(
     let (local_date, local_time, mean_sunrise) =
         mean_sunrise_time_for_instant(instant_unix_seconds, context)?;
     ensure_lunar_coverage(mean_sunrise.kali_day)?;
-    let sun = solar_angle_at_mean_time(mean_sunrise)?;
-    let moon = moon_angle_at_mean_time(mean_sunrise)?;
+    let (sun, moon) = sun_and_moon_at_mean_time(mean_sunrise)?;
     Ok(VakyaCivilPanchangamAt {
         definition_id: tables::VAKYA_CIVIL_DEFINITION_ID,
         local_date,
@@ -551,31 +557,43 @@ fn mean_sunrise_time_for_instant(
     ))
 }
 
-fn solar_angle_at_mean_time(time: MeanSunriseTime) -> Result<i64, String> {
-    let mut start = solar_year_start_for_kali_day(time.kali_day)?;
-    let mut elapsed_vinadis = (time.kali_day - start.ahargana.days) * DAY_VINADIS
-        + time.vinadi_after_sunrise
-        - (i64::from(start.ahargana.nadi) * 60 + i64::from(start.ahargana.vinadi));
-    if elapsed_vinadis < 0 {
-        start = year_start(start.solar_year - 1)?;
-        elapsed_vinadis = (time.kali_day - start.ahargana.days) * DAY_VINADIS
-            + time.vinadi_after_sunrise
-            - (i64::from(start.ahargana.nadi) * 60 + i64::from(start.ahargana.vinadi));
-    }
-    if !(0..=370 * DAY_VINADIS).contains(&elapsed_vinadis) {
-        return Err("outside supported calendar coverage".into());
-    }
-    true_sun_arcseconds(elapsed_vinadis)
+/// True Sun and Moon at a time of day: 1962 edition, p. 257, verse 19b. Both are
+/// computed at the mean sunrises that bound the day and interpolated between
+/// them, so each day ends exactly where the next begins.
+fn sun_and_moon_at_mean_time(time: MeanSunriseTime) -> Result<(i64, i64), String> {
+    let (day, next_day) = (time.kali_day, time.kali_day + 1);
+    let solar_year = solar_year_start_for_kali_day(day)?.solar_year;
+    let sun = interpolate_within_day(
+        true_sun_at_mean_sunrise(day, solar_year)?,
+        true_sun_at_mean_sunrise(next_day, solar_year)?,
+        time.vinadi_after_sunrise,
+    );
+    let moon = interpolate_within_day(
+        rasi_dms_arcseconds(vakya_true_moon_from_kali_day(day)?.true_moon),
+        rasi_dms_arcseconds(vakya_true_moon_from_kali_day(next_day)?.true_moon),
+        time.vinadi_after_sunrise,
+    );
+    Ok((sun, moon))
 }
 
-fn moon_angle_at_mean_time(time: MeanSunriseTime) -> Result<i64, String> {
-    let moon = vakya_true_moon_from_kali_day(time.kali_day)?;
-    let position = rasi_dms_arcseconds(moon.true_moon);
-    let motion = dms_arcseconds(moon.daily_motion);
-    let advancement =
-        i128::from(motion) * i128::from(time.vinadi_after_sunrise) / i128::from(DAY_VINADIS);
-    let total = i128::from(position) + advancement;
-    Ok(total.rem_euclid(360 * 3_600) as i64)
+fn interpolate_within_day(at_sunrise: i64, at_next_sunrise: i64, vinadi_after_sunrise: i64) -> i64 {
+    let daily_motion = (at_next_sunrise - at_sunrise).rem_euclid(CIRCLE_ARCSECONDS);
+    (at_sunrise + daily_motion * vinadi_after_sunrise / DAY_VINADIS).rem_euclid(CIRCLE_ARCSECONDS)
+}
+
+/// True Sun at the mean sunrise of `kali_day`, from the time elapsed since the
+/// latest Meṣa ingress at or before it. The civil new year can open up to a day
+/// either side of that ingress, so the governing year is `solar_year` or a
+/// neighbour.
+fn true_sun_at_mean_sunrise(kali_day: i64, solar_year: i64) -> Result<i64, String> {
+    for candidate in [solar_year + 1, solar_year, solar_year - 1] {
+        let ahargana = year_start(candidate)?.ahargana;
+        let elapsed_vinadis = (kali_day - ahargana.days) * DAY_VINADIS - vinadi_of_day(ahargana);
+        if elapsed_vinadis >= 0 {
+            return true_sun_arcseconds(elapsed_vinadis);
+        }
+    }
+    Err("outside supported calendar coverage".into())
 }
 
 fn solar_year_start_for_kali_day(kali_day: i64) -> Result<YearStart, String> {
@@ -588,7 +606,7 @@ fn solar_year_start_for_kali_day(kali_day: i64) -> Result<YearStart, String> {
         }
         let current = year_start(solar_year)?;
         let next = year_start(solar_year + 1)?;
-        if (current.sunrise_day..next.sunrise_day).contains(&kali_day) {
+        if (current.civil_day..next.civil_day).contains(&kali_day) {
             return Ok(current);
         }
     }
@@ -752,21 +770,21 @@ mod tests {
     #[test]
     fn review_regression_civil_report_includes_crossings_in_the_final_minute() {
         let context = reference_context();
-        let date = GregorianDate::new(2026, 6, 8).unwrap();
+        let date = GregorianDate::new(2026, 9, 25).unwrap();
         let midnight = (ordinal_day(date) - UTC_EPOCH_ORDINAL) * 86_400
             - tables::VAKYA_CIVIL_TIMEZONE_OFFSET_SECONDS;
-        let before = vakya_panchangam_at(midnight + 86_343, context).unwrap();
-        let after = vakya_panchangam_at(midnight + 86_344, context).unwrap();
+        let before = vakya_panchangam_at(midnight + 86_367, context).unwrap();
+        let after = vakya_panchangam_at(midnight + 86_368, context).unwrap();
         assert_eq!(
             (before.limbs.tithi.index, after.limbs.tithi.index),
-            (23, 24)
+            (14, 15)
         );
         assert_eq!(
             (before.limbs.karana.index, after.limbs.karana.index),
-            (45, 46)
+            (27, 28)
         );
         let report = vakya_panchangam_day(date, context).unwrap();
-        for (limb, from, to) in [("tithi", 23, 24), ("karana", 45, 46)] {
+        for (limb, from, to) in [("tithi", 14, 15), ("karana", 27, 28)] {
             assert!(
                 report.transitions.iter().any(|event| {
                     event.limb == limb
@@ -800,8 +818,10 @@ mod tests {
 
     #[test]
     fn printed_kali_day_and_candra_vakya_example_form_a_civil_round_trip() {
+        // Printed p. 251: 1,844,004 days are gone at the end of the 24th Kanya,
+        // so the 24th is the civil day before the sunrise with that count.
         let context = reference_context();
-        let date = GregorianDate::new(1947, 10, 11).unwrap();
+        let date = GregorianDate::new(1947, 10, 10).unwrap();
         let forward = vakya_gregorian_to_tamil_date(date, context).unwrap();
         assert_eq!(
             forward.tamil_date,
@@ -814,7 +834,7 @@ mod tests {
         );
         let reverse = vakya_tamil_to_gregorian_date(1947, 6, 24, context).unwrap();
         assert_eq!(reverse.gregorian_date, date);
-        assert_eq!(kali_day_from_gregorian(date).unwrap(), 1_844_004);
+        assert_eq!(kali_day_from_gregorian(date).unwrap() + 1, 1_844_004);
         assert_eq!(
             vakya_true_sun_from_mesha_elapsed(180, 19, 41)
                 .unwrap()
@@ -825,6 +845,138 @@ mod tests {
                 seconds: 33,
             }
         );
+    }
+
+    #[test]
+    fn saka_1869_month_starts_follow_the_printed_ingress_times() {
+        // Printed p. 251: New Year with 1,843,824 days gone, then the ingress
+        // times from the mnemonics; daytime ones open the same civil day. The
+        // printed counts to the end of Simha (156) and Kanya (187) follow.
+        let starts = solar_month_starts(1947).unwrap();
+        assert_eq!(starts[0], 1_843_824);
+        assert_eq!(
+            starts.map(|start| start - starts[0]),
+            [0, 31, 62, 94, 125, 156, 187, 216, 246, 275, 305, 335, 365]
+        );
+    }
+
+    #[test]
+    fn first_supported_date_is_the_daytime_new_year_of_solar_year_one() {
+        let context = reference_context();
+        let info = vakya_civil_profile_info().unwrap();
+        let first = GregorianDate::new(1, 3, 12).unwrap();
+        assert_eq!(info.solar_date_start, first);
+        let start = vakya_gregorian_to_tamil_date(first, context).unwrap();
+        assert_eq!(
+            (
+                start.tamil_date.solar_year,
+                start.tamil_date.month,
+                start.tamil_date.day
+            ),
+            (1, 1, 1)
+        );
+        assert_eq!(
+            vakya_gregorian_to_tamil_date(GregorianDate::new(1, 3, 11).unwrap(), context)
+                .unwrap_err(),
+            "outside supported calendar coverage"
+        );
+    }
+
+    #[test]
+    fn within_day_positions_reproduce_the_printed_interpolation_examples() {
+        // p. 257 Example 6: Sun 5r 23d27'59", daily motion 59'36", at 20 nadi.
+        let sunrise = 5 * 108_000 + 23 * 3_600 + 27 * 60 + 59;
+        assert_eq!(
+            interpolate_within_day(sunrise, sunrise + 59 * 60 + 36, 20 * 60),
+            5 * 108_000 + 23 * 3_600 + 47 * 60 + 51
+        );
+        // The same printed daily motion comes out of the p. 252 table.
+        let sun = |day| true_sun_at_mean_sunrise(day, 1947).unwrap();
+        assert_eq!(sun(1_844_005) - sun(1_844_004), 59 * 60 + 36);
+        assert_eq!(sun(1_844_004), 173 * 3_600 + 28 * 60 + 33);
+        // p. 254 Example 3: 14d12' is the motion of the day *ending* at
+        // 1,844,004; the day that begins there has its own motion.
+        let moon = vakya_true_moon_from_kali_day(1_844_004).unwrap();
+        assert_eq!(dms_arcseconds(moon.daily_motion), 14 * 3_600 + 12 * 60);
+        assert_eq!(
+            rasi_dms_arcseconds(moon.true_moon),
+            4 * 108_000 + 11 * 3_600 + 17 * 60 + 32
+        );
+        let next = vakya_true_moon_from_kali_day(1_844_005).unwrap();
+        assert_eq!(dms_arcseconds(next.daily_motion), 14 * 3_600 + 4 * 60);
+    }
+
+    #[test]
+    fn limb_angles_only_advance_from_1947_to_2100() {
+        // Each limb index is the sector of one of these three angles, so a limb
+        // can run backwards only if its angle does. The range holds every row
+        // and cycle boundary of the 12,372-day Moon table four times over.
+        let first = kali_day_from_gregorian(GregorianDate::new(1947, 1, 1).unwrap()).unwrap();
+        let end = kali_day_from_gregorian(GregorianDate::new(2101, 1, 1).unwrap()).unwrap();
+        let mut previous: Option<[i64; 3]> = None;
+        for kali_day in first..end {
+            for vinadi_after_sunrise in (0..DAY_VINADIS).step_by(400).chain([DAY_VINADIS - 1]) {
+                let (sun, moon) = sun_and_moon_at_mean_time(MeanSunriseTime {
+                    kali_day,
+                    vinadi_after_sunrise,
+                    vara_kali_day: kali_day,
+                })
+                .unwrap();
+                let angles = [moon - sun, moon, moon + sun];
+                if let Some(previous) = previous {
+                    for (before, after) in previous.into_iter().zip(angles) {
+                        let advance = (after - before).rem_euclid(CIRCLE_ARCSECONDS);
+                        // 400 vinadi of the fastest Moon and Sun is under 2 degrees.
+                        assert!(
+                            (1..7_200).contains(&advance),
+                            "Kali day {kali_day}, vinadi {vinadi_after_sunrise}: {advance}"
+                        );
+                    }
+                }
+                previous = Some(angles);
+            }
+        }
+    }
+
+    #[test]
+    fn day_reports_advance_every_limb_one_sector_at_a_time() {
+        let context = reference_context();
+        let mut last: [Option<u8>; 4] = [None; 4];
+        let first = ordinal_day(GregorianDate::new(2024, 1, 1).unwrap());
+        let end = ordinal_day(GregorianDate::new(2028, 1, 1).unwrap());
+        for ordinal in first..end {
+            let date = date_from_ordinal(ordinal).unwrap();
+            let report = vakya_panchangam_day(date, context).unwrap();
+            for event in report.transitions {
+                let (slot, following) = match event.limb {
+                    "tithi" => (0, event.from_index % 30 + 1),
+                    "nakshatra" => (1, event.from_index % 27 + 1),
+                    "yoga" => (2, event.from_index % 27 + 1),
+                    _ => (3, (event.from_index + 1) % 60),
+                };
+                assert_eq!(event.to_index, following, "{date:?} {event:?}");
+                if let Some(previous) = last[slot] {
+                    assert_eq!(event.from_index, previous, "{date:?} {event:?}");
+                }
+                last[slot] = Some(event.to_index);
+            }
+        }
+    }
+
+    #[test]
+    fn last_supported_instant_does_not_need_the_unrepresentable_next_date() {
+        let context = reference_context();
+        let last = GregorianDate::new(9999, 12, 31).unwrap();
+        let final_second = (ordinal_day(last) + 1 - UTC_EPOCH_ORDINAL) * 86_400
+            - tables::VAKYA_CIVIL_TIMEZONE_OFFSET_SECONDS
+            - 1;
+        assert_eq!(
+            vakya_panchangam_at(final_second, context)
+                .unwrap()
+                .local_date,
+            last
+        );
+        assert!(vakya_panchangam_at(final_second + 1, context).is_err());
     }
 
     #[test]
@@ -941,13 +1093,14 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(10_000))]
 
         #[test]
-        fn ingress_date_is_the_first_mean_sunrise_at_or_after_the_event(
+        fn ingress_opens_the_same_day_until_sunset_and_the_next_day_at_night(
             day in -2_000_000i64..=2_000_000,
-            time in 0i64..=DAY_VINADIS,
+            time in 0i64..DAY_VINADIS,
         ) {
-            let assigned = assign_ingress_sunrise_day(day, time);
-            let expected = day + i64::from(time > 0);
-            prop_assert_eq!(assigned, expected);
+            // Printed p. 250 note 3: 30 of the 60 nadi are daytime.
+            let expected = if time <= 30 * 60 { day } else { day + 1 };
+            prop_assert_eq!(civil_day_of_ingress(day, time), expected);
+            prop_assert_eq!(civil_day_of_ingress(day - 1, time + DAY_VINADIS), expected);
         }
     }
 }

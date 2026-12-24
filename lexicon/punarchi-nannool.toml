@@ -234,8 +234,8 @@ notes = "Sutra 93: expletive particle miya containing lexical kurriyaligaram i"
 [[closed_class]]
 class_id = "bound_nganam_triggers"
 sutra = 106
-stems = ["அ", "இ", "உ", "யா", "எ"]
-notes = "Sutra 106: demonstrative and interrogative triggers before bound nganam"
+stems = ["அ", "ஆ", "இ", "ஈ", "உ", "ஊ", "யா", "எ"]
+notes = "Sutras 106 and 163: short and long demonstrative and interrogative triggers before bound nganam"
 
 [[closed_class]]
 class_id = "bound_nganam_target"
@@ -291,6 +291,7 @@ reversible = true
 left_match = "vallinam_u_final"
 right_match = "any"
 action = "classify_6_kurriyalugaram_vs_mutriyalugaram"
+flags = ["gate_only"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -308,6 +309,7 @@ reversible = true
 left_match = "any"
 right_match = "vowel_or_10_consonants"
 action = "validate_mozhi_muthal_general"
+flags = ["gate_only"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -325,6 +327,7 @@ reversible = true
 left_match = "any"
 right_match = "va_series"
 action = "allow_va_only_with_8_vowels"
+flags = ["gate_only"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -342,6 +345,7 @@ reversible = true
 left_match = "any"
 right_match = "ya_series"
 action = "allow_ya_only_with_6_vowels"
+flags = ["gate_only"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -359,6 +363,7 @@ reversible = true
 left_match = "any"
 right_match = "nya_series"
 action = "allow_nya_only_with_4_vowels"
+flags = ["gate_only"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -393,6 +398,7 @@ reversible = true
 left_match = "24_legal_finals"
 right_match = "any"
 action = "validate_mozhi_eetru_24_finals"
+flags = ["gate_only"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -410,6 +416,7 @@ reversible = true
 left_match = "e_o_au_uyirmei_or_alapedai"
 right_match = "any"
 action = "restrict_c_e_c_o_c_au_finals"
+flags = ["gate_only"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -443,13 +450,15 @@ notes = "Sutra 164: attested mutriyalugaram stems allowing optional final u elis
 class_id = "sutra_183_alvazhi_doublers"
 sutra = 183
 stems = ["காடு", "களிறு", "ஏறு", "வரடு", "குருடு", "வெளிறு"]
-notes = "Sutra 183: attested alvazhi stems undergoing du/ru gemination"
+oblique_map = { "காடு" = ["அரண்"], "களிறு" = ["யானை"], "ஏறு" = ["ஏனம்"], "வரடு" = ["ஆடு"], "குருடு" = ["கோழி"], "வெளிறு" = ["பனை"] }
+notes = "Sutra 183: attested alvazhi stems undergoing du/ru gemination; the map lists each stem's attested second words"
 
 [[closed_class]]
 class_id = "sutra_183_vetrumai_non_doublers"
 sutra = 183
 stems = ["நாடு", "காடு", "மிடறு"]
-notes = "Sutra 183: stems with attested vetrumai non-doubling pair exceptions (நாடுகிழவோன், காடகம், மிடறணியல்)"
+oblique_map = { "நாடு" = ["கிழவோன்"], "காடு" = ["அகம்"], "மிடறு" = ["அணியல்"] }
+notes = "Sutra 183: stems with attested vetrumai non-doubling pair exceptions (நாடுகிழவோன், காடகம், மிடறணியல்); the map lists the attested second words"
 
 # =============================================================================
 # Core Phonological Uyireeru Rules (Sutras 158, 162, 164, 165, 181, 182, 183)
@@ -867,9 +876,9 @@ relation = "vetrumai"
 poetic = false
 optional = true
 reversible = true
-left_match = "ya_ra_zha_final"
-right_match = "nasal_initial"
-action = "double_initial_nasal"
+left_match = "ya_ra_zha_nasal_224_stems"
+right_match = "vallinam_k_c_t_p_initial"
+action = "insert_homorganic_nasal"
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -1077,6 +1086,13 @@ sutra = 185
 stems = ["பண்டு", "இன்று", "அன்று", "நேற்று"]
 oblique_map = { "பண்டு" = ["பண்டை"], "இன்று" = ["இற்றை"], "அன்று" = ["அற்றை"], "நேற்று" = ["நேற்றை"] }
 notes = "Sutra 185: temporal Kurriyalugaram stems taking -ஐ increment"
+
+[[closed_class]]
+class_id = "kurriyalugaram_ai_partners"
+sutra = 185
+stems = ["பண்டு", "இன்று", "அன்று", "நேற்று"]
+oblique_map = { "பண்டு" = ["காலம்"], "இன்று" = ["நாள்", "நலம்"], "அன்று" = ["கூலி"], "நேற்று" = ["பொழுது", "கூலி"] }
+notes = "Sutra 185: attested second words before which each temporal stem takes the -ஐ increment"
 
 [[closed_class]]
 class_id = "ai_retain_am_stems"
@@ -2107,7 +2123,7 @@ reversible = true
 left_match = "case_4_ku_suffix"
 right_match = "vallinam_k_c_t_p_initial"
 action = "force_double_initial_vallinam_after_ku"
-flags = ["force_165"]
+flags = ["force_165", "gate_only"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -2194,6 +2210,7 @@ reversible = true
 left_match = "demonstrative_u_or_kurriyalugaram"
 right_match = "case_suffix"
 action = "insert_an_chariyai"
+flags = ["traced_by:nannool_251_ahdu_an"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -2228,7 +2245,7 @@ reversible = true
 left_match = "oblique_pronoun_or_named_consonant"
 right_match = "case_4_ku"
 action = "insert_a_chariyai_before_ku"
-flags = ["suppress_205"]
+flags = ["suppress_205", "traced_by:nannool_247_pronoun_ku_a"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -2246,6 +2263,7 @@ reversible = true
 left_match = "aa_maa_ko_stems"
 right_match = "case_suffix"
 action = "insert_n_chariyai"
+flags = ["traced_by:nannool_248_aa_maa_ko"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -2263,6 +2281,7 @@ reversible = true
 left_match = "decade_numerals"
 right_match = "case_suffix"
 action = "insert_aan_chariyai"
+flags = ["traced_by:nannool_249_decade_aan"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -2480,6 +2499,7 @@ reversible = true
 left_match = "chariyai_in"
 right_match = "case_5_in"
 action = "block_in_chariyai_before_case_5_in"
+flags = ["gate_only"]
 evidence_layer = "root_sutra"
 
 [[rule]]
@@ -2532,8 +2552,20 @@ notes = "Sutra 211: nna-final stems paran and kavan that stay natural in vetruma
 [[closed_class]]
 class_id = "tree_names_166"
 sutra = 166
-stems = ["மா", "விளா", "நாரத்தை", "வாழை"]
-notes = "Sutra 166: vowel-final tree names inserting homorganic nasal before vallinam in vetrumai"
+stems = ["விள", "விளா", "கள", "களா", "மா", "காயா"]
+notes = "Sutra 166: attested vowel-final tree names inserting homorganic nasal before vallinam in vetrumai (viruttiyurai_pno=234, kandigai=166); other trees double"
+
+[[closed_class]]
+class_id = "ya_ra_zha_nasal_224_vetrumai"
+sutra = 224
+stems = ["வேய்", "ஆர்"]
+notes = "Sutra 224: attested stems alternating doubled vallinam with the homorganic nasal in vetrumai (viruttiyurai_pno=275, kandigai=224)"
+
+[[closed_class]]
+class_id = "ya_ra_zha_nasal_224_panputhogai"
+sutra = 224
+stems = ["பாழ்"]
+notes = "Sutra 224: attested stem alternating doubled vallinam with the homorganic nasal in panputhogai (viruttiyurai_pno=275, kandigai=224)"
 
 [[rule]]
 id = "nannool_159_uyartinai_poduppeyar_iyalbu"

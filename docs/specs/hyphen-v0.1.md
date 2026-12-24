@@ -22,7 +22,7 @@ This specification defines the canonical prosodic and syllabic hyphenation rules
 For words with $\ge \text{left\_min} + \text{right\_min}$ tailored Tamil letters:
 
 1. **Step 1 — Raw Phonetic Syllable Extraction (*Olippasai*)**:
-   - Normalize input to Unicode NFC and strip any pre-existing soft hyphens (`U+00AD`), optional hyphens (`U+001F`), or zero-width spaces (`U+200B`).
+   - Normalize input to Unicode NFC and strip any pre-existing soft hyphens (`U+00AD`), optional hyphens (`U+001F`), or zero-width spaces (`U+200B`). A word with no Tamil letter is not analysed, so its marks stay. `hyphenate_word` returns the cleaned word; the text functions in section 4 keep the marks.
    - Partition tailored Tamil letters into raw phonetic syllables: each vowel-bearing letter (`Uyir`, `Uyirmei`, or `AtomicGrantha` `க்ஷ` / `ஸ்ரீ` / `ஶ்ரீ`) absorbs **all** immediately following contiguous pure consonants (`Mei` ending in pulli `\u{0BCD}`) and `Aytham` (`\u{0B83}`).
 2. **Step 2 — Word-Initial Participle Stem Binding (`CVC + u/i`)**:
    - If the first raw syllable is a 2-letter closed syllable (`1 Uyir/Uyirmei + 1 Mei/Aytham`, e.g., `கண்`, `இன்`, `கன்`) and the second raw syllable is a 1-letter open syllable ending in `-உ` (`\u{0BC1}`) or `-இ` (`\u{0BBF}`) (e.g., `டு`, `றி`, `னி`), bind them into a single 3-letter stem (`கண்டு-பிடிப்பு`, `இன்றி-யமையாத`, `கன்னி-யாகுமரி`).
@@ -34,3 +34,17 @@ For words with $\ge \text{left\_min} + \text{right\_min}$ tailored Tamil letters
    - **Internal Segment Merge (`< min(left_min, right_min)`)**: Merge any internal *Asai* shorter than $\min(\text{left\_min}, \text{right\_min})$ with its adjacent neighbor (preferring an open neighbor over a closed *Mei* coda).
 5. **Step 5 — Emit Valid Break Points**:
    - Emit break points between adjacent merged *Asai* segments where `left_count >= left_min`, `right_count >= right_min`, the following segment starts with a vowel-bearing onset (`Uyir`, `Uyirmei`, or `AtomicGrantha`), and neither boundary letter contains `ZWJ` (`U+200D`) or `ZWNJ` (`U+200C`).
+
+---
+
+## 4. Text, Line Wrapping, and Word Documents
+
+These rules apply to `hyphenate_text`, `wrap_text`, and DOCX processing. They restate FR-007 and FR-008 of [`specs/009-tamil-hyphen/spec.md`](../../specs/009-tamil-hyphen/spec.md).
+
+- **Author soft hyphens stay.** Every `U+00AD` already in the text keeps its place, including a doubled one or one that breaks a syllable rule. No delimiter is added beside one. If a soft hyphen separates the two halves of a vowel sign, the word is left as typed.
+- **Links are not touched.** A whitespace-delimited token containing `://`, `www.`, or `@` is copied unchanged and never broken.
+- **Wrapping.** A word that does not fit is broken at the furthest point that leaves room for the delimiter, as many times as needed. If no point fits beside the previous word, the word starts a new line and is tried again. A line exceeds `max_width` only when what is left has no break that fits. Width is counted in grapheme clusters, so an invisible `U+00AD` counts as one.
+- **Breaking at an author soft hyphen.** `U+00AD` is itself a break opportunity ([UAX #14](https://www.unicode.org/reports/tr14/#BA), class BA). The character stays at the end of its line and the delimiter follows it, unless the delimiter is also `U+00AD`.
+- **`broken_words_count`** counts words, not breaks.
+- **DOCX size limits.** An archive entry larger than 256 MiB uncompressed, or an archive larger than 1 GiB in total, is an error. Both are measured on the bytes read, not on the size the archive declares.
+- **DOCX output.** The result is written to a new, uniquely named file in the output folder and renamed into place, so an existing file is either kept or fully replaced. A read-only output is an error.

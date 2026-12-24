@@ -12,8 +12,8 @@ Encapsulates runtime parameters controlling hyphenation and wrapping behavior.
 | Field | Type | Default | Validation / Constraints | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `delimiter` | `String` | `"\u{00AD}"` (soft hyphen) | Non-empty string | String inserted at valid syllable break points (e.g. `"-"` for wrapping, `"\u{00AD}"` for paragraph text). |
-| `left_min` | `usize` | `2` | `>= 1` | Minimum number of tailored Tamil letters (*Ezhuthu*) required before the first break in a word. |
-| `right_min` | `usize` | `2` | `>= 1` | Minimum number of tailored Tamil letters (*Ezhuthu*) required after the last break in a word. |
+| `left_min` | `usize` | `3` | `>= 1` | Minimum number of tailored Tamil letters (*Ezhuthu*) required before the first break in a word. |
+| `right_min` | `usize` | `3` | `>= 1` | Minimum number of tailored Tamil letters (*Ezhuthu*) required after the last break in a word. |
 
 ---
 

@@ -135,6 +135,101 @@ fn canonical_attached_kombus_before_consonants_are_never_flagged_or_corrupted() 
     assert_eq!(r4.diagnostics.visual_kombu_count, 1);
 }
 
+/// Quickest of several runs, so a busy machine only ever adds noise upwards.
+fn quickest(mut work: impl FnMut()) -> std::time::Duration {
+    (0..5)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            work();
+            start.elapsed()
+        })
+        .min()
+        .unwrap()
+}
+
+#[test]
+fn visual_order_repair_grows_linearly_with_input() {
+    let opts = RepairOptions::default();
+    let small = "\u{0BC6}\u{0B95}\u{0BBE} ".repeat(2_000);
+    let large = small.repeat(4);
+    let base = quickest(|| assert!(!repair_tamil_text(&small, &opts).text.is_empty()));
+    let grown = quickest(|| assert!(!repair_tamil_text(&large, &opts).text.is_empty()));
+    assert!(
+        grown < base * 8,
+        "4x the input took {grown:?} against {base:?}"
+    );
+}
+
+#[test]
+fn stripped_characters_do_not_hide_a_visual_kombu() {
+    let soft_hyphen = repair_tamil_text("\u{0BC6}\u{00AD}\u{0B95}", &RepairOptions::default());
+    assert_eq!(soft_hyphen.text, "\u{0B95}\u{0BC6}");
+    assert_eq!(soft_hyphen.diagnostics.visual_kombu_count, 1);
+    assert_eq!(soft_hyphen.diagnostics.stripped_control_count, 1);
+    assert_eq!(soft_hyphen.diagnostics.total_repairs, 2);
+
+    let opts = RepairOptions {
+        strip_joiners: true,
+        ..Default::default()
+    };
+    let input: String = [0x0BC6, 0x200D, 0x0B95, 0x200C, 0x0BBE]
+        .into_iter()
+        .filter_map(char::from_u32)
+        .collect();
+    let joiner = repair_tamil_text(&input, &opts);
+    assert_eq!(joiner.text, "\u{0B95}\u{0BCA}");
+    assert_eq!(joiner.diagnostics.visual_kombu_count, 1);
+    assert_eq!(joiner.diagnostics.stripped_control_count, 2);
+}
+
+#[test]
+fn control_stripping_covers_every_unprintable_control_and_keeps_line_breaks() {
+    for code in (0x00..0x20).chain(0x7F..0xA0) {
+        let control = char::from_u32(code).unwrap();
+        let input = format!("\u{0B85}{control}\u{0B86}");
+        let result = repair_tamil_text(&input, &RepairOptions::default());
+        // Tab plus the UAX #14 mandatory breaks LF, VT, FF, CR and NEL.
+        let kept = matches!(code, 0x09..=0x0D | 0x85);
+        let expected = if kept {
+            input.as_str()
+        } else {
+            "\u{0B85}\u{0B86}"
+        };
+        assert_eq!(result.text, expected, "U+{code:04X}");
+        assert_eq!(
+            result.diagnostics.stripped_control_count,
+            usize::from(!kept),
+            "U+{code:04X}"
+        );
+    }
+}
+
+#[test]
+fn partial_repair_options_use_the_documented_defaults() {
+    use serde::{
+        de::value::{Error, MapDeserializer},
+        Deserialize,
+    };
+    let parse = |fields: &[(&'static str, bool)]| {
+        RepairOptions::deserialize(MapDeserializer::<_, Error>::new(fields.iter().copied()))
+    };
+    assert_eq!(parse(&[]), Ok(RepairOptions::default()));
+    assert_eq!(
+        parse(&[("strip_joiners", true)]),
+        Ok(RepairOptions {
+            strip_joiners: true,
+            ..Default::default()
+        })
+    );
+    assert_eq!(
+        parse(&[("reorder_visual_kombu", false)]),
+        Ok(RepairOptions {
+            reorder_visual_kombu: false,
+            ..Default::default()
+        })
+    );
+}
+
 mod nfd_repair_validation {
     use tamil_norm::{repair_tamil_text, RepairOptions};
 

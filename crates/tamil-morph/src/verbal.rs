@@ -592,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn verbal_candidates_match_all_155_golden_rows() {
+    fn verbal_candidates_match_all_golden_rows() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/golden/morph_v01.jsonl");
         let raw = std::fs::read_to_string(&path).unwrap();
@@ -602,7 +602,7 @@ mod tests {
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .filter(is_verb_row)
             .collect();
-        assert_eq!(rows.len(), 155);
+        assert_eq!(rows.len(), 156);
 
         let registry = synthetic_verb_and_noun_registry();
         let mut mismatches = Vec::new();
@@ -662,7 +662,7 @@ mod tests {
 
         assert!(
             mismatches.is_empty(),
-            "verbal golden mismatches ({} of 155):\n{}",
+            "verbal golden mismatches ({} of 156):\n{}",
             mismatches.len(),
             mismatches.join("\n")
         );

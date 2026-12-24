@@ -19,7 +19,7 @@ cargo run -p tamil-toolkit --bin tamil-toolkit -- hyphen export-dic --output dis
 
 **Expected Outcome**:
 - `dist/dictionaries/hyph_ta_IN.dic` is generated (< 20 KB).
-- Contains UTF-8 header, `LEFTHYPHENMIN 2`, `RIGHTHYPHENMIN 2`, and complete phonotactic rules.
+- Contains UTF-8 header, `LEFTHYPHENMIN 3`, `RIGHTHYPHENMIN 3`, and complete phonotactic rules.
 
 ---
 

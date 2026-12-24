@@ -32,3 +32,8 @@ pub use types::*;
 
 /// The cross-runtime morphology suite is active.
 pub const STATUS: &str = "active";
+
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

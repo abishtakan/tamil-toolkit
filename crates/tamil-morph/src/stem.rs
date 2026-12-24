@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 
 use tamil_lexicon::LexiconStore;
 
-use crate::clitic::{peel_clitics_for_hosts_with_budget, CliticHost, HostMask, SearchBudget};
+use crate::clitic::{
+    peel_clitics_for_hosts_with_budget, CliticHost, HostMask, PeeledClitic, SearchBudget,
+};
 use crate::fast_tamil::{
     fast_contains_joiner, fast_is_tamil_token_nfc, fast_normalize_nfc, fast_strip_suffix_nfc,
 };
@@ -28,6 +30,10 @@ struct Reading {
     suffixes: Vec<&'static str>,
     evidence: Evidence,
     specificity: u8,
+    /// A classical ending or oblique that the tables mark `analysis_only`.
+    analysis_only: bool,
+    /// A bare `-ஐ` match that nothing else supports. It must not displace the surface.
+    unproven: bool,
 }
 
 /// Comparable structural evidence across parts of speech. Specificity only
@@ -37,11 +43,61 @@ enum Evidence {
     Tentative,
     Productive,
     Paradigm,
+    /// A case-marked noun that also carries a licensed clitic.
+    CaseCliticHost,
+    /// A finite or conditional verb form that also carries a licensed clitic.
+    VerbCliticHost,
+    /// An accusative or dative whose clitic shows the doubling that only those cases trigger.
+    DoublingCaseHost,
 }
 
 impl Reading {
-    fn rank(&self) -> (StemSource, std::cmp::Reverse<Evidence>) {
-        (self.source, std::cmp::Reverse(self.evidence))
+    fn rank(&self) -> (bool, StemSource, std::cmp::Reverse<Evidence>) {
+        (
+            self.analysis_only,
+            self.source,
+            std::cmp::Reverse(self.evidence),
+        )
+    }
+
+    fn verb(reading: verb::VerbReading) -> Self {
+        Self {
+            analysis_only: reading.is_analysis_only(),
+            lemma: reading.lemma,
+            pos: PosTag::Verb,
+            source: reading.source,
+            evidence: verbal_evidence(reading.specificity, &reading.suffixes),
+            suffixes: reading.suffixes,
+            specificity: reading.specificity,
+            unproven: false,
+        }
+    }
+
+    /// Attach a peeled clitic chain, which counts as evidence for an inflected host.
+    fn with_clitics(mut self, clitics: &[PeeledClitic]) -> Self {
+        let mut suffixes: Vec<&'static str> = clitics.iter().rev().map(|c| c.form).collect();
+        // `த்`/`க்` doubles before a clitic after these cases, never after a bare noun.
+        let doubling = clitics.first().is_some_and(PeeledClitic::has_valimigal);
+        let case = self
+            .suffixes
+            .first()
+            .and_then(|form| nominal::case_of(form));
+        self.evidence = match (self.pos, self.evidence) {
+            (PosTag::Noun, _) if doubling && matches!(case, Some("accusative" | "dative")) => {
+                Evidence::DoublingCaseHost
+            }
+            // The vocative `ஏ` is also a clitic, so it does not show that the host is inflected.
+            (PosTag::Noun, _) if case.is_some_and(|case| case != "vocative") => {
+                Evidence::CaseCliticHost
+            }
+            (PosTag::Verb, Evidence::Paradigm) => Evidence::VerbCliticHost,
+            (_, evidence) => evidence,
+        };
+        self.unproven &= !doubling;
+        self.analysis_only |= clitics.iter().any(|c| c.analysis_only);
+        suffixes.append(&mut self.suffixes);
+        self.suffixes = suffixes;
+        self
     }
 
     fn within_pos(&self) -> (std::cmp::Reverse<u8>, std::cmp::Reverse<usize>) {
@@ -84,11 +140,13 @@ pub(crate) fn morph_stem_with_budget(
         fast_normalize_nfc(surface)
     };
     let surface_ref: &str = surface_cow.as_ref();
+    let mut search_budget = SearchBudget::new(MAX_CHART_STATES, MAX_INVERSE_PROPOSALS);
     let reading = if has_joiner || surface_ref.is_empty() || !is_tamil_token(surface_ref) {
         None
     } else {
-        select_reading(surface_ref, lexicon, budget)?
+        select_reading(surface_ref, lexicon, budget, &mut search_budget)?
     };
+    let truncated = budget.is_truncated() || search_budget.is_truncated();
     let surface = surface_cow.into_owned();
     Ok(match reading {
         Some(reading) => StemResult {
@@ -99,6 +157,7 @@ pub(crate) fn morph_stem_with_budget(
             pos: reading.pos,
             stem_source: reading.source,
             stripped_suffixes: reading.suffixes.into_iter().map(str::to_owned).collect(),
+            truncated,
         },
         None => StemResult {
             lemma: surface.clone(),
@@ -108,6 +167,7 @@ pub(crate) fn morph_stem_with_budget(
             stem_source: StemSource::Passthrough,
             stripped_suffixes: Vec::new(),
             changed: false,
+            truncated,
         },
     })
 }
@@ -334,8 +394,6 @@ fn collect_sorted_readings(
                     .union(HostMask::from_host(CliticHost::VerbNonfinite)),
             );
             let mut verb_collected = false;
-            let clitic_suffixes =
-                || -> Vec<&'static str> { split.clitics.iter().rev().map(|c| c.form).collect() };
 
             for host in STEM_HOSTS {
                 if !entry.hosts.contains(host) {
@@ -376,26 +434,16 @@ fn collect_sorted_readings(
                             search_budget,
                         )
                         .into_iter()
-                        .map(|reading| Reading {
-                            lemma: reading.lemma,
-                            pos: PosTag::Verb,
-                            source: reading.source,
-                            evidence: verbal_evidence(reading.specificity, &reading.suffixes),
-                            suffixes: reading.suffixes,
-                            specificity: reading.specificity,
-                        })
+                        .map(Reading::verb)
                         .collect()
                     }
                     _ => Vec::new(),
                 };
-                for mut reading in host_readings {
+                for reading in host_readings {
                     if !search_budget.try_propose() {
                         break 'peels;
                     }
-                    let mut suffixes = clitic_suffixes();
-                    suffixes.append(&mut reading.suffixes);
-                    reading.suffixes = suffixes;
-                    candidates.push(reading);
+                    candidates.push(reading.with_clitics(&split.clitics));
                 }
             }
         }
@@ -418,13 +466,16 @@ fn select_reading(
     surface: &str,
     lexicon: Option<&dyn LexiconStore>,
     budget: &mut LexiconBudget,
+    search_budget: &mut SearchBudget,
 ) -> Result<Option<Reading>, MorphError> {
-    let mut search_budget = SearchBudget::new(MAX_CHART_STATES, MAX_INVERSE_PROPOSALS);
-    let (sorted, _) = collect_sorted_readings(surface, lexicon, budget, &mut search_budget)?;
+    let (sorted, _) = collect_sorted_readings(surface, lexicon, budget, search_budget)?;
     let mut candidates = sorted.into_iter();
     let Some(best) = candidates.next() else {
         return Ok(None);
     };
+    if best.unproven {
+        return Ok(None);
+    }
     if best.source == StemSource::RuleInferred
         && candidates
             .take_while(|other| other.rank() == best.rank())
@@ -447,16 +498,17 @@ fn bare_reading(
     if lexicon.is_some() {
         let hit = lookup_headword(surface, expected_pos, lexicon, budget);
         if hit.attested && hit.canonical_match {
-            if let Some(pos) = hit.pos_tags.first() {
-                return Some(Reading {
-                    lemma: surface.to_owned(),
-                    pos: *pos,
-                    source: StemSource::LexiconVerified,
-                    suffixes: Vec::new(),
-                    evidence: Evidence::Paradigm,
-                    specificity: 0,
-                });
-            }
+            // A pack part of speech without a `PosTag` (such as `DET`) stays `Unknown`.
+            return Some(Reading {
+                lemma: surface.to_owned(),
+                pos: hit.pos_tags.first().copied().unwrap_or(PosTag::Unknown),
+                source: StemSource::LexiconVerified,
+                suffixes: Vec::new(),
+                evidence: Evidence::Paradigm,
+                specificity: 0,
+                analysis_only: false,
+                unproven: false,
+            });
         }
     }
     if expected_pos == Some(PosTag::Noun)
@@ -469,6 +521,8 @@ fn bare_reading(
             suffixes: Vec::new(),
             evidence: Evidence::Paradigm,
             specificity: 0,
+            analysis_only: false,
+            unproven: false,
         });
     }
     let (pos, source) = if tables::pronoun(surface).is_some() {
@@ -490,6 +544,8 @@ fn bare_reading(
         suffixes: Vec::new(),
         evidence: Evidence::Paradigm,
         specificity: 0,
+        analysis_only: false,
+        unproven: false,
     })
 }
 
@@ -528,14 +584,7 @@ fn readings_for_mask(
                 search_budget,
             )
             .into_iter()
-            .map(|reading| Reading {
-                lemma: reading.lemma,
-                pos: PosTag::Verb,
-                source: reading.source,
-                evidence: verbal_evidence(reading.specificity, &reading.suffixes),
-                suffixes: reading.suffixes,
-                specificity: reading.specificity,
-            }),
+            .map(Reading::verb),
         );
     }
     matches
@@ -608,5 +657,27 @@ mod tests {
         let _ = light_stem_candidates("வீட்டிலுமா", &mut tight_proposals).unwrap();
         assert!(tight_proposals.is_truncated());
         assert_eq!(tight_proposals.proposals_used(), 1);
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use tamil_lexicon::PackRegistry;
+
+    use super::*;
+
+    #[test]
+    fn an_exhausted_lookup_budget_is_reported() {
+        let registry = PackRegistry::new();
+        let profile = MorphProfile::default();
+        let word = "வீட்டில்";
+        let mut empty = LexiconBudget::new(0);
+        let capped = morph_stem_with_budget(word, profile, Some(&registry), &mut empty).unwrap();
+        assert!(capped.truncated);
+        assert!(
+            !morph_stem(word, profile, Some(&registry))
+                .unwrap()
+                .truncated
+        );
     }
 }

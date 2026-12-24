@@ -12,8 +12,9 @@ substitute.
 `{definition_id,start_unix_seconds,end_unix_seconds}`. The definition must be
 `thirukanitham-astro-2.0.0-lahiri-p03-apparent-v2`. Inputs are whole UTC Unix
 seconds in the existing 2024-01-01 through 2027-12-31 provider domain. The
-interval is half-open `[start,end)` and may be at most 35 days. Invalid or
-empty intervals fail with `invalid calendar input`; out-of-domain endpoints
+interval is half-open `[start,end)` and may be at most 35 days. Invalid, empty
+or longer intervals fail with `invalid calendar input`, including a length that
+does not fit a 64-bit integer; out-of-domain endpoints
 fail with `outside supported calendar coverage`.
 
 The result is `{definition_id,events}`. Events are sorted by their first UTC

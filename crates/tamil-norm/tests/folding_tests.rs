@@ -70,6 +70,53 @@ fn test_comprehensive_folding() {
     assert_eq!(folded, "சீ லச்மி pazham!");
 }
 
+#[test]
+fn canonically_equivalent_text_folds_to_the_same_key() {
+    let text =
+        |codes: &[u32]| -> String { codes.iter().filter_map(|&c| char::from_u32(c)).collect() };
+    for (composed, decomposed) in [
+        (text(&[0x00C9]), text(&[0x45, 0x0301])),
+        (text(&[0x212A]), text(&[0x4B])),
+        (text(&[0x1E94]), text(&[0x5A, 0x0331])),
+        (text(&[0x0B94]), text(&[0x0B92, 0x0BD7])),
+    ] {
+        for profile in [
+            FoldingProfile::Mayangoli,
+            FoldingProfile::Grantha,
+            FoldingProfile::Comprehensive,
+        ] {
+            let key = fold_for_search(&composed, profile);
+            assert_eq!(key, fold_for_search(&decomposed, profile), "{profile:?}");
+            assert_eq!(key, fold_for_search(&key, profile), "{profile:?}");
+        }
+    }
+    // FR-011 lowercases ASCII only, whichever canonical form arrives.
+    let key = fold_for_search(&text(&[0x43, 0x45, 0x0301]), FoldingProfile::Comprehensive);
+    assert_eq!(key, text(&[0x63, 0x00C9]));
+}
+
+#[test]
+fn a_trailing_joiner_neither_blocks_folding_nor_disappears() {
+    let [zwnj, zwj] = [0x200C, 0x200D].map(|code| char::from_u32(code).unwrap().to_string());
+    for joiners in [zwnj.clone(), zwj.clone(), zwnj + &zwj] {
+        for (letter, folded, profile) in [
+            ("ழ்", "ல்", FoldingProfile::Mayangoli),
+            ("ளி", "லி", FoldingProfile::Mayangoli),
+            ("ண்", "ன்", FoldingProfile::Comprehensive),
+            ("ஜா", "சா", FoldingProfile::Grantha),
+            ("க்ஷ", "ச", FoldingProfile::Grantha),
+            ("ஸ்ரீ", "சீ", FoldingProfile::Comprehensive),
+            ("A", "a", FoldingProfile::Comprehensive),
+        ] {
+            assert_eq!(
+                fold_for_search(&format!("{letter}{joiners}க"), profile),
+                format!("{folded}{joiners}க"),
+                "{letter:?} {joiners:?} {profile:?}"
+            );
+        }
+    }
+}
+
 mod nfd_folding_validation {
     use tamil_norm::{fold_for_search, FoldingProfile};
 

@@ -10,9 +10,9 @@ export interface Olippasai {
 }
 export type LetterQuantity = "kuril" | "nedil" | "mei" | "aytham" | "other";
 export type CollationProfile = "agara-v1" | "uyirmei-first-v1";
-export interface HyphenationPoint { letter_index: number; byte_offset: number }
-export interface HyphenationResult { word: string; syllables: string[]; hyphenated: string }
-export interface WrapResult { lines: string[]; wrapped: string }
+export interface HyphenationPoint { letter_index: number; scalar_offset: number; byte_offset: number }
+export interface HyphenationResult { original: string; hyphenated: string; segments: string[]; points: HyphenationPoint[] }
+export interface WrapResult { lines: string[]; broken_words_count: number }
 export interface RepairDiagnostics {
   duplicate_pulli_count: number;
   visual_kombu_count: number;
@@ -102,6 +102,8 @@ export interface MorphStemResult {
   stem_source: string;
   stripped_suffixes: string[];
   changed: boolean;
+  /** A search or lookup budget ended before every reading was checked. */
+  truncated: boolean;
 }
 export interface MorphAnalysis {
   lemma: string;
@@ -147,6 +149,8 @@ export interface MorphGenerateResult {
   profile: string;
   surface: string;
   alternatives: string[];
+  /** An alternative was dropped at the join limit. */
+  truncated: boolean;
   segments: MorphSegment[];
   punarchi_rules?: string[];
   verb_class_used?: MorphVerbClass;
@@ -420,6 +424,8 @@ export interface LexiconPrefixSearchResult {
   hits: LexiconPrefixSearchHit[];
   next_cursor?: string;
   has_more?: boolean;
+  /** Present when an English search left out matches that no cursor reaches. */
+  truncated?: boolean;
 }
 export interface LexiconFuzzySearchHit {
   headword: string;
@@ -435,6 +441,8 @@ export interface LexiconFuzzySearchResult {
   max_distance: number;
   searched_packs: string[];
   hits: LexiconFuzzySearchHit[];
+  /** Present when the search reached its work limit, so matches may be missing. */
+  truncated?: boolean;
 }
 export interface LexiconLongestPrefixResult {
   query: string;
@@ -837,6 +845,17 @@ export interface PunarchiSutraInventoryEntry {
   edition_note: string | null;
 }
 
+/** Text, bytes, or 16-bit font codes. A plain array holds codes if any value exceeds 255. */
+export type DetectionData = Uint8Array | Uint16Array | number[] | string;
+
+function detectionInput(data: DetectionData): { text: string } | { bytes: number[] } | { codes: number[] } {
+  if (typeof data === "string") return { text: data };
+  if (data instanceof Uint8Array) return { bytes: Array.from(data) };
+  if (data instanceof Uint16Array) return { codes: Array.from(data) };
+  if (Array.isArray(data)) return data.some((value) => value > 255) ? { codes: data } : { bytes: data };
+  throw new Error("data must be Uint8Array, Uint16Array, number[], or string");
+}
+
 /** Serialization only. The Rust dispatcher owns every operation. */
 export function createApi(
   nativeExecute: (request: string) => string,
@@ -943,70 +962,10 @@ export function createApi(
     unicode_to_tbo_text: (text: string) => execute({ op: "unicode_to_tbo_text", input: { text } }) as string,
     unicode_to_braille: (text: string, errors: CodecErrorPolicy = "strict") => execute({ op: "unicode_to_braille", input: { text, errors } }) as string,
     braille_to_unicode: (text: string, errors: CodecErrorPolicy = "strict") => execute({ op: "braille_to_unicode", input: { text, errors } }) as string,
-    detect_encoding: (data: Uint8Array | Uint16Array | number[] | string) => {
-      let input: unknown;
-      if (typeof data === "string") {
-        input = { text: data };
-      } else if (data instanceof Uint8Array) {
-        input = { bytes: Array.from(data) };
-      } else if (data instanceof Uint16Array) {
-        input = { codes: Array.from(data) };
-      } else if (Array.isArray(data)) {
-        if (data.some((x) => x > 255)) {
-          input = { codes: data };
-        } else {
-          input = { bytes: data };
-        }
-      } else {
-        throw new Error("data must be Uint8Array, Uint16Array, number[], or string");
-      }
-      return execute({ op: "detect_encoding", input }) as DetectionResult;
-    },
-    detectEncoding: (data: Uint8Array | Uint16Array | number[] | string) => {
-      let input: unknown;
-      if (typeof data === "string") {
-        input = { text: data };
-      } else if (data instanceof Uint8Array) {
-        input = { bytes: Array.from(data) };
-      } else if (data instanceof Uint16Array) {
-        input = { codes: Array.from(data) };
-      } else if (Array.isArray(data)) {
-        if (data.some((x) => x > 255)) {
-          input = { codes: data };
-        } else {
-          input = { bytes: data };
-        }
-      } else {
-        throw new Error("data must be Uint8Array, Uint16Array, number[], or string");
-      }
-      return execute({ op: "detect_encoding", input }) as DetectionResult;
-    },
-    detect_and_decode: (data: Uint8Array | number[] | string) => {
-      let input: unknown;
-      if (typeof data === "string") {
-        input = { text: data };
-      } else if (data instanceof Uint8Array) {
-        input = { bytes: Array.from(data) };
-      } else if (Array.isArray(data)) {
-        input = { bytes: data };
-      } else {
-        throw new Error("data must be Uint8Array, number[], or string");
-      }
-      return execute({ op: "detect_and_decode", input }) as string;
-    },
-    detectAndDecode: (data: Uint8Array | number[] | string) => {
-      let input: unknown;
-      if (typeof data === "string") {
-        input = { text: data };
-      } else if (data instanceof Uint8Array) {
-        input = { bytes: Array.from(data) };
-      } else if (Array.isArray(data)) {
-        input = { bytes: data };
-      } else {
-        throw new Error("data must be Uint8Array, number[], or string");
-      }
-      return execute({ op: "detect_and_decode", input }) as string;
-    },
+    detect_encoding: (data: DetectionData) => execute({ op: "detect_encoding", input: detectionInput(data) }) as DetectionResult,
+    detectEncoding: (data: DetectionData) => execute({ op: "detect_encoding", input: detectionInput(data) }) as DetectionResult,
+    detect_and_decode: (data: DetectionData) => execute({ op: "detect_and_decode", input: detectionInput(data) }) as string,
+    detectAndDecode: (data: DetectionData) => execute({ op: "detect_and_decode", input: detectionInput(data) }) as string,
     format_fraction: (numerator: number, denominator: number, digits: DigitStyle = "latin") => execute({ op: "format_fraction", input: { numerator, denominator, digits } }) as string,
     fraction_to_words: (numerator: number, denominator: number, locale: Locale = "TN") => execute({ op: "fraction_to_words", input: { numerator, denominator, locale } }) as string,
     fraction_symbol: (numerator: number, denominator: number) => execute({ op: "fraction_symbol", input: { numerator, denominator } }) as string,
@@ -1065,13 +1024,14 @@ export function createApi(
     calendar_display_info: (date: GregorianDate, context: CalendarContextInput, script: CalendarDisplayScript = "tamil", digits: CalendarDisplayDigits = "latin", definition_id: string = thirukanithamDefinition) => execute({ op: "calendar_display_info", input: { definition_id, date, context, script, digits } }) as Record<string, unknown>,
     compare_calendar_profiles: (input: CalendarProfileComparisonInput) => execute({ op: "compare_calendar_profiles", input }) as CalendarProfileComparisonResult,
     thiruvalluvar_year_info: (date: GregorianDate, context: CalendarContext, convention_id: ThiruvalluvarYearInfo["convention_id"] = "tn-thiruvalluvar-thai1-thirukanitham-v1") => execute({ op: "thiruvalluvar_year_info", input: { date, context, convention_id } }) as ThiruvalluvarYearInfo,
-    hyphenate_word: (word: string, delimiter: string = "\u00AD", left_min: number = 2, right_min: number = 2) =>
+    // Omitted options stay out of the request, so Rust owns every hyphenation default.
+    hyphenate_word: (word: string, delimiter?: string, left_min?: number, right_min?: number) =>
       execute({ op: "hyphenate_word", input: { word, delimiter, left_min, right_min } }) as HyphenationResult,
-    hyphenation_points: (word: string, left_min: number = 2, right_min: number = 2) =>
+    hyphenation_points: (word: string, left_min?: number, right_min?: number) =>
       execute({ op: "hyphenation_points", input: { word, left_min, right_min } }) as HyphenationPoint[],
-    hyphenate_text: (text: string, delimiter: string = "\u00AD", left_min: number = 2, right_min: number = 2) =>
+    hyphenate_text: (text: string, delimiter?: string, left_min?: number, right_min?: number) =>
       execute({ op: "hyphenate_text", input: { text, delimiter, left_min, right_min } }) as string,
-    wrap_text: (text: string, max_width: number, delimiter: string = "-", left_min: number = 2, right_min: number = 2) =>
+    wrap_text: (text: string, max_width: number, delimiter?: string, left_min?: number, right_min?: number) =>
       execute({ op: "wrap_text", input: { text, max_width, delimiter, left_min, right_min } }) as WrapResult,
     lexicon_lookup: (text: string, options?: LexiconLookupOptions) => {
       const request: Record<string, unknown> =

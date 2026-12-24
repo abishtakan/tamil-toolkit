@@ -24,10 +24,10 @@ As an open-source font developer, desktop publishing user, or Linux distribution
 
 **Why this priority**: Word processors rely on TeX/Hunspell Liang pattern tables (`.dic` files) rather than custom runtime binaries. Generating an accurate, bug-free `hyph_ta_IN.dic` directly from our verified Rust engine solves the long-standing justification and hyphenation defects in LibreOffice, InDesign, and Scribus immediately.
 
-**Independent Test**: Can be tested independently by running `tamil-toolkit hyphen export-dic --output hyph_ta_IN.dic` and verifying that the generated dictionary passes pattern syntax linting, declares `LEFTHYPHENMIN 2` and `RIGHTHYPHENMIN 2`, prohibits breaking Grantha ligatures (`க்ஷ`, `ஸ்ரீ`), and binds all pure consonants (*Mei*) and Aytham (*ஃ*) to their preceding syllable.
+**Independent Test**: Can be tested independently by running `tamil-toolkit hyphen export-dic --output hyph_ta_IN.dic` and verifying that the generated dictionary passes pattern syntax linting, declares `LEFTHYPHENMIN 3` and `RIGHTHYPHENMIN 3`, prohibits breaking Grantha ligatures (`க்ஷ`, `ஸ்ரீ`), and binds all pure consonants (*Mei*) and Aytham (*ஃ*) to their preceding syllable.
 
 **Acceptance Scenarios**:
-1. **Given** the `tamil-hyphen` phonotactic rule engine, **When** invoking pattern generation, **Then** the output dictionary strictly enforces `LEFTHYPHENMIN 2` and `RIGHTHYPHENMIN 2`, preventing single-letter orphan splits (e.g. `அ-ம்மா` or `பா-ல்`).
+1. **Given** the `tamil-hyphen` phonotactic rule engine, **When** invoking pattern generation, **Then** the output dictionary strictly enforces `LEFTHYPHENMIN 3` and `RIGHTHYPHENMIN 3`, preventing single-letter orphan splits (e.g. `அ-ம்மா` or `பா-ல்`).
 2. **Given** words containing pure consonants (*Mei*, `\u{0BCD}`) or Aytham (`\u{0B83}`), **When** applying Liang patterns, **Then** odd/even pattern weights ensure a break is never placed before a virama, after an isolated consonant, or before an Aytham character.
 3. **Given** atomic Grantha ligatures (`\u{0B95}\u{0BCD}\u{0BB7}` *Ksha*, `\u{0BB8}\u{0BCD}\u{0BB0}\u{0BC0}` / `\u{0BB6}\u{0BCD}\u{0BB0}\u{0BC0}` *Shri*), **When** generating hyphenation patterns, **Then** patterns explicitly inhibit breaks inside the ligature sequence (`2க்ஷ2`, `2ஸ்ரீ2`).
 4. **Given** a multi-consonant coda cluster (e.g., `\u{0BB0}\u{0BCD}\u{0BAA}\u{0BCD}` in `துர்ப்பிரயோகம்`), **When** applying pattern weights, **Then** the break occurs exclusively after the entire coda cluster and never between the internal consonants of the cluster.
@@ -104,8 +104,8 @@ As an open-source maintainer and Tamil community advocate, I want a self-contain
 - **FR-001**: System MUST provide an algorithmic pattern generation engine that programmatically compiles Tamil phonotactic rules and coda-binding invariants from `tamil-hyphen` into standard Frank Liang / TeX hyphenation patterns (compatible with Hunspell / Hyphen / `libhyphen`) without requiring external statistical training tools (`patgen`).
 - **FR-002**: System MUST generate dictionary headers with explicit parameters:
   - `UTF-8` character encoding declaration.
-  - `LEFTHYPHENMIN 2` and `RIGHTHYPHENMIN 2`.
-  - Upstream-compatible permissive open-source licensing header (MIT / LGPL / GPL tri-license).
+  - `LEFTHYPHENMIN 3` and `RIGHTHYPHENMIN 3` by default.
+  - The Apache-2.0 notice of this project and the MIT notice of the SMC patterns that the set revises.
 - **FR-003**: System MUST generate pattern rules guaranteeing:
   - No breaks before any pure consonant + virama (`2C\u0BCD`).
   - No breaks after a pure consonant unless it is the final consonant of a complete coda cluster followed by a valid onset.
@@ -114,8 +114,8 @@ As an open-source maintainer and Tamil community advocate, I want a self-contain
   - Aytham (`\u0B83`) strictly attached to its preceding vowel/consonant nucleus.
 - **FR-004**: System MUST expose a command-line interface `tamil-toolkit hyphen export-dic`:
   - `--output <PATH>`: Destination path for the `.dic` file (defaults to `hyph_ta_IN.dic`).
-  - `--lefthyphenmin <N>`: Configurable left margin (default `2`).
-  - `--righthyphenmin <N>`: Configurable right margin (default `2`).
+  - `--lefthyphenmin <N>`: Configurable left margin (default `3`).
+  - `--righthyphenmin <N>`: Configurable right margin (default `3`).
 - **FR-005**: System MUST provide an automated verification test suite in Rust and Python that loads `hyph_ta_IN.dic`, evaluates every test case in `tests/golden/hyphen_syllable.jsonl`, and asserts:
   - 100% agreement on permissible syllable break boundaries.
   - Zero line segments starting with an orphaned virama, combining vowel sign, pure consonant, or Aytham.
@@ -160,7 +160,7 @@ As an open-source maintainer and Tamil community advocate, I want a self-contain
 
 - Users running LibreOffice have version 6.0 or higher (compatible with standard `.oxt` dictionary format).
 - InDesign users have access to InDesign's dictionary folder (`Presets/Hunspell/` or user dictionary settings) or Hunspell hyphenation module.
-- Upstream `github.com/smc/hyphenation` maintains MIT / LGPL / GPL tri-licensing, which is compatible with our permissive licensing approach.
+- Upstream `github.com/smc/hyphenation` is MIT licensed (its README and the header of `ta_IN/hyph_ta_IN.dic`). MIT terms allow Apache-2.0 distribution as long as the MIT notice is kept.
 - The TeX Liang hyphenation algorithm implemented by LibreOffice and `libhyphen` evaluates patterns using standard UTF-8 substrings.
 
 ---

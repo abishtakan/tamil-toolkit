@@ -18,7 +18,7 @@
 
 | Area | Capabilities |
 | --- | --- |
-| **Text & Phonology** | Unicode letter operations, normalization, inspection, Tholkappiyam mora (`Maathirai`), homorganic cognates (`Ina Ezhuthu`), and zero-allocation syllable nuclei (`Olippasai`). |
+| **Text & Phonology** | Unicode letter operations, normalization, inspection, Tholkappiyam mora (`Maathirai`), homorganic cognates (`Ina Ezhuthu`), and borrowed syllable nuclei (`Olippasai`). |
 | **Tokenization** | Offline, source-preserving word and sentence segmentation (`tokenize_words`, `segment_sentences`) with UTF-8 byte & written-unit offsets, attested Tamil abbreviations, and opt-in stopword profiles. |
 | **Ordering and numbers** | Agara sorting, Tamil number words, bounded exact numeric strings and currency amounts, symbol metadata, fractions, and Gregorian civil arithmetic. |
 | **Tamil calendar** | Bounded Thirukanitham Drik conversion and panchangam reports, a named Nava Panchangam/Tamil-rule TN subset for solar festivals and Amavasya/Pournami Aparahna selection with sunrise fallback, and selected authority-published TN/SL annual holiday schedules; Vakiya and Sri Lanka observances are unsupported and calendar fixture suites remain planned. |
@@ -26,7 +26,7 @@
 | **Legacy conversion** | Bamini plus bounded TSCII, TAB, TAM, Anjal, LT-TM / IndoWord, and Vanavil profiles. |
 
 Release `0.4.0`. Public APIs follow semantic versioning. This package provides bounded APIs and does not
-attempt complete Tamil linguistic coverage. This candidate includes owner-approved numerals v0.3 and experimental, bounded calendar APIs. Calendar acceptance suites remain planned and their selected review runs are separate from active numeral parity. Thirukanitham, Ujjain mean-sunrise Vakiya, named TN observances and annual holiday snapshots have explicit coverage. Arbitrary-location Vakiya daylight, official era reconciliation and Krishna Jayanthi remain deferred. See docs/releases/numerals-calendar-candidate.md for scope and limitations.
+attempt complete Tamil linguistic coverage.
 
 ## Install
 
@@ -34,7 +34,7 @@ attempt complete Tamil linguistic coverage. This candidate includes owner-approv
 cargo add tamil-toolkit@=0.4.0
 ```
 
-Or add the exact alpha dependency to `Cargo.toml`:
+Or add the exact dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]

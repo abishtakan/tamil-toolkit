@@ -78,3 +78,44 @@ fn test_full_reconstitution() {
     let reconstituted: String = syllables.iter().map(|s| s.text).collect();
     assert_eq!(reconstituted, sample);
 }
+
+#[test]
+fn consonant_runs_without_a_vowel_grow_linearly_with_input() {
+    fn quickest(text: &str) -> std::time::Duration {
+        (0..5)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                assert!(get_olippasai(text).all(|unit| unit.letter_count() == 1));
+                start.elapsed()
+            })
+            .min()
+            .unwrap()
+    }
+
+    let small = "\u{0B95}\u{0BCD}".repeat(400);
+    let large = small.repeat(4);
+    let base = quickest(&small);
+    let grown = quickest(&large);
+    assert!(
+        grown < base * 8,
+        "4x the input took {grown:?} against {base:?}"
+    );
+}
+
+#[test]
+fn orphan_consonants_stay_single_units_and_do_not_affect_the_next_word() {
+    // க்ச் கா: two consonants with no vowel, then an ordinary syllable.
+    let text = "\u{0B95}\u{0BCD}\u{0B9A}\u{0BCD} \u{0BB8}\u{0BCD}\u{0B95}\u{0BBE}";
+    let units: Vec<_> = get_olippasai(text)
+        .map(|unit| (unit.text, unit.start_letter_idx, unit.end_letter_idx))
+        .collect();
+    assert_eq!(
+        units,
+        [
+            ("\u{0B95}\u{0BCD}", 0, 1),
+            ("\u{0B9A}\u{0BCD}", 1, 2),
+            (" ", 2, 3),
+            ("\u{0BB8}\u{0BCD}\u{0B95}\u{0BBE}", 3, 5),
+        ]
+    );
+}

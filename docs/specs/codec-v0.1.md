@@ -30,7 +30,13 @@ extractor. Callers must select Bamini text runs; ordinary English can contain
 exactly the same character codes and will also be converted if supplied.
 
 Match the longest declared key at each input position, advancing once through
-the original input. Never run cascading replacements over generated Tamil.
+the original input. One exception: if no key can start after the longest match,
+but one longer than a byte starts at the match's own last byte, leave that byte
+to the next key. `nts` is VA+AU, yet `ntsp` is VA+E, LLA+I, because `p` is only
+ever a sign. Both pinned encoders write U+0BB5 U+0BC6 U+0BB3 U+0BBF this way. It
+also makes the primary table's `h;` alias readable after a consonant: `mth;` is
+U+0B85 U+0BB5 U+0BB0 U+0BCD. Input made only of whole keys is unaffected.
+Never run cascading replacements over generated Tamil.
 The profile's maximum key length is three ASCII bytes. Canonical normalization
 runs on the completed output, including preserved input; no compatibility
 folding, transliteration, spelling correction, or joiner removal is performed.

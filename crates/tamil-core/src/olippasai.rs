@@ -2,7 +2,7 @@
 //!
 //! Syllable structure follows `(C*) V (C*)` where onset consonants (including loanword clusters)
 //! and trailing pure consonants / Aytham bind to their vowel nucleus.
-//! The iterator operates without heap allocation over borrowed string slices.
+//! Each unit borrows its text from the input; the iterator allocates a letter index up front.
 
 use serde::{Deserialize, Serialize};
 
@@ -44,11 +44,13 @@ impl<'a> Olippasai<'a> {
     }
 }
 
-/// Zero-allocation iterator yielding [`Olippasai`] sound units from borrowed input.
+/// Iterator yielding [`Olippasai`] sound units that borrow from the input.
 pub struct OlippasaiIter<'a> {
     source: &'a str,
     letters: Vec<(&'a str, usize, usize)>, // (slice, letter_idx, byte_offset)
     cursor: usize,
+    /// End of a consonant run already found to have no vowel nucleus.
+    orphans_end: usize,
 }
 
 impl<'a> OlippasaiIter<'a> {
@@ -65,6 +67,7 @@ impl<'a> OlippasaiIter<'a> {
             source: text,
             letters,
             cursor: 0,
+            orphans_end: 0,
         }
     }
 }
@@ -82,7 +85,7 @@ impl<'a> Iterator for OlippasaiIter<'a> {
 
         // Check if there is an upcoming vowel nucleus in the current word token
         let mut pos = self.cursor;
-        while pos < self.letters.len() {
+        while pos >= self.orphans_end && pos < self.letters.len() {
             let (letter, _, _) = self.letters[pos];
             let qty = classify_quantity(letter);
             if qty == LetterQuantity::Kuril || qty == LetterQuantity::Nedil {
@@ -136,7 +139,9 @@ impl<'a> Iterator for OlippasaiIter<'a> {
                 coda_count,
             })
         } else {
-            // Non-nucleus token or orphan consonant: yield as single letter span
+            // Non-nucleus token or orphan consonant: yield as single letter span.
+            // The rest of the scanned run is orphaned too, so do not scan it again.
+            self.orphans_end = self.orphans_end.max(pos);
             let (letter, letter_idx, byte_offset) = self.letters[self.cursor];
             self.cursor += 1;
 

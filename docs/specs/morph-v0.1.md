@@ -89,7 +89,7 @@ the latter headword and POS, and the class 3 past suffix is inferred.
 ## Standalone Rust stemming
 
 The private `tamil-morph` crate exposes `morph_stem` under every feature
-configuration. The standalone runner reads the 93 stem rows from the shared
+configuration. The standalone runner reads the 110 stem rows from the shared
 planned fixture file and mounts a synthetic v2 `.tlpack` for pack-backed
 rows. It compares the complete typed result or the exact error message.
 The unknown-profile row checks the string-to-enum boundary in the runner.
@@ -100,8 +100,37 @@ It ranks structural evidence across parts of speech before comparing
 individual suffix matches. A tie between distinct inferred lemmas leaves
 the input unchanged when neither reading has stronger evidence.
 Weak verbal endings require lexical or curated evidence when the ending
-alone would also strip common nouns. Dispatcher and binding verification,
-corpus benchmarks, and suite activation remain later milestones.
+alone would also strip common nouns. `truncated` is `true` when a work
+budget ran out before the search finished.
+
+### Evidence for an unlisted word
+
+FR-002 asks for a conservative choice, so the surface stays whole unless
+something other than the spelling supports the shorter lemma.
+
+- A bare final `-ஐ` is not evidence for the accusative: `மலை`, `இலை`, `வேலை`,
+  and `விலை` are citation nouns. The strip needs a pack noun, a curated root,
+  or further inflection: a glide (`மலையை`), an oblique increment (`மரத்தை`,
+  `வீட்டை`), or a doubled `த்`/`க்` before a clitic (`வேலைத்தான்`). A glide
+  before a clitic (`வேலையோ`) follows any noun in `ஐ` and proves nothing.
+- A short root doubles its coda before a vowel (Nannūl 205). `கல்லை` is
+  accepted for the protected root `கல்`; an unlisted doubled coda
+  (`சென்னை`, `எல்லை`) stays whole. The undoubled spelling is never the
+  accusative of a short root.
+- `கதவு` and `செலவு` belong to the closed class listed under Nannūl 164 and
+  elide their final `உ` (`கதவை`, `செலவில்`). No sourced fixture settles the
+  same cases of other nouns in `வு`.
+- `க`-infinitives of class 5b and 5c verbs, `-க்கை` verbal nouns, and the
+  optative of a stem in `ம்` need curated or pack evidence, because
+  `கோரிக்கை` and `…மட்டும்` end the same way.
+- An attested pack headword outside the noun, verb, and pronoun paradigms
+  (`மிக`, `ஆனால்`) is returned whole with its own part of speech.
+
+Measured without a pack on 1,080 dictionary nouns in `ஐ`, wrongly changed
+nouns fell from 997 to about 94. The cost is recall: of 7,051 generated bare
+accusatives, 4,654 still return the noun (6,738 before) and 2,267 stay
+unchanged (15 before). Wrong lemmas fell from 298 to 130. With the core pack
+mounted, no noun headword changed.
 
 ## Nominal analysis fixtures
 
@@ -117,6 +146,10 @@ classical `யான்` for shared forms and use case number to break the tie
 between the two `மக்களே` readings. The new rows record vowel fusion at
 oblique and chariyai boundaries. They report short-`உ` elision separately
 at lexical stem or postposition boundaries where applicable.
+
+An `analysis_only` reading ranks after every other reading, whatever its
+stem source: `என` is first the infinitive of `என்` and then the classical
+genitive of `நான்`. The stemmer uses the same key.
 
 The T011 `வீட்டிலுமா` fixture includes the secondary Case 5 analysis of
 `இல்`, aligned with the same written-unit spans and surface slices as its
@@ -138,8 +171,8 @@ the T011 `இல்` secondary reading against the public analyzer.
 
 ## Verbal analysis fixtures
 
-The Rust runner compares complete public results for 155 verbal rows,
-including 140 new T021 rows and 15 from T011. They cover the 12 regular
+The Rust runner compares complete public results for 156 verbal rows,
+including 141 T021 rows and 15 from T011. They cover the 12 regular
 Madras classes, 10 declared irregular roots, all 11 construction variants,
 and Tamil Nadu and Sri Lankan witnesses. Pack-backed rows mount a synthetic
 v2 registry and check that coarse family evidence preserves missing subclass
@@ -150,6 +183,14 @@ The combined analyzer retains independently supported readings across parts
 of speech. The `அறத்தான்` fixture contains both the curated infinitive of
 `அறு` with `தான்` and the classical instrumental of `அறம்`. The suite stays
 planned for dispatcher and binding parity.
+
+Rule-inferred readings of different parts of speech are ranked, not removed.
+A case-marked noun with a licensed clitic counts as inflected, and a noun
+listed under Nannūl 164 counts as attested. A rule-inferred reading is dropped
+in two cases only: it is a bare suffix match or a classical ending against
+stronger evidence, or the other part of speech has an attested,
+postposition-bound, or inflected-plus-clitic reading. The sourced rows require
+both: without the filter, 51 of them gain unsourced readings.
 
 ## Compound splitting fixtures
 
@@ -173,7 +214,7 @@ an attested noun ending in `ஐ` from a bare accusative reading.
 
 ## Forward generation fixtures
 
-The planned suite includes 68 successful requests and 10 validation errors.
+The planned suite includes 71 successful requests and 10 validation errors.
 It covers all eight nominal cases, TN and SL pronouns, and all 12 regular
 verb subclasses. The analyzer preflight checks that each expected primary
 form has a compatible lemma and feature bundle within its top five results.
@@ -192,10 +233,35 @@ oblique host, the analyzer represents that same attachment as Case 3
 sociative with `உடன்` as the case segment. A caller comparing request
 and analysis metadata must account for that representation.
 
-The stem round-trip property covers the declared unambiguous domain. It
-excludes participial nouns, standalone bound postpositions, and
-`புத்தகத்தைத்தான்`, for which the stemmer currently selects the competing
-host `புத்தகத்தை`. The analyzer property covers those forms as well.
+### Round-trip matrix (SC-002)
+
+`tests/roundtrip_properties.rs` builds lemma × feature requests from the
+compiled tables: sample nouns of every stem class, all pronouns, all core
+verbs, both numbers, eight cases, licensed clitic chains, postpositions, and
+every verbal construction. Each valid form is generated and analyzed without a
+pack and with a synthetic noun pack. The default run takes every thirteenth
+request (more than 10,000 forms). A release run over the whole matrix checked
+255,503 forms with no failure.
+
+The stemmer is checked when every reading shares one lemma. It leaves words
+with a bound postposition and case-marked participial nouns whole, and without
+a pack it keeps a bare `-ஐ` that only elides `உ` (`அரசை`).
+
+These groups, about 2% of the generated forms, are excluded by name, and a
+second test fails when an exclusion no longer hides anything:
+
+| Forms | Reason |
+| --- | --- |
+| Any host with `இருந்து` | Reported as the ablative ending |
+| Pronoun or nominative with `உடன்` | Reported as the sociative ending |
+| Pronoun with `மேல்` or `கீழ்` | Nominative and genitive are spelt alike |
+| Dative of `என்ன` | `எதற்கு` is reported under `எது` |
+| Neuter future of `வேண்டு` | `வேண்டும்` is the defective modal |
+| Pack-free vocative | `ஏ` on an unlisted noun is the emphatic clitic |
+| Pack-free plural of `இல்`, `உள்`, `நெல்` | Outside the irregular plural table |
+| Pack-free unmarked nominative | Nothing identifies an unlisted noun |
+| Pack-free instrumental of nouns in `து`, `டு`, `று` | Also conditional endings |
+| Pack-free accusative of `இல்` | `இல்லை` is the negative copula |
 
 ## Release-mode performance baseline (T033)
 
@@ -324,3 +390,30 @@ plus doctests. Python passed 34 tests, Node and browser-target WASM passed
 41,043 with one skip, and Dart passed 41,039. The source Unicode, fixture
 schema, and release-file checks passed. The release-policy check still
 reports the unpublished morphology dependency pending T041.
+
+## Evidence and ranking follow-up
+
+`StemResult` and `GenerateResult` carry `truncated`, as FR-015 requires of
+every operation. The suite has 487 rows: 30 were added, and two compound rows
+gained one trailing Nannūl 136 split each when Punarchi began to restore
+`நன்மை` and `பெருமை`. Their primary splits are unchanged.
+
+Three alternating release runs compared the earlier morphology source with
+this one on the same loaded host and the same Punarchi source. The ranges
+show no measurable change.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Stem, pack-free (words/s) | 23,290.8–23,537.8 | 23,295.4–23,542.8 |
+| Stem, mounted (words/s) | 20,026.4–20,246.0 | 19,936.6–20,132.4 |
+| Analyze p95, pack-free (µs) | 354.20–363.80 | 326.60–362.70 |
+| Analyze p95, mounted (µs) | 352.40–389.60 | 354.20–372.80 |
+| Compound p95, pack-free (µs) | 542.00–587.60 | 547.10–562.30 |
+| Compound p95, mounted (µs) | 536.40–567.90 | 541.70–547.50 |
+
+Mounted stemming sits at the 20,000 words/s target on this host, and one of
+the three later runs fell just below it.
+
+Open: the accusative and locative of other nouns in `வு` (`அறிவு`, `உணவு`)
+have no sourced fixture, and `குழந்தை` without a pack is still analyzed only
+as an accusative, as the sourced `நண்டை` and `கன்றை` rows require.

@@ -19,7 +19,8 @@ use tamil_lexicon::LexiconStore;
 use tamil_punarchi::tables::{CASE_SUFFIXES, CHARIYAIS};
 
 use crate::clitic::{
-    peel_clitics_for_hosts_with_budget, CliticCandidate, CliticHost, HostMask, SearchBudget,
+    peel_clitics_for_hosts_with_budget, CliticCandidate, CliticHost, HostMask, PeeledClitic,
+    SearchBudget,
 };
 use crate::lexicon_bridge::LexiconBudget;
 use crate::tables::{self, RuleRow};
@@ -39,7 +40,6 @@ use units::{
 const CHARIYAI_IN: &str = "\u{0B87}\u{0BA9}\u{0BCD}";
 const CHARIYAI_IR: &str = "\u{0B87}\u{0BB1}\u{0BCD}";
 const ININRU: &str = "\u{0B87}\u{0BA9}\u{0BBF}\u{0BA9}\u{0BCD}\u{0BB1}\u{0BC1}";
-const NINRU: &str = "\u{0BA8}\u{0BBF}\u{0BA9}\u{0BCD}\u{0BB1}\u{0BC1}";
 const IRUNTU: &str = "\u{0B87}\u{0BB0}\u{0BC1}\u{0BA8}\u{0BCD}\u{0BA4}\u{0BC1}";
 
 /// Per-call bounded search limits for nominal candidate generation.
@@ -187,6 +187,7 @@ pub(crate) fn analyze_nominal_candidates_with_budget(
         let allow_noun = entry.hosts.contains(CliticHost::Noun);
         let is_reportative = entry.candidate.clitics.iter().any(|c| c.id == "clitic_aam");
         let slices = peel_outer_slices(nfc_surface, &host_units, &entry.candidate);
+        let entry_start = raw_candidates.len();
         for slice in &slices {
             if states_visited >= max_states || raw_candidates.len() >= max_proposals * 4 {
                 truncated = true;
@@ -237,6 +238,27 @@ pub(crate) fn analyze_nominal_candidates_with_budget(
                         break 'outer;
                     }
                 }
+            }
+        }
+        // `த்`/`க்` doubles before a clitic after the accusative, never after a bare noun.
+        let doubled_clitic = entry
+            .candidate
+            .clitics
+            .first()
+            .is_some_and(PeeledClitic::has_valimigal);
+        if allow_noun && !doubled_clitic {
+            let unmarked = noun::unmarked_ai_noun(
+                nfc_surface,
+                &slices[0],
+                &raw_candidates[entry_start..],
+                &mut lex_cache,
+            );
+            if let Some(unmarked) = unmarked {
+                if !search_budget.try_propose() {
+                    truncated = true;
+                    break 'outer;
+                }
+                raw_candidates.push(unmarked);
             }
         }
     }
@@ -435,12 +457,9 @@ pub(crate) fn peel_outer_slices<'a>(
                         r.text("case") == Some(target_case)
                             && r.text("derived_postposition").is_none()
                     }) {
-                        // Do not re-emit Case 7 locative for compound ablatives `இலிருந்து`/`இடமிருந்து`/`இனின்று`.
-                        if matches!(post_form, IRUNTU | NINRU)
-                            && matches!(
-                                case_row.text("id"),
-                                Some("case_7_il" | "case_7_idam" | "case_5_in")
-                            )
+                        // Do not re-emit Case 7 locative for compound ablatives `இலிருந்து`/`இடமிருந்து`.
+                        if post_form == IRUNTU
+                            && matches!(case_row.text("id"), Some("case_7_il" | "case_7_idam"))
                         {
                             continue;
                         }

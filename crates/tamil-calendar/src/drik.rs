@@ -24,6 +24,9 @@ use tamil_numerals::{add_gregorian_date, date_difference, GregorianDate};
 const SECONDS_PER_DAY: i64 = 86_400;
 const UNIX_EPOCH_JD: f64 = 2_440_587.5;
 const DEG_TO_RAD: f64 = PI / 180.0;
+/// Shorter than any limb or lunar phase: the briefest, a karana, lasts over nine
+/// hours. No limb can therefore change twice between two scan points.
+const LIMB_SCAN_STEP_SECONDS: i64 = 6 * 60 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThirukanithamContext {
@@ -379,12 +382,7 @@ pub fn thirukanitham_gregorian_to_tamil_date(
     context: ThirukanithamContext,
 ) -> Result<ThirukanithamDateConversion, String> {
     ensure_public_date(date)?;
-    let starts = solar_month_starts_near_date(date, context)?;
-    let start = starts
-        .into_iter()
-        .filter(|start| date_difference(start.date, date) >= 0)
-        .max_by_key(|start| (start.date.year(), start.date.month(), start.date.day()))
-        .ok_or("outside supported calendar coverage")?;
+    let start = solar_month_containing(date, context)?;
     let day = date_difference(start.date, date) + 1;
     if !(1..=35).contains(&day) {
         return Err("outside supported calendar coverage".into());
@@ -591,7 +589,10 @@ pub fn thirukanitham_lunar_phase_events(
     end_utc_seconds: i64,
 ) -> Result<Vec<ThirukanithamLunarPhaseEvent>, String> {
     let max_interval = 35 * SECONDS_PER_DAY;
-    if end_utc_seconds <= start_utc_seconds || end_utc_seconds - start_utc_seconds > max_interval {
+    if !end_utc_seconds
+        .checked_sub(start_utc_seconds)
+        .is_some_and(|interval| (1..=max_interval).contains(&interval))
+    {
         return Err("invalid calendar input".into());
     }
     let first_date = date_from_unix_seconds(start_utc_seconds)?;
@@ -599,12 +600,11 @@ pub fn thirukanitham_lunar_phase_events(
     ensure_public_date(first_date)?;
     ensure_public_date(last_date)?;
 
-    const SCAN_STEP_SECONDS: i64 = 6 * 60 * 60;
     let mut cursor = start_utc_seconds - 1;
     let mut before = phase_sector_at(cursor);
     let mut events = Vec::new();
     while cursor < end_utc_seconds - 1 {
-        let probe = (cursor + SCAN_STEP_SECONDS).min(end_utc_seconds - 1);
+        let probe = (cursor + LIMB_SCAN_STEP_SECONDS).min(end_utc_seconds - 1);
         let after = phase_sector_at(probe);
         if after != before {
             let root = bisect_predicate(cursor, probe, |candidate| {
@@ -713,10 +713,6 @@ fn wrap_degrees(angle: f64) -> f64 {
     angle.rem_euclid(360.0)
 }
 
-fn forward_delta_degrees(from: f64, to: f64) -> f64 {
-    (to - from).rem_euclid(360.0)
-}
-
 fn precession_arcseconds(centuries: f64) -> f64 {
     DRIK_PRECESSION_PICOARCSECONDS
         .iter()
@@ -767,22 +763,47 @@ fn sidereal_longitude_true(apparent_longitude_deg: f64, jde: f64) -> f64 {
     wrap_degrees(apparent_longitude_deg - lahiri_true_ayanamsa_degrees(jde))
 }
 
-fn limb_indices(position: EphemerisPosition, jde: f64) -> LimbIndices {
+/// How far each limb has run, counted in whole and part limbs from its zero
+/// point: tithi, nakshatra, yoga and karana.
+fn limb_phases(position: EphemerisPosition, jde: f64) -> [f64; 4] {
     let elongation =
         wrap_degrees(position.moon_apparent_longitude_deg - position.sun_apparent_longitude_deg);
-    let tithi = (elongation / 12.0).floor() as u8 + 1;
     let sidereal_sun = sidereal_longitude_true(position.sun_apparent_longitude_deg, jde);
     let sidereal_moon = sidereal_longitude_true(position.moon_apparent_longitude_deg, jde);
-    let nakshatra = (sidereal_moon / (40.0 / 3.0)).floor() as u8 + 1;
     let yoga_sum = wrap_degrees(sidereal_sun + sidereal_moon);
-    let yoga = (yoga_sum / (40.0 / 3.0)).floor() as u8 + 1;
-    let karana = (elongation / 6.0).floor() as u8;
+    [
+        elongation / 12.0,
+        sidereal_moon / (40.0 / 3.0),
+        yoga_sum / (40.0 / 3.0),
+        elongation / 6.0,
+    ]
+}
+
+fn limb_indices(position: EphemerisPosition, jde: f64) -> LimbIndices {
+    indices_from_phases(limb_phases(position, jde))
+}
+
+fn indices_from_phases([tithi, nakshatra, yoga, karana]: [f64; 4]) -> LimbIndices {
     LimbIndices {
-        tithi,
-        nakshatra,
-        yoga,
-        karana,
+        tithi: tithi.floor() as u8 + 1,
+        nakshatra: nakshatra.floor() as u8 + 1,
+        yoga: yoga.floor() as u8 + 1,
+        karana: karana.floor() as u8,
     }
+}
+
+/// Days since the first limb boundary after `start`; negative before it. Each
+/// distance in limbs is scaled by the rounded mean number of limbs in a day.
+fn days_past_first_boundary(start: [f64; 4], phases: [f64; 4]) -> f64 {
+    const LIMBS_PER_CYCLE: [f64; 4] = [30.0, 27.0, 27.0, 60.0];
+    const LIMBS_PER_DAY: [f64; 4] = [1.0, 1.0, 1.0, 2.0];
+    (0..4)
+        .map(|limb| {
+            let half = LIMBS_PER_CYCLE[limb] / 2.0;
+            let past = phases[limb] - (start[limb].floor() + 1.0);
+            ((past + half).rem_euclid(LIMBS_PER_CYCLE[limb]) - half) / LIMBS_PER_DAY[limb]
+        })
+        .fold(f64::NEG_INFINITY, f64::max)
 }
 
 fn phase_sector_at(instant_utc_seconds: i64) -> u8 {
@@ -913,18 +934,22 @@ fn moonrise_margin_degrees(instant_unix_seconds: i64, context: ThirukanithamCont
 
 fn moonrise_for_date(date: GregorianDate, context: ThirukanithamContext) -> Result<i64, String> {
     let start = local_midnight_unix(date, context)?;
-    let end = start + SECONDS_PER_DAY;
+    let last = start + SECONDS_PER_DAY - 1;
     let margin = |instant| moonrise_margin_degrees(instant, context);
-    let step = (DRIK_ROOT_SCAN_STEP_SECONDS / 4).max(60);
     let mut cursor = start;
     let mut previous = margin(cursor);
-    while cursor < end - 1 {
-        let next = (cursor + step).min(end - 1);
+    while cursor < last {
+        let next = (cursor + DRIK_ROOT_SCAN_STEP_SECONDS).min(last);
         let current = margin(next);
         if previous < 0.0 && current >= 0.0 {
-            return Ok(bisect_predicate(cursor, next, |candidate| {
-                margin(candidate) >= 0.0
-            }));
+            return Ok(first_crossing(
+                (cursor, previous),
+                (next, current),
+                |candidate| {
+                    let margin = margin(candidate);
+                    (margin >= 0.0, margin)
+                },
+            ));
         }
         cursor = next;
         previous = current;
@@ -932,63 +957,65 @@ fn moonrise_for_date(date: GregorianDate, context: ThirukanithamContext) -> Resu
     Err("lunar event unavailable".into())
 }
 
+/// Sunrise and sunset, each the first second past the target altitude. In the
+/// supported locations the Sun is down at both local midnights and up at noon,
+/// so each half of the civil day holds exactly one crossing.
 fn solar_events_for_date(
     date: GregorianDate,
     context: ThirukanithamContext,
 ) -> Result<(i64, i64), String> {
     let start = local_midnight_unix(date, context)?;
-    let end = start + SECONDS_PER_DAY;
+    let noon = start + SECONDS_PER_DAY / 2;
+    let last = start + SECONDS_PER_DAY - 1;
     let target_altitude = DRIK_SUNRISE_CENTER_ALTITUDE_ARCMINUTES as f64 / 60.0
         - horizon_dip_degrees(context.elevation_meters);
     let altitude = |instant| solar_altitude_degrees(instant, context) - target_altitude;
-    let step = (DRIK_ROOT_SCAN_STEP_SECONDS / 4).max(60);
-    let mut cursor = start;
-    let mut previous = altitude(cursor);
-    let mut sunrise = None;
-    let mut sunset = None;
-    while cursor < end - 1 {
-        let next = (cursor + step).min(end - 1);
-        let current = altitude(next);
-        if previous < 0.0 && current >= 0.0 && sunrise.is_none() {
-            sunrise = Some(bisect_predicate(cursor, next, |candidate| {
-                altitude(candidate) >= 0.0
-            }));
-        }
-        if previous > 0.0 && current <= 0.0 && sunset.is_none() {
-            sunset = Some(bisect_predicate(cursor, next, |candidate| {
-                altitude(candidate) <= 0.0
-            }));
-        }
-        cursor = next;
-        previous = current;
+    let (at_start, at_noon, at_last) = (altitude(start), altitude(noon), altitude(last));
+    if at_start >= 0.0 || at_noon <= 0.0 || at_last > 0.0 {
+        return Err("solar event unavailable".into());
     }
-    match (sunrise, sunset) {
-        (Some(sunrise), Some(sunset)) if sunrise < sunset => Ok((sunrise, sunset)),
-        _ => Err("solar event unavailable".into()),
-    }
+    let sunrise = first_crossing((start, at_start), (noon, at_noon), |candidate| {
+        let altitude = altitude(candidate);
+        (altitude >= 0.0, altitude)
+    });
+    let sunset = first_crossing((noon, at_noon), (last, at_last), |candidate| {
+        let altitude = altitude(candidate);
+        (altitude <= 0.0, altitude)
+    });
+    Ok((sunrise, sunset))
 }
 
-pub(crate) fn thirukanitham_aparahna_tithi_dates(
+/// Every tithi change from two days before the queried year or month to two days
+/// after it. The tithi observances of one query share this scan.
+pub(crate) fn thirukanitham_query_tithi_transitions(
     gregorian_year: i64,
     month: Option<u8>,
-    tithi_index: u8,
     context: ThirukanithamContext,
-) -> Result<Vec<GregorianDate>, String> {
-    if !(1..=30).contains(&tithi_index) {
-        return Err("invalid calendar input".into());
-    }
+) -> Result<Vec<ThirukanithamTransition>, String> {
     ensure_public_date(GregorianDate::new(gregorian_year, 1, 1)?)?;
     let (query_start, query_end) = observance_query_range(gregorian_year, month)?;
     let scan_start_date = add_gregorian_date(query_start, "days", -2, "reject")
         .map_err(|_| "outside supported calendar coverage")?;
     let scan_end_date = add_gregorian_date(query_end, "days", 2, "reject")
         .map_err(|_| "outside supported calendar coverage")?;
-    let scan_start = local_midnight_unix(scan_start_date, context)?;
-    let scan_end = local_midnight_unix(scan_end_date, context)?;
-    let tithi_transitions = limb_transitions(scan_start, scan_end, context)?
-        .into_iter()
-        .filter(|transition| transition.limb == "tithi")
-        .collect::<Vec<_>>();
+    let mut transitions = limb_transitions(
+        local_midnight_unix(scan_start_date, context)?,
+        local_midnight_unix(scan_end_date, context)?,
+        context,
+    )?;
+    transitions.retain(|transition| transition.limb == "tithi");
+    Ok(transitions)
+}
+
+pub(crate) fn thirukanitham_aparahna_tithi_dates(
+    gregorian_year: i64,
+    tithi_index: u8,
+    tithi_transitions: &[ThirukanithamTransition],
+    context: ThirukanithamContext,
+) -> Result<Vec<GregorianDate>, String> {
+    if !(1..=30).contains(&tithi_index) {
+        return Err("invalid calendar input".into());
+    }
     let mut selected_dates = BTreeSet::new();
 
     for (index, transition) in tithi_transitions.iter().enumerate() {
@@ -1040,25 +1067,9 @@ pub(crate) fn thirukanitham_aparahna_tithi_dates(
 }
 
 pub(crate) fn thirukanitham_sri_vaishnava_ekadashi_dates(
-    gregorian_year: i64,
-    month: Option<u8>,
+    tithi_transitions: &[ThirukanithamTransition],
     context: ThirukanithamContext,
 ) -> Result<Vec<(GregorianDate, u8)>, String> {
-    ensure_public_date(GregorianDate::new(gregorian_year, 1, 1)?)?;
-    if month.is_some_and(|month| !(1..=12).contains(&month)) {
-        return Err("invalid calendar input".into());
-    }
-    let (query_start, query_end) = observance_query_range(gregorian_year, month)?;
-    let scan_start_date = add_gregorian_date(query_start, "days", -2, "reject")
-        .map_err(|_| "outside supported calendar coverage")?;
-    let scan_end_date = add_gregorian_date(query_end, "days", 2, "reject")
-        .map_err(|_| "outside supported calendar coverage")?;
-    let scan_start = local_midnight_unix(scan_start_date, context)?;
-    let scan_end = local_midnight_unix(scan_end_date, context)?;
-    let tithi_transitions = limb_transitions(scan_start, scan_end, context)?
-        .into_iter()
-        .filter(|transition| transition.limb == "tithi")
-        .collect::<Vec<_>>();
     let mut selected_dates = BTreeSet::new();
 
     for (index, transition) in tithi_transitions.iter().enumerate() {
@@ -1112,23 +1123,9 @@ pub(crate) fn thirukanitham_sri_vaishnava_ekadashi_dates(
 pub(crate) fn thirukanitham_sankatahara_chaturthi_dates(
     gregorian_year: i64,
     month: Option<u8>,
+    tithi_transitions: &[ThirukanithamTransition],
     context: ThirukanithamContext,
 ) -> Result<Vec<GregorianDate>, String> {
-    ensure_public_date(GregorianDate::new(gregorian_year, 1, 1)?)?;
-    if month.is_some_and(|month| !(1..=12).contains(&month)) {
-        return Err("invalid calendar input".into());
-    }
-    let (query_start, query_end) = observance_query_range(gregorian_year, month)?;
-    let scan_start_date = add_gregorian_date(query_start, "days", -2, "reject")
-        .map_err(|_| "outside supported calendar coverage")?;
-    let scan_end_date = add_gregorian_date(query_end, "days", 2, "reject")
-        .map_err(|_| "outside supported calendar coverage")?;
-    let scan_start = local_midnight_unix(scan_start_date, context)?;
-    let scan_end = local_midnight_unix(scan_end_date, context)?;
-    let tithi_transitions = limb_transitions(scan_start, scan_end, context)?
-        .into_iter()
-        .filter(|transition| transition.limb == "tithi")
-        .collect::<Vec<_>>();
     let mut selected_dates = BTreeSet::new();
 
     for (index, transition) in tithi_transitions.iter().enumerate() {
@@ -1177,36 +1174,20 @@ pub(crate) fn thirukanitham_krishna_jayanthi_dates(
     query_month: Option<u8>,
     tithi_index: u8,
     nakshatra_index: u8,
+    tithi_transitions: &[ThirukanithamTransition],
     context: ThirukanithamContext,
 ) -> Result<Vec<GregorianDate>, String> {
-    ensure_public_date(GregorianDate::new(gregorian_year, 1, 1)?)?;
-    if tithi_index != 23
-        || nakshatra_index != 4
-        || query_month.is_some_and(|month| !(1..=12).contains(&month))
-    {
+    if tithi_index != 23 || nakshatra_index != 4 {
         return Err("invalid calendar input".into());
     }
 
-    let (query_start, query_end) = observance_query_range(gregorian_year, query_month)?;
-    let scan_start_date = add_gregorian_date(query_start, "days", -2, "reject")
-        .map_err(|_| "outside supported calendar coverage")?;
-    let scan_end_date = add_gregorian_date(query_end, "days", 2, "reject")
-        .map_err(|_| "outside supported calendar coverage")?;
-    let transitions = limb_transitions(
-        local_midnight_unix(scan_start_date, context)?,
-        local_midnight_unix(scan_end_date, context)?,
-        context,
-    )?
-    .into_iter()
-    .filter(|transition| transition.limb == "tithi")
-    .collect::<Vec<_>>();
     let mut selected_dates = BTreeSet::new();
 
-    for (index, transition) in transitions.iter().enumerate() {
+    for (index, transition) in tithi_transitions.iter().enumerate() {
         if transition.to_index != tithi_index {
             continue;
         }
-        let Some(next_transition) = transitions.get(index + 1) else {
+        let Some(next_transition) = tithi_transitions.get(index + 1) else {
             continue;
         };
         let tithi_start = transition.instant_unix_seconds;
@@ -1262,24 +1243,9 @@ pub(crate) fn thirukanitham_krishna_jayanthi_dates(
 
 pub(crate) fn thirukanitham_nava_pradosham_dates(
     gregorian_year: i64,
-    month: Option<u8>,
+    tithi_transitions: &[ThirukanithamTransition],
     context: ThirukanithamContext,
 ) -> Result<Vec<(GregorianDate, u8)>, String> {
-    ensure_public_date(GregorianDate::new(gregorian_year, 1, 1)?)?;
-    if month.is_some_and(|month| !(1..=12).contains(&month)) {
-        return Err("invalid calendar input".into());
-    }
-    let (query_start, query_end) = observance_query_range(gregorian_year, month)?;
-    let scan_start_date = add_gregorian_date(query_start, "days", -2, "reject")
-        .map_err(|_| "outside supported calendar coverage")?;
-    let scan_end_date = add_gregorian_date(query_end, "days", 2, "reject")
-        .map_err(|_| "outside supported calendar coverage")?;
-    let scan_start = local_midnight_unix(scan_start_date, context)?;
-    let scan_end = local_midnight_unix(scan_end_date, context)?;
-    let tithi_transitions = limb_transitions(scan_start, scan_end, context)?
-        .into_iter()
-        .filter(|transition| transition.limb == "tithi")
-        .collect::<Vec<_>>();
     let mut selected_dates = BTreeSet::new();
 
     for (index, transition) in tithi_transitions.iter().enumerate() {
@@ -2131,6 +2097,43 @@ fn bisect_predicate(
     true_side
 }
 
+/// The first second at which `probe` reports a crossing, given one end before it
+/// and one end past it. `probe` also returns a quantity that passes through zero
+/// there. That quantity only picks the next second to test: the crossing test
+/// alone decides the answer, so this returns what `bisect_predicate` would. After
+/// eight secant steps it bisects, which bounds the work for any quantity.
+fn first_crossing(
+    before: (i64, f64),
+    after: (i64, f64),
+    mut probe: impl FnMut(i64) -> (bool, f64),
+) -> i64 {
+    let (mut low, mut high) = (before.0, after.0);
+    let (mut previous, mut latest) = (before, after);
+    let mut secant_steps = 0;
+    while high - low > 1 {
+        let slope = (latest.1 - previous.1) / (latest.0 - previous.0) as f64;
+        let offset = (latest.1 / slope).floor();
+        let candidate = if secant_steps < 8 && offset.is_finite() {
+            secant_steps += 1;
+            latest
+                .0
+                .saturating_sub(offset as i64)
+                .clamp(low + 1, high - 1)
+        } else {
+            low + (high - low) / 2
+        };
+        let (crossed, value) = probe(candidate);
+        if crossed {
+            high = candidate;
+        } else {
+            low = candidate;
+        }
+        previous = latest;
+        latest = (candidate, value);
+    }
+    high
+}
+
 fn rounded_local_minute(
     instant_utc_seconds: i64,
     date: GregorianDate,
@@ -2146,40 +2149,28 @@ fn rounded_local_minute(
     Ok(rounded.rem_euclid(1_440))
 }
 
-fn solar_ingresses_for_gregorian_year(calendar_year: i64) -> Result<Vec<SolarIngress>, String> {
-    let year_start = unix_midnight(GregorianDate::new(calendar_year, 1, 1)?)?;
-    let year_end = unix_midnight(GregorianDate::new(calendar_year + 1, 1, 1)?)?;
-    let mut previous_time = year_start;
-    let mut previous_angle = sidereal_sun_longitude(previous_time);
-    let mut previous_unwrapped = previous_angle;
-    let mut next_boundary = (previous_unwrapped / 30.0).floor() * 30.0 + 30.0;
-    let mut ingresses = Vec::with_capacity(12);
-    while previous_time < year_end {
-        let current_time = (previous_time + SECONDS_PER_DAY).min(year_end);
-        let current_angle = sidereal_sun_longitude(current_time);
-        let current_unwrapped =
-            previous_unwrapped + forward_delta_degrees(previous_angle, current_angle);
-        while next_boundary <= current_unwrapped {
-            let boundary = next_boundary;
-            let root = bisect_predicate(previous_time, current_time, |candidate| {
-                let angle = sidereal_sun_longitude(candidate);
-                previous_unwrapped + forward_delta_degrees(previous_angle, angle) >= boundary
-            });
-            let sign = ((boundary / 30.0).round() as i64).rem_euclid(12) as u8;
-            ingresses.push(SolarIngress {
-                month: sign + 1,
-                instant_utc_seconds: root,
-            });
-            next_boundary += 30.0;
-        }
-        previous_time = current_time;
-        previous_angle = current_angle;
-        previous_unwrapped = current_unwrapped;
-    }
-    if ingresses.len() != 12 {
-        return Err("outside supported calendar coverage".into());
-    }
-    Ok(ingresses)
+/// First second at which the sidereal Sun reaches the Tamil month sign that
+/// begins in this Gregorian month. From 2023 to 2028 every Gregorian month
+/// holds exactly one ingress, near its middle, so the month brackets the search.
+fn solar_ingress(gregorian_year: i64, gregorian_month: u8) -> Result<SolarIngress, String> {
+    let (start, end) = observance_query_range(gregorian_year, Some(gregorian_month))?;
+    let month = (gregorian_month + 8) % 12 + 1;
+    let boundary = f64::from(month - 1) * 30.0;
+    let degrees_past =
+        |instant| (sidereal_sun_longitude(instant) - boundary + 180.0).rem_euclid(360.0) - 180.0;
+    let (start, end) = (unix_midnight(start)?, unix_midnight(end)?);
+    let instant_utc_seconds = first_crossing(
+        (start, degrees_past(start)),
+        (end, degrees_past(end)),
+        |candidate| {
+            let past = degrees_past(candidate);
+            (past >= 0.0, past)
+        },
+    );
+    Ok(SolarIngress {
+        month,
+        instant_utc_seconds,
+    })
 }
 
 fn sidereal_sun_longitude(instant_utc_seconds: i64) -> f64 {
@@ -2211,42 +2202,43 @@ fn solar_month_start(
     month: u8,
     context: ThirukanithamContext,
 ) -> Result<GregorianDate, String> {
-    let calendar_year = if month >= 10 {
+    let gregorian_year = if month >= 10 {
         solar_year + 1
     } else {
         solar_year
     };
-    let ingress = solar_ingresses_for_gregorian_year(calendar_year)?
-        .into_iter()
-        .find(|ingress| ingress.month == month)
-        .ok_or("outside supported calendar coverage")?;
+    let ingress = solar_ingress(gregorian_year, (month + 2) % 12 + 1)?;
     local_month_start(ingress, context)
 }
 
-fn solar_month_starts_near_date(
+/// The Tamil month that holds `date`: it opens at the ingress in the date's own
+/// Gregorian month or, before that start, at the previous month's ingress.
+fn solar_month_containing(
     date: GregorianDate,
     context: ThirukanithamContext,
-) -> Result<Vec<SolarMonthStart>, String> {
-    let mut roots = Vec::with_capacity(24);
-    for calendar_year in [date.year() - 1, date.year()] {
-        roots.extend(solar_ingresses_for_gregorian_year(calendar_year)?);
+) -> Result<SolarMonthStart, String> {
+    let (year, month) = (date.year(), date.month() as u8);
+    let previous = if month == 1 {
+        (year - 1, 12)
+    } else {
+        (year, month - 1)
+    };
+    for (gregorian_year, gregorian_month) in [(year, month), previous] {
+        let ingress = solar_ingress(gregorian_year, gregorian_month)?;
+        let start = local_month_start(ingress, context)?;
+        if date_difference(start, date) >= 0 {
+            return Ok(SolarMonthStart {
+                solar_year: if ingress.month >= 10 {
+                    gregorian_year - 1
+                } else {
+                    gregorian_year
+                },
+                month: ingress.month,
+                date: start,
+            });
+        }
     }
-    roots.sort_by_key(|root| root.instant_utc_seconds);
-    let mut starts = Vec::with_capacity(roots.len());
-    for root in roots {
-        let ingress_year = date_from_unix_seconds(root.instant_utc_seconds)?.year();
-        let assigned_solar_year = if root.month >= 10 {
-            ingress_year - 1
-        } else {
-            ingress_year
-        };
-        starts.push(SolarMonthStart {
-            solar_year: assigned_solar_year,
-            month: root.month,
-            date: local_month_start(root, context)?,
-        });
-    }
-    Ok(starts)
+    Err("outside supported calendar coverage".into())
 }
 
 fn limb_transitions(
@@ -2254,17 +2246,27 @@ fn limb_transitions(
     end_utc_seconds: i64,
     context: ThirukanithamContext,
 ) -> Result<Vec<ThirukanithamTransition>, String> {
-    let step = DRIK_ROOT_SCAN_STEP_SECONDS;
     let mut cursor = start_utc_seconds - 1;
-    let mut before = indices_at(cursor);
+    let mut phases = limb_phases_at(cursor);
     let mut transitions = Vec::new();
     while cursor < end_utc_seconds - 1 {
-        let probe = (cursor + step).min(end_utc_seconds - 1);
-        let after = indices_at(probe);
-        if after != before {
-            let transition =
-                bisect_predicate(cursor, probe, |candidate| indices_at(candidate) != before);
-            let next = indices_at(transition);
+        let probe = (cursor + LIMB_SCAN_STEP_SECONDS).min(end_utc_seconds - 1);
+        let before = indices_from_phases(phases);
+        let mut next_phases = limb_phases_at(probe);
+        if indices_from_phases(next_phases) != before {
+            let transition = first_crossing(
+                (cursor, days_past_first_boundary(phases, phases)),
+                (probe, days_past_first_boundary(phases, next_phases)),
+                |candidate| {
+                    let candidate_phases = limb_phases_at(candidate);
+                    let crossed = indices_from_phases(candidate_phases) != before;
+                    if crossed {
+                        next_phases = candidate_phases;
+                    }
+                    (crossed, days_past_first_boundary(phases, candidate_phases))
+                },
+            );
+            let next = indices_from_phases(next_phases);
             let report_date =
                 date_from_unix_seconds(start_utc_seconds + context.utc_offset_seconds)?;
             let (day_offset, minute_of_day) =
@@ -2310,11 +2312,10 @@ fn limb_transitions(
                 });
             }
             cursor = transition;
-            before = next;
         } else {
             cursor = probe;
-            before = after;
         }
+        phases = next_phases;
     }
     transitions.sort_by_key(|transition| {
         (
@@ -2348,14 +2349,90 @@ fn rounded_local_label_for_day(
     Ok((day_offset, minute_of_day))
 }
 
-fn indices_at(instant_utc_seconds: i64) -> LimbIndices {
-    let position = position_at(instant_utc_seconds);
-    limb_indices(position, julian_ephemeris_day(instant_utc_seconds))
+fn limb_phases_at(instant_utc_seconds: i64) -> [f64; 4] {
+    limb_phases(
+        position_at(instant_utc_seconds),
+        julian_ephemeris_day(instant_utc_seconds),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn solar_ingresses_for_gregorian_year(year: i64) -> Vec<(u8, i64)> {
+        (1..=12)
+            .map(|month| {
+                let ingress = solar_ingress(year, month).unwrap();
+                (ingress.month, ingress.instant_utc_seconds)
+            })
+            .collect()
+    }
+
+    fn forward_delta_degrees(from: f64, to: f64) -> f64 {
+        (to - from).rem_euclid(360.0)
+    }
+
+    /// Reference search: unwrap the Sun's longitude day by day across the year,
+    /// with no assumption about which Gregorian month holds an ingress.
+    fn daily_scan_solar_ingresses(calendar_year: i64) -> Vec<(u8, i64)> {
+        let midnight = |year| unix_midnight(GregorianDate::new(year, 1, 1).unwrap()).unwrap();
+        let year_end = midnight(calendar_year + 1);
+        let mut previous_time = midnight(calendar_year);
+        let mut previous_angle = sidereal_sun_longitude(previous_time);
+        let mut previous_unwrapped = previous_angle;
+        let mut next_boundary = (previous_unwrapped / 30.0).floor() * 30.0 + 30.0;
+        let mut ingresses = Vec::new();
+        while previous_time < year_end {
+            let current_time = (previous_time + SECONDS_PER_DAY).min(year_end);
+            let current_angle = sidereal_sun_longitude(current_time);
+            let current_unwrapped =
+                previous_unwrapped + forward_delta_degrees(previous_angle, current_angle);
+            while next_boundary <= current_unwrapped {
+                let boundary = next_boundary;
+                let root = bisect_predicate(previous_time, current_time, |candidate| {
+                    let angle = sidereal_sun_longitude(candidate);
+                    previous_unwrapped + forward_delta_degrees(previous_angle, angle) >= boundary
+                });
+                let sign = ((boundary / 30.0).round() as i64).rem_euclid(12) as u8;
+                ingresses.push((sign + 1, root));
+                next_boundary += 30.0;
+            }
+            previous_time = current_time;
+            previous_angle = current_angle;
+            previous_unwrapped = current_unwrapped;
+        }
+        ingresses
+    }
+
+    /// Reference search: first rising and first setting crossing in 15-minute
+    /// steps across the civil day.
+    fn quarter_hour_scan_solar_events(
+        date: GregorianDate,
+        context: ThirukanithamContext,
+    ) -> (i64, i64) {
+        let start = local_midnight_unix(date, context).unwrap();
+        let last = start + SECONDS_PER_DAY - 1;
+        let target_altitude = DRIK_SUNRISE_CENTER_ALTITUDE_ARCMINUTES as f64 / 60.0
+            - horizon_dip_degrees(context.elevation_meters);
+        let altitude = |instant| solar_altitude_degrees(instant, context) - target_altitude;
+        let mut cursor = start;
+        let mut previous = altitude(cursor);
+        let (mut sunrise, mut sunset) = (None, None);
+        while cursor < last {
+            let next = (cursor + 900).min(last);
+            let current = altitude(next);
+            if previous < 0.0 && current >= 0.0 && sunrise.is_none() {
+                sunrise = Some(bisect_predicate(cursor, next, |at| altitude(at) >= 0.0));
+            }
+            if previous > 0.0 && current <= 0.0 && sunset.is_none() {
+                sunset = Some(bisect_predicate(cursor, next, |at| altitude(at) <= 0.0));
+            }
+            cursor = next;
+            previous = current;
+        }
+        (sunrise.unwrap(), sunset.unwrap())
+    }
 
     #[test]
     fn observance_tithi_windows_are_half_open_and_aparahna_has_precedence() {
@@ -2445,8 +2522,18 @@ mod tests {
             (2026, 9, GregorianDate::new(2026, 9, 4).unwrap()),
             (2027, 8, GregorianDate::new(2027, 8, 24).unwrap()),
         ] {
+            let transitions =
+                thirukanitham_query_tithi_transitions(year, Some(month), context).unwrap();
             assert_eq!(
-                thirukanitham_krishna_jayanthi_dates(year, Some(month), 23, 4, context).unwrap(),
+                thirukanitham_krishna_jayanthi_dates(
+                    year,
+                    Some(month),
+                    23,
+                    4,
+                    &transitions,
+                    context
+                )
+                .unwrap(),
                 [expected],
                 "Krishna Jayanthi {year}-{month:02}"
             );
@@ -2465,8 +2552,10 @@ mod tests {
             date_from_unix_seconds(moonrise + context.utc_offset_seconds).unwrap(),
             date
         );
+        let transitions = thirukanitham_query_tithi_transitions(2026, Some(8), context).unwrap();
         assert_eq!(
-            thirukanitham_sankatahara_chaturthi_dates(2026, Some(8), context).unwrap(),
+            thirukanitham_sankatahara_chaturthi_dates(2026, Some(8), &transitions, context)
+                .unwrap(),
             [date, GregorianDate::new(2026, 8, 31).unwrap()]
         );
     }
@@ -2623,14 +2712,114 @@ mod tests {
     }
 
     #[test]
-    fn solar_month_ingresses_are_monotone_and_each_gregorian_year_has_twelve() {
+    fn solar_ingress_search_matches_a_daily_scan_of_every_supported_year() {
         for year in 2023..=2028 {
-            let ingresses = solar_ingresses_for_gregorian_year(year).unwrap();
-            assert_eq!(ingresses.len(), 12);
-            assert!(ingresses.windows(2).all(|pair| {
-                pair[0].instant_utc_seconds < pair[1].instant_utc_seconds
-                    && pair[0].month % 12 + 1 == pair[1].month
-            }));
+            let searched = solar_ingresses_for_gregorian_year(year);
+            let scanned = daily_scan_solar_ingresses(year);
+            assert_eq!(scanned.len(), 12);
+            assert_eq!(searched, scanned, "{year}");
+            assert!(scanned
+                .windows(2)
+                .all(|pair| pair[0].1 < pair[1].1 && pair[0].0 % 12 + 1 == pair[1].0));
+        }
+    }
+
+    #[test]
+    fn solar_event_search_matches_a_quarter_hour_scan_at_the_location_limits() {
+        for (region, latitude, longitude, elevation, zone) in [
+            ("TN", 13_087_840, 80_278_470, 14, "Asia/Kolkata"),
+            ("SL", 9_668_450, 80_007_420, 7, "Asia/Colombo"),
+        ] {
+            let rule = DRIK_REGION_RULES
+                .iter()
+                .find(|rule| rule.0 == region)
+                .unwrap();
+            for (latitude, longitude, elevation) in [
+                (latitude, longitude, elevation),
+                (rule.3, rule.5, -100),
+                (rule.3, rule.6, 3_000),
+                (rule.4, rule.5, 3_000),
+                (rule.4, rule.6, -100),
+            ] {
+                let context =
+                    ThirukanithamContext::new(region, latitude, longitude, elevation, zone)
+                        .unwrap();
+                let mut date = GregorianDate::new(2024, 1, 1).unwrap();
+                while date.year() <= 2027 {
+                    assert_eq!(
+                        solar_events_for_date(date, context).unwrap(),
+                        quarter_hour_scan_solar_events(date, context),
+                        "{date:?} {context:?}"
+                    );
+                    date = add_gregorian_date(date, "days", 37, "reject").unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn limb_and_moonrise_searches_match_fine_scans_on_sampled_days() {
+        let context =
+            ThirukanithamContext::new("SL", 9_668_450, 80_007_420, 7, "Asia/Colombo").unwrap();
+        let indices_at = |instant| indices_from_phases(limb_phases_at(instant));
+        let mut date = GregorianDate::new(2024, 1, 2).unwrap();
+        while date.year() <= 2027 {
+            let start = local_midnight_unix(date, context).unwrap();
+            let end = start + SECONDS_PER_DAY;
+            let mut scanned = Vec::new();
+            let mut cursor = start - 1;
+            while cursor < end - 1 {
+                let before = indices_at(cursor);
+                let probe = (cursor + DRIK_ROOT_SCAN_STEP_SECONDS).min(end - 1);
+                if indices_at(probe) == before {
+                    cursor = probe;
+                    continue;
+                }
+                cursor = bisect_predicate(cursor, probe, |at| indices_at(at) != before);
+                let next = indices_at(cursor);
+                for (limb, from, to) in [
+                    ("tithi", before.tithi, next.tithi),
+                    ("nakshatra", before.nakshatra, next.nakshatra),
+                    ("yoga", before.yoga, next.yoga),
+                    ("karana", before.karana, next.karana),
+                ] {
+                    if from != to {
+                        scanned.push((limb, from, to, cursor));
+                    }
+                }
+            }
+            let searched = limb_transitions(start, end, context)
+                .unwrap()
+                .iter()
+                .map(|item| {
+                    (
+                        item.limb,
+                        item.from_index,
+                        item.to_index,
+                        item.instant_unix_seconds,
+                    )
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(searched, scanned, "{date:?}");
+
+            let up = |instant| moonrise_margin_degrees(instant, context) >= 0.0;
+            let scanned = (start..end)
+                .step_by(900)
+                .map(|at| (at, (at + 900).min(end - 1)))
+                .find(|(from, to)| !up(*from) && up(*to))
+                .map(|(from, to)| bisect_predicate(from, to, up));
+            assert_eq!(moonrise_for_date(date, context).ok(), scanned, "{date:?}");
+            date = add_gregorian_date(date, "days", 41, "reject").unwrap();
+        }
+    }
+
+    #[test]
+    fn phase_queries_reject_intervals_whose_length_overflows() {
+        for (start, end) in [(i64::MIN, i64::MAX), (-5, i64::MAX), (i64::MIN, 0), (0, 0)] {
+            assert_eq!(
+                thirukanitham_lunar_phase_events(start, end).unwrap_err(),
+                "invalid calendar input"
+            );
         }
     }
 
@@ -3047,7 +3236,7 @@ mod tests {
         }
         let mut ingresses = Vec::new();
         for year in 2023..=2028 {
-            ingresses.extend(solar_ingresses_for_gregorian_year(year).unwrap());
+            ingresses.extend((1..=12).map(|month| solar_ingress(year, month).unwrap()));
         }
         ingresses.sort_by_key(|ingress| ingress.instant_utc_seconds);
         for pair in ingresses.windows(2) {
@@ -3238,12 +3427,10 @@ mod tests {
             } else {
                 solar_year
             };
-            let actual = solar_ingresses_for_gregorian_year(calendar_year)
-                .unwrap()
+            let (_, actual) = solar_ingresses_for_gregorian_year(calendar_year)
                 .into_iter()
-                .find(|ingress| ingress.month == month)
-                .unwrap()
-                .instant_utc_seconds;
+                .find(|ingress| ingress.0 == month)
+                .unwrap();
             assert_eq!(
                 actual,
                 expected["profile_root_utc_seconds_used_to_select_window"]
@@ -3741,6 +3928,25 @@ mod tests {
 
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(10_000))]
+
+        #[test]
+        fn first_crossing_depends_only_on_the_crossing_test(
+            low in -1_000_000_i64..1_000_000,
+            width in 1_i64..3_000_000,
+            position in 0.0_f64..1.0,
+            values in proptest::collection::vec(proptest::num::f64::ANY, 1..8),
+        ) {
+            let high = low + width;
+            let root = low + 1 + (position * (width - 1) as f64) as i64;
+            let mut probes = 0_usize;
+            let found = first_crossing((low, values[0]), (high, values[values.len() - 1]), |at| {
+                assert!(low < at && at < high);
+                probes += 1;
+                (at >= root, values[probes % values.len()])
+            });
+            prop_assert_eq!(found, root);
+            prop_assert!(probes <= 8 + 22);
+        }
 
         #[test]
         fn supported_instant_limb_sectors_are_normalized_and_consistent(

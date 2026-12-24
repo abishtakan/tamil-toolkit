@@ -31,7 +31,7 @@ attempt complete Tamil linguistic coverage.
 cargo add tamil-calendar@=0.4.0
 ```
 
-Or add the exact alpha dependency to `Cargo.toml`:
+Or add the exact dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]
@@ -41,11 +41,11 @@ tamil-calendar = "=0.4.0"
 ## Example
 
 ```rust
-use tamil_calendar::tamil_year_cycle_info;
+use tamil_calendar::solar_year_cycle_info;
 
 fn main() -> Result<(), String> {
-    let year = tamil_year_cycle_info(2026, 1)?;
-    println!("{}: {}", year.cycle_number, year.tamil);
+    let year = solar_year_cycle_info(2026)?;
+    println!("{}: {}", year.cycle_index, year.cycle_name);
     Ok(())
 }
 ```

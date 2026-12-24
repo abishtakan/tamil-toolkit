@@ -24,7 +24,7 @@ cargo test -p tamil-hyphen
 Expected output:
 - Akshara segmentation tests pass.
 - Invariant tests (no *Mei* leading a line or segment) pass.
-- Letter margin tests (`left_min=2`, `right_min=2`) pass.
+- Letter margin tests (`left_min=3`, `right_min=3`) pass.
 - Idempotency tests pass (`hyphenate_text(hyphenate_text(s)) == hyphenate_text(s)`).
 - Round-trip tests pass (`segments.join("") == original`).
 

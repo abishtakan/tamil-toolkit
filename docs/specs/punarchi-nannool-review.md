@@ -7,8 +7,8 @@
 | Metric | Value |
 | --- | --- |
 | Inventory coverage | **117 sūtras** (`93–94, 102–108, 136, 151–257`): **106 executable**, **11 non-executable** (`151–157, 239–241, 253`) |
-| Declarative rules (`lexicon/punarchi-nannool.toml`) | **143 rules**, **35 closed-class stem sets**, **17 Chariyais**, **11 case suffixes** |
-| Golden suite (`tests/golden/punarchi_nannool.jsonl`) | **261 vectors** (`97/97` transformation sūtras traced; `9/9` phonology/filter guards unit-tested; `0` rule_id mismatches) |
+| Declarative rules (`lexicon/punarchi-nannool.toml`) | **143 rules**, **38 closed-class stem sets**, **17 Chariyais**, **11 case suffixes** |
+| Golden suite (`tests/golden/punarchi_nannool.jsonl`) | **297 vectors**. Every executable rule ID is emitted by a golden, or is declared `gate_only` (a phonology/filter guard that emits no step) or `traced_by:<rule_id>` (its step is recorded under another ID); `sutra_scope_regressions.rs` enforces this. Split rows tagged `regression_snapshot` pin the full candidate list and are not independently attested |
 | Bilingual notes & CC0 crosswalk (`tests/reference/punarchi-nannool/vellaivaranar-crosswalk.json`) | **117/117** Tamil sūtra summaries + **85/117** verified *Tolkāppiyam* cross-references & Wikisource PDF scan links (Prof. K. Vellaivaranar, 2001 · `CC0-1.0`) |
 | Native `--release` Rust latency | **`24.08 μs/call`** (`punarchi_join`, 80k calls) / **`1,044.22 μs/call`** (`punarchi_split_candidates`, 16k calls) |
 | 4-runtime parity (`lexicon-core`, preactivation) | Rust `5/5` (`40,526`), Python `33/33`, Node+Browser WASM `40,553/40,553`, Dart `40,548/40,548` |
@@ -37,9 +37,9 @@ flowchart TD
 | Flag | Purpose | Set By | Honored By |
 | --- | --- | --- | --- |
 | `is_derived_final` | Marks derived vowel/consonant finals (*விதியீறு*) | `136, 168, 169, 174, 183–185, 219, 247` | Stage 3C `165` eligibility |
-| `block_165` | Prevents downstream Vallinam doubling | `167, 168, 170, 173, 174, 177, 179, 186, 188, 189` | `uyireeru::apply_vowel_plus_vallinam`, `meyyeeru::apply_ya_ra_zha` |
+| `block_165` | Prevents downstream Vallinam doubling | `167, 168, 170, 173, 174, 177, 179, 186, 188, 189, 192, 207` (imperative) | `uyireeru::apply_vowel_plus_vallinam`, `meyyeeru::apply_ya_ra_zha` |
 | `force_165` | Overrides `159` and forces Vallinam doubling | `183, 184, 197, 242.2 (கு), Chariyai உ/அ/அற்று` | `uyireeru::apply_vowel_plus_vallinam` |
-| `suppress_205` | Blocks Thanikkuril consonant gemination before vowels | `247.5` (pronouns + 4th/6th case), `250.3` (`அவ்/இவ்/உவ்/எவ் + அற்று`), `164.3` | `meyyeeru::apply_stage_3d` (`205`) |
+| `suppress_205` | Blocks Thanikkuril consonant gemination before vowels | `247.5` (pronouns + 4th/6th case), `250.3` (`அவ்/இவ்/உவ்/எவ் + அற்று`), `164.3`, `189` (`ஒராயிரம்`, `இராயிரம்`) | `meyyeeru::apply_stage_3d` (`205`) |
 | `force_205` | Forces coda doubling on appended short-vowel Chariyais | `245` (`எல்லாநம்`), `246` (`எல்லார்தம்`, `எல்லீர்நும்`) | `meyyeeru::apply_stage_3d` (`205`) |
 | `is_short_chariyai_m` | Preserves `ம்` instead of Sūtra `219` deletion | `202` (`அம்`), `223` (`ஈம்/கம்/உரும்`), `245`, `246` | `meyyeeru::apply_magaram` |
 | `block_209_stop` | Keeps `ன்` natural on Chariyai/oblique before content words | `212, 238, 247, 248, 251, 254` | `meyyeeru::apply_nna_na` (`209`) |
@@ -70,6 +70,21 @@ flowchart TD
 | `ல்` | Non-Thanikkuril (`பால்`) | `ந` (`நன்று`) | Both | `பானன்று` | `237 + 229` |
 | `ள்` | Thanikkuril (`முள்`) | `த` (`தீது`) | Alvazhi / Vetrumai | `முட்டீது` (opt `முஃடீது` Alvazhi) | `237 + 227 / 228` |
 | `ள்` | Non-Thanikkuril (`வாள்`) | `ந` (`நன்று`) | Both | `வாணன்று` | `237 + 229` |
+
+### Scope Limits Fixed by the Cited Text
+
+| Sūtra | Behaviour | Source |
+| --- | --- | --- |
+| `164` | `கதவு + யாது` stays `கதவுயாது`, with optional `கதவியாது`. | `viruttiyurai_pno=232`, `kandigai=164` |
+| `166` | The homorganic nasal is limited to `விள, விளா, கள, களா, மா, காயா`. Other tree names double by `165`. | `viruttiyurai_pno=234`, `kandigai=166` |
+| `179` | `அது/இது/உது` stay natural before Vallinam. With no declared relation the `அதன்` form (`238`) is an alternative labelled `vetrumai`; the elided second case (`case_2`) stays natural (`அது கண்டான்`). `உது + காண்` alone also offers `உதுக்காண்`. | `viruttiyurai_pno=245`, `kandigai=179` |
+| `179` over `183` | A word closed by the third-case marker `-ஒடு` never doubles. `-ஓடு` is treated the same way because the `151` rule card lists it as a third-case marker, but no witness sentence is recorded. Unless `case_3` is declared, its noun reading (`மண்டையோட்டுச்சில்லு`) stays available, labelled `common_noun`. | `viruttiyurai_pno=245`, `kandigai=179`; research `01a`, Sūtra `151` |
+| `181` | A tagged temporal particle (`அன்று, இன்று, என்று, பண்டு, முந்து`) has no doubled reading outside Vetrumai. | `viruttiyurai_pno=246`, `kandigai=181` |
+| `188` | The changes in `188–193` do not block the unmodified numeral, so it is always an optional alternative (`முக்கலம்` / `மூன்றுகலம்`). The source does not rank the two; the changed form remains primary. Declared non-compound relations (for example `ezhuvai`) keep the numeral unchanged. | `viruttiyurai_pno=251–252`, `kandigai=188` |
+| `192` | `ஐந்து` changes only before vowels, `ய`, `வ`, Vallinam and `ஞ/ந/ம`. The rule names no other initials, so `ஐந்து + ரூபாய்` is `ஐந்துரூபாய்`. | `viruttiyurai_pno=253`, `kandigai=192` |
+| `207` | The imperative takes `உ` and stays natural (`உரிஞுகொற்றா`); the verbal noun doubles (`உரிஞுக்கடிது`). | `viruttiyurai_pno=265`, `kandigai=207` |
+| `224` | Doubling alternates with the nasal only for the attested `வேய், ஆர்` (Vetrumai) and `பாழ்` (Panputhogai). | `viruttiyurai_pno=275`, `kandigai=224` |
+| `236` | `தெவ் + ம` offers `தெம்முனை` beside `தெவ்வுமுனை`; both nasals are kept. | `viruttiyurai_pno=283`, `kandigai=236` |
 
 ### Poetic-Only Rules (`context.poetic = true`)
 
@@ -249,13 +264,13 @@ flowchart TD
 | Class ID | Sūtra | Stems / Oblique Map | Notes |
 | --- | ---: | --- | --- |
 | `kurriyaligaram_particle` | 93 | மியா | Sutra 93: expletive particle miya containing lexical kurriyaligaram i |
-| `bound_nganam_triggers` | 106 | அ, இ, உ, யா, எ | Sutra 106: demonstrative and interrogative triggers before bound nganam |
+| `bound_nganam_triggers` | 106 | அ, ஆ, இ, ஈ, உ, ஊ, யா, எ | Sutras 106 and 163: short and long demonstrative and interrogative triggers before bound nganam |
 | `bound_nganam_target` | 106 | ஙனம் | Sutra 106: bound constituent starting with nga after demonstrative/interrogative triggers |
 | `mozhi_eetru_o_allowed` | 108 | நொ | Sutra 108: only uyirmei with short o allowed as native word-final |
 | `mozhi_eetru_au_allowed` | 108 | கௌ, வௌ | Sutra 108: only uyirmei with au allowed as native word-final |
 | `mutriyalugaram_elision_stems` | 164 | கதவு, அது, இது, உது, செலவு | Sutra 164: attested mutriyalugaram stems allowing optional final u elision before vowels |
-| `sutra_183_alvazhi_doublers` | 183 | காடு, களிறு, ஏறு, வரடு, குருடு, வெளிறு | Sutra 183: attested alvazhi stems undergoing du/ru gemination |
-| `sutra_183_vetrumai_non_doublers` | 183 | நாடு, காடு, மிடறு | Sutra 183: stems with attested vetrumai non-doubling pair exceptions (நாடுகிழவோன், காடகம், மிடறணியல்) |
+| `sutra_183_alvazhi_doublers` | 183 | காடு, களிறு, ஏறு, வரடு, குருடு, வெளிறு *(second words: காடு→அரண்; களிறு→யானை; ஏறு→ஏனம்; வரடு→ஆடு; குருடு→கோழி; வெளிறு→பனை)* | Sutra 183: attested alvazhi stems undergoing du/ru gemination; the map lists each stem's attested second words |
+| `sutra_183_vetrumai_non_doublers` | 183 | நாடு, காடு, மிடறு *(second words: நாடு→கிழவோன்; காடு→அகம்; மிடறு→அணியல்)* | Sutra 183: stems with attested vetrumai non-doubling pair exceptions (நாடுகிழவோன், காடகம், மிடறணியல்); the map lists the attested second words |
 | `panpuppeyar_mai_stems` | 136 | செம்மை, பசுமை, சிறுமை, கருமை, பெருமை, நன்மை, வன்மை, வெறுமை, நெடுமை, வெண்மை, முதுமை, புதுமை, பழமை, குறுமை, தீமை, வெம்மை, மென்மை, மேன்மை, திண்மை, உண்மை, நுண்மை, பொன்மை, அணிமை, தண்மை, கீழ்மை, நொய்மை, இன்மை, பருமை, இளமை, அருமை, கடுமை, கொடுமை, சேய்மை | Sutra 136: Panpuppeyar (-மை) stems undergoing 8-way stem sandhi |
 | `deictic_interrogative_clitics` | 163 | அ, இ, உ, எ | Sutra 163: demonstrative (அ, இ, உ) and interrogative (எ) clitics |
 | `direction_stems` | 186 | வடக்கு, தெற்கு, மேற்கு, கிழக்கு, குடக்கு, குணக்கு *(oblique: வடக்கு→வட; குடக்கு→குட; குணக்கு→குண; தெற்கு→தென்; மேற்கு→மேல்/மேற்/மேலை; கிழக்கு→கீழ்/கீழை)* | Sutra 186: direction stems and their attested compound oblique allomorphs |
@@ -269,6 +284,7 @@ flowchart TD
 | `menthodar_vanthodar_vetrumai` | 184 | மருந்து, சுரும்பு, கரும்பு, கன்று *(oblique: மருந்து→மருத்து; சுரும்பு→சுருப்பு; கரும்பு→கருப்பு; கன்று→கற்று)* | Sutra 184: lexicon-gated Menthodar stems hardening to Vanthodar in Vetrumai |
 | `menthodar_vanthodar_alvazhi` | 184 | என்பு, அன்பு, குரங்கு *(oblique: என்பு→எற்பு; அன்பு→அற்பு; குரங்கு→குரக்கு)* | Sutra 184: attested Menthodar stems hardening in Alvazhi compounds |
 | `kurriyalugaram_ai_stems` | 185 | பண்டு, இன்று, அன்று, நேற்று *(oblique: பண்டு→பண்டை; இன்று→இற்றை; அன்று→அற்றை; நேற்று→நேற்றை)* | Sutra 185: temporal Kurriyalugaram stems taking -ஐ increment |
+| `kurriyalugaram_ai_partners` | 185 | பண்டு, இன்று, அன்று, நேற்று *(second words: பண்டு→காலம்; இன்று→நாள்/நலம்; அன்று→கூலி; நேற்று→பொழுது/கூலி)* | Sutra 185: attested second words before which each temporal stem takes the -ஐ increment |
 | `ai_retain_am_stems` | 202 | புன்னை, கொல்லை, கொன்றை, முல்லை | Sutra 202: ஐ-final stems retaining ஐ before அம் chariyai in Vetrumai |
 | `ai_drop_am_stems` | 202 | வழுதுணை, ஆவிரை, தாழை | Sutra 202: ஐ-final stems dropping ஐ before அம் chariyai in Vetrumai |
 | `uri_eligible_commodities` | 174 | உப்பு, பயிறு, பயறு, மிளகு, வரகு, நெய் | Sutra 174: attested commodity stems after measure word உரி (உரிய) |
@@ -282,7 +298,9 @@ flowchart TD
 | `locative_particles_181` | 181 | அங்கு, இங்கு, உங்கு, எங்கு, யாண்டு | Sutra 181: locative menthodar kurriyalugaram particles that double following vallinam |
 | `temporal_particles_181` | 181 | அன்று, இன்று, என்று, பண்டு, முந்து | Sutra 181: temporal menthodar kurriyalugaram particles that stay natural in alvazhi |
 | `paran_kavan_211_stems` | 211 | பரண், கவண் | Sutra 211: nna-final stems paran and kavan that stay natural in vetrumai |
-| `tree_names_166` | 166 | மா, விளா, நாரத்தை, வாழை | Sutra 166: vowel-final tree names inserting homorganic nasal before vallinam in vetrumai |
+| `tree_names_166` | 166 | விள, விளா, கள, களா, மா, காயா | Sutra 166: attested vowel-final tree names inserting homorganic nasal before vallinam in vetrumai (viruttiyurai_pno=234, kandigai=166); other trees double |
+| `ya_ra_zha_nasal_224_vetrumai` | 224 | வேய், ஆர் | Sutra 224: attested stems alternating doubled vallinam with the homorganic nasal in vetrumai (viruttiyurai_pno=275, kandigai=224) |
+| `ya_ra_zha_nasal_224_panputhogai` | 224 | பாழ் | Sutra 224: attested stem alternating doubled vallinam with the homorganic nasal in panputhogai (viruttiyurai_pno=275, kandigai=224) |
 
 ## 7. Scope Boundaries & Phase 11 Handoff
 

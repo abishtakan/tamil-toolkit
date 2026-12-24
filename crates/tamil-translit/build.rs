@@ -13,6 +13,7 @@ struct TranslitProfile {
     vowels: Vec<VowelRow>,
     consonants: Vec<ConsonantRow>,
     aytham_tokens: AythamTokens,
+    separators: Separators,
     tamil99: Tamil99Config,
     suratha_bamini: SurathaBaminiConfig,
     anjal_phonetic: PhoneticSchemeConfig,
@@ -74,6 +75,13 @@ struct AythamTokens {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Separators {
+    iso_15919: String,
+    itrans: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Tamil99Config {
     pulli_key: String,
     aytham_key: String,
@@ -109,9 +117,11 @@ struct SurathaBaminiConfig {
     post_vowel_i: String,
     post_vowel_ii: String,
     post_vowel_au_suffix: String,
+    uu_suffixes: Vec<String>,
     vowels: Vec<KeyTamil>,
     consonants: Vec<KeyTamil>,
     precomposed_u: Vec<KeyTamil>,
+    fixed: Vec<KeyTamil>,
 }
 
 fn lit(text: &str) -> String {
@@ -300,7 +310,8 @@ fn main() {
         .map(|c| {
             let k = single_char(&c.key);
             assert!(t99_keys.insert(k), "duplicate tamil99 consonant key");
-            format!("({}, {})", char_lit(k), char_lit(single_char(&c.tamil)))
+            assert!(is_nfc(&c.tamil), "tamil99 consonant must be NFC");
+            format!("({}, {})", char_lit(k), lit(&c.tamil))
         })
         .collect();
     let t99_special: Vec<String> = data
@@ -317,13 +328,7 @@ fn main() {
         .tamil99
         .homorganic_pairs
         .iter()
-        .map(|[a, b]| {
-            format!(
-                "({}, {})",
-                char_lit(single_char(a)),
-                char_lit(single_char(b))
-            )
-        })
+        .map(|[a, b]| format!("({}, {})", lit(a), lit(b)))
         .collect();
 
     let sb_vowels: Vec<String> = data
@@ -354,7 +359,41 @@ fn main() {
         .suratha_bamini
         .precomposed_u
         .iter()
-        .map(|u| format!("({}, {})", char_lit(single_char(&u.key)), lit(&u.tamil)))
+        .map(|u| {
+            assert!(
+                u.tamil.ends_with('\u{0bc1}'),
+                "precomposed_u must end in the U sign"
+            );
+            format!("({}, {})", char_lit(single_char(&u.key)), lit(&u.tamil))
+        })
+        .collect();
+
+    let sb_uu: Vec<String> = data
+        .suratha_bamini
+        .uu_suffixes
+        .iter()
+        .map(|key| char_lit(single_char(key)))
+        .collect();
+    let fixed = &data.suratha_bamini.fixed;
+    let sb_fixed: Vec<String> = fixed
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            assert!(
+                !row.key.is_empty() && is_nfc(&row.tamil),
+                "invalid fixed key"
+            );
+            assert!(
+                fixed
+                    .iter()
+                    .enumerate()
+                    .all(|(other, entry)| other == index || !entry.key.starts_with(&row.key)),
+                "fixed key {} hides a longer one",
+                row.key
+            );
+            let keys: Vec<String> = row.key.chars().map(char_lit).collect();
+            format!("(&[{}], {})", keys.join(","), lit(&row.tamil))
+        })
         .collect();
 
     let anjal_section = emit_phonetic_scheme("ANJAL", &data.anjal_phonetic);
@@ -372,12 +411,14 @@ fn main() {
          pub const AYTHAM_ITRANS: &str = {};\n\
          pub const AYTHAM_HK: &str = {};\n\
          pub const AYTHAM_PHONETIC: &str = {};\n\
+         pub const SEPARATOR_ISO: char = {};\n\
+         pub const SEPARATOR_ITRANS: char = {};\n\
          pub const T99_PULLI_KEY: char = {};\n\
          pub const T99_AYTHAM_KEY: char = {};\n\
          pub const T99_VOWELS: &[(char, char, Option<char>)] = &[{}];\n\
-         pub const T99_CONSONANTS: &[(char, char)] = &[{}];\n\
+         pub const T99_CONSONANTS: &[(char, &str)] = &[{}];\n\
          pub const T99_SPECIAL: &[(char, &str)] = &[{}];\n\
-         pub const T99_HOMORGANIC: &[(char, char)] = &[{}];\n\
+         pub const T99_HOMORGANIC: &[(&str, &str)] = &[{}];\n\
          pub const SB_PULLI_KEY: char = {};\n\
          pub const SB_PRE_E: char = {};\n\
          pub const SB_PRE_EE: char = {};\n\
@@ -389,6 +430,8 @@ fn main() {
          pub const SB_VOWELS: &[(char, char)] = &[{}];\n\
          pub const SB_CONSONANTS: &[(char, char)] = &[{}];\n\
          pub const SB_PRECOMPOSED_U: &[(char, &str)] = &[{}];\n\
+         pub const SB_UU_SUFFIXES: &[char] = &[{}];\n\
+         pub const SB_FIXED: &[(&[char], &str)] = &[{}];\n\
          {anjal_section}\
          {phonetic_v1_section}",
         lit(&data.profile),
@@ -402,6 +445,8 @@ fn main() {
         lit(&data.aytham_tokens.itrans),
         lit(&data.aytham_tokens.harvard_kyoto),
         lit(&data.aytham_tokens.phonetic),
+        char_lit(single_char(&data.separators.iso_15919)),
+        char_lit(single_char(&data.separators.itrans)),
         char_lit(single_char(&data.tamil99.pulli_key)),
         char_lit(single_char(&data.tamil99.aytham_key)),
         t99_vowels.join(","),
@@ -419,6 +464,8 @@ fn main() {
         sb_vowels.join(","),
         sb_cons.join(","),
         sb_u.join(","),
+        sb_uu.join(","),
+        sb_fixed.join(","),
     );
     fs::write(
         PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join("translit_tables.rs"),

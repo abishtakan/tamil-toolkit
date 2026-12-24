@@ -27,13 +27,13 @@ Tamil orthography is phonemically regular: consonants without an inherent vowel 
 
 ### Decision
 - Measure margins strictly in **tailored Tamil letters (*Ezhuthu*)**, not Unicode code points or UTF-8 bytes, using `tamil_core::Letters`.
-- Default values: `left_min = 2`, `right_min = 2` tailored letters.
+- Default values: `left_min = 3`, `right_min = 3` tailored letters.
 - Both parameters are configurable per request (with validation: `left_min >= 1`, `right_min >= 1`).
 - An additional requirement: at least one vowel-bearing syllable nucleus (*Uyir* or *Uyirmei*) must exist on both sides of any break point.
 
 ### Rationale
 - Standard Unicode character count would count `கொ` as 2 code points and `ஸ்ரீ` as 4 code points, corrupting letter-based margins. Tailored grapheme clusters (*Ezhuthu*) provide an exact 1:1 mapping with human perception of Tamil letters.
-- `left_min = 2, right_min = 2` ensures that a word has at least 4 tailored letters before any break can occur, preventing awkward single-letter orphans.
+- `left_min = 3, right_min = 3` ensures that a word has at least 6 tailored letters before any break can occur, preventing awkward one- and two-letter orphans.
 
 ---
 

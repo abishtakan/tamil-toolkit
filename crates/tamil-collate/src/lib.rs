@@ -148,6 +148,11 @@ pub fn sort_words_with_profile(words: &[String], profile: CollationProfile) -> V
     keyed.into_iter().map(|(_, word)| word.clone()).collect()
 }
 
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +192,18 @@ mod tests {
         let key_na = folded_search_key("மணம்", FoldingProfile::Mayangoli);
         let key_na2 = folded_search_key("மனம்", FoldingProfile::Mayangoli);
         assert_eq!(key_na, key_na2);
+    }
+
+    #[test]
+    fn folded_search_key_ignores_canonical_spelling() {
+        let decomposed: String = [0x45, 0x0301]
+            .into_iter()
+            .filter_map(char::from_u32)
+            .collect();
+        assert_eq!(
+            folded_search_key(&decomposed, FoldingProfile::Comprehensive),
+            folded_search_key("\u{00C9}", FoldingProfile::Comprehensive)
+        );
     }
 
     #[test]

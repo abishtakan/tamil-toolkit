@@ -6,10 +6,13 @@
 //! and zero bundled third-party dictionary bytes.
 #![forbid(unsafe_code)]
 
+mod budget;
+mod fuzzy;
 pub mod lookup_v1;
 pub mod store;
 pub mod v1;
 pub mod v2;
+mod validate;
 
 pub use lookup_v1::{
     lookup_in_views, validate_request_inputs, LookupRequest, LookupResponse, LookupStatus,
@@ -39,3 +42,8 @@ pub use v2::{
     PACK_MAGIC_V2, SCHEMA_VERSION_V2, V2_FLAG_DEFLATE_BLOCKS, V2_FLAG_HAS_ENGLISH_INDEX,
     V2_FLAG_HAS_FOLDED_INDEX, V2_FLAG_HAS_RELATIONS,
 };
+
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

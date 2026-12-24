@@ -106,4 +106,4 @@ The patterns were synthesized from Tamil phonotactics and formally verified agai
 ## License Attribution
 
 Licensed under the MIT / LGPL v3 / GPL v3 tri-license, consistent with existing `smc/hyphenation` licensing.  
-Contributed by the Tamil Toolkit Community (https://github.com/tamil-toolkit/tamil-toolkit).
+Contributed by the Tamil Toolkit Community (https://github.com/abishtakan/tamil-toolkit).

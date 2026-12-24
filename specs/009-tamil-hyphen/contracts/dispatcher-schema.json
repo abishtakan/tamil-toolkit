@@ -7,8 +7,8 @@
       "type": "object",
       "properties": {
         "delimiter": { "type": "string", "default": "\u00ad" },
-        "left_min": { "type": "integer", "minimum": 1, "default": 2 },
-        "right_min": { "type": "integer", "minimum": 1, "default": 2 }
+        "left_min": { "type": "integer", "minimum": 1, "default": 3 },
+        "right_min": { "type": "integer", "minimum": 1, "default": 3 }
       },
       "additionalProperties": false
     },

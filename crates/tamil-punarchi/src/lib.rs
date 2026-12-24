@@ -30,3 +30,8 @@ pub use split::punarchi_split_candidates;
 pub use tables::{
     CaseSuffixDef, ChariyaiDef, ClosedClassDef, ObliqueEntry, PunarchiRuleDef, SutraInventoryEntry,
 };
+
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

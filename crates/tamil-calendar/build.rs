@@ -100,10 +100,8 @@ struct CalendarTamilDisplayProfile {
     cldr_source_url: String,
     cldr_source_sha256: String,
     cldr_weekday_locator: String,
-    msu_weekday_source_url: String,
-    msu_weekday_source_sha256: String,
-    msu_weekday_source_locator: String,
-    msu_weekday_source_license: String,
+    weekday_romanization_locator: String,
+    weekday_romanization_license: String,
     cycle_romanized_source_id: String,
     cycle_romanized_source_sha256: String,
     cycle_tamil_crosscheck_url: String,
@@ -975,7 +973,6 @@ fn compile_calendar_tamil_display(output: &mut String) {
     for digest in [
         &profile.tva_source_sha256,
         &profile.cldr_source_sha256,
-        &profile.msu_weekday_source_sha256,
         &profile.cycle_romanized_source_sha256,
     ] {
         assert_eq!(digest.len(), 64);
@@ -998,7 +995,7 @@ fn compile_calendar_tamil_display(output: &mut String) {
         assert!(!name.is_empty() && is_nfc(name));
     }
     output.push_str(&format!(
-        "pub(crate) const CALENDAR_TAMIL_DISPLAY_PROFILE: &str = {:?};\npub(crate) const CALENDAR_TVA_SOURCE_URL: &str = {:?};\npub(crate) const CALENDAR_TVA_SOURCE_SHA256: &str = {:?};\npub(crate) const CALENDAR_TVA_SOURCE_LOCATOR: &str = {:?};\npub(crate) const CALENDAR_TVA_REUSE_TERMS_STATUS: &str = {:?};\npub(crate) const CALENDAR_CLDR_SOURCE_URL: &str = {:?};\npub(crate) const CALENDAR_CLDR_SOURCE_SHA256: &str = {:?};\npub(crate) const CALENDAR_CLDR_WEEKDAY_LOCATOR: &str = {:?};\npub(crate) const CALENDAR_MSU_WEEKDAY_SOURCE_URL: &str = {:?};\npub(crate) const CALENDAR_MSU_WEEKDAY_SOURCE_SHA256: &str = {:?};\npub(crate) const CALENDAR_MSU_WEEKDAY_SOURCE_LOCATOR: &str = {:?};\npub(crate) const CALENDAR_MSU_WEEKDAY_SOURCE_LICENSE: &str = {:?};\npub(crate) const CALENDAR_CYCLE_ROMANIZED_SOURCE_ID: &str = {:?};\npub(crate) const CALENDAR_CYCLE_ROMANIZED_SOURCE_SHA256: &str = {:?};\npub(crate) const CALENDAR_CYCLE_TAMIL_CROSSCHECK_URL: &str = {:?};\npub(crate) const CALENDAR_DISPLAY_SCOPE: &str = {:?};\npub(crate) const CALENDAR_KARANA_SOURCE_NOTE: &str = {:?};\n",
+        "pub(crate) const CALENDAR_TAMIL_DISPLAY_PROFILE: &str = {:?};\npub(crate) const CALENDAR_TVA_SOURCE_URL: &str = {:?};\npub(crate) const CALENDAR_TVA_SOURCE_SHA256: &str = {:?};\npub(crate) const CALENDAR_TVA_SOURCE_LOCATOR: &str = {:?};\npub(crate) const CALENDAR_TVA_REUSE_TERMS_STATUS: &str = {:?};\npub(crate) const CALENDAR_CLDR_SOURCE_URL: &str = {:?};\npub(crate) const CALENDAR_CLDR_SOURCE_SHA256: &str = {:?};\npub(crate) const CALENDAR_CLDR_WEEKDAY_LOCATOR: &str = {:?};\npub(crate) const CALENDAR_WEEKDAY_ROMANIZATION_LOCATOR: &str = {:?};\npub(crate) const CALENDAR_WEEKDAY_ROMANIZATION_LICENSE: &str = {:?};\npub(crate) const CALENDAR_CYCLE_ROMANIZED_SOURCE_ID: &str = {:?};\npub(crate) const CALENDAR_CYCLE_ROMANIZED_SOURCE_SHA256: &str = {:?};\npub(crate) const CALENDAR_CYCLE_TAMIL_CROSSCHECK_URL: &str = {:?};\npub(crate) const CALENDAR_DISPLAY_SCOPE: &str = {:?};\npub(crate) const CALENDAR_KARANA_SOURCE_NOTE: &str = {:?};\n",
         profile.profile,
         profile.tva_source_url,
         profile.tva_source_sha256,
@@ -1007,10 +1004,8 @@ fn compile_calendar_tamil_display(output: &mut String) {
         profile.cldr_source_url,
         profile.cldr_source_sha256,
         profile.cldr_weekday_locator,
-        profile.msu_weekday_source_url,
-        profile.msu_weekday_source_sha256,
-        profile.msu_weekday_source_locator,
-        profile.msu_weekday_source_license,
+        profile.weekday_romanization_locator,
+        profile.weekday_romanization_license,
         profile.cycle_romanized_source_id,
         profile.cycle_romanized_source_sha256,
         profile.cycle_tamil_crosscheck_url,

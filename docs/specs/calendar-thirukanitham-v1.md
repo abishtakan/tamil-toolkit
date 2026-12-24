@@ -81,8 +81,9 @@ not removed from JPL to conceal model error. Longitude wraps into `[0°, 360°)`
 and an angle exactly on a limb boundary belongs to the following limb
 (right-continuous intervals).
 
-The root solver bisects integer UTC seconds and returns the first second at or
-after a crossing. A civil-day report searches exactly the half-open local
+The root solver searches integer UTC seconds and returns the first second at or
+after a crossing, whichever bracket the search starts from. A civil-day report
+searches exactly the half-open local
 interval `[local midnight, next local midnight)`; membership uses the exact
 root even when its display minute rounds onto an adjacent date. Each event's
 display date, day offset and minute are derived together by rounding the local

@@ -103,10 +103,16 @@ fn fold_grantha_letter(letter: &str) -> String {
 }
 
 /// Folds Tamil text for search and index matching according to the chosen profile.
+///
+/// Canonically equivalent inputs fold to the same key. ZWJ/ZWNJ after a letter does not
+/// stop that letter folding and stays in the output.
 pub fn fold_for_search(text: &str, profile: FoldingProfile) -> String {
-    let mut result = String::with_capacity(text.len());
+    let canonical = tamil_core::normalize_nfc(text);
+    let mut result = String::with_capacity(canonical.len());
 
-    for letter in Letters::new(text) {
+    for cluster in Letters::new(&canonical) {
+        // ZWNJ and ZWJ.
+        let letter = cluster.trim_end_matches(|c| matches!(u32::from(c), 0x200C | 0x200D));
         match profile {
             FoldingProfile::Mayangoli => {
                 result.push_str(&fold_mayangoli_letter(letter));
@@ -122,6 +128,7 @@ pub fn fold_for_search(text: &str, profile: FoldingProfile) -> String {
                 }
             }
         }
+        result.push_str(&cluster[letter.len()..]);
     }
 
     if profile == FoldingProfile::Comprehensive {

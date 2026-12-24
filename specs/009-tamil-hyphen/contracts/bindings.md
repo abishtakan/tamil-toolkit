@@ -79,8 +79,8 @@ class HyphenationConfig {
 
   const HyphenationConfig({
     this.delimiter = '\u00AD',
-    this.leftMin = 2,
-    this.rightMin = 2,
+    this.leftMin = 3,
+    this.rightMin = 3,
   });
 }
 

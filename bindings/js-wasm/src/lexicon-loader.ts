@@ -6,10 +6,13 @@ import type {
   LexiconTierFilter,
 } from "./api.js";
 
+/** GitHub release assets send no CORS header, so browsers can only read this mirror. */
 export const DEFAULT_LEXICON_MANIFEST_URL =
-  "https://github.com/abishtakan/tamil-toolkit/releases/latest/download/MANIFEST.json";
+  "https://tamil-toolkit-playground.vercel.app/lexicon-packs/MANIFEST.json";
 
 const DEFAULT_CACHE_NAME = "tamil-toolkit-tlpack-v2";
+/** The published manifest is about 30 KB. */
+const MAX_MANIFEST_BYTES = 1024 * 1024;
 const OPEN_LITE_PACK_IDS = new Set(["core", "names_taxa", "regional"]);
 
 export interface LexiconPackManifestEntry {
@@ -39,6 +42,11 @@ export interface MountLexiconResult {
   loadedPackIds: string[];
   skippedPackIds: string[];
   stats: LexiconStatsResult;
+  /**
+   * Why the live manifest could not be used. Present only when a cached manifest
+   * replaced it, so the mounted packs may be out of date or withdrawn.
+   */
+  manifestError?: string;
 }
 
 export interface LexiconRuntimeAdapter {
@@ -133,30 +141,110 @@ export function filterManifestPacks(
 }
 
 function resolveManifestUrl(options: Pick<MountLexiconOptions, "manifestUrl" | "baseUrl">): string {
-  if (options.manifestUrl) {
-    return options.manifestUrl;
+  const url =
+    options.manifestUrl ||
+    (options.baseUrl
+      ? `${options.baseUrl.replace(/\/+$/, "")}/MANIFEST.json`
+      : DEFAULT_LEXICON_MANIFEST_URL);
+  try {
+    // Cache keys are absolute, so a page-relative URL must be too for pruning to match.
+    return new URL(url, globalThis.location?.href).toString();
+  } catch {
+    return url;
   }
-  if (options.baseUrl) {
-    const trimmed = options.baseUrl.replace(/\/+$/, "");
-    return `${trimmed}/MANIFEST.json`;
-  }
-  return DEFAULT_LEXICON_MANIFEST_URL;
 }
 
-function resolvePackUrl(entry: LexiconPackManifestEntry, manifestUrl: string): string {
+/** URLs to try in order: GitHub release assets are flat, whatever folder the manifest names. */
+function resolvePackUrls(entry: LexiconPackManifestEntry, manifestUrl: string): string[] {
   if (entry.url) {
-    return entry.url;
+    return [entry.url];
   }
   const rel = entry.file.replace(/\\/g, "/").replace(/^\/+/, "");
-  if (!rel || rel.split("/").includes("..")) {
+  const parts = rel.split("/");
+  if (!rel || parts.includes("..")) {
     throw new Error(`lexicon: invalid manifest pack file path '${entry.file}'`);
   }
-  try {
-    return new URL(rel, manifestUrl).toString();
-  } catch {
-    const base = manifestUrl.replace(/\/[^/]*$/, "");
-    return `${base}/${rel}`;
+  const base = manifestUrl.replace(/[^/]*$/, "");
+  const urls = [rel, parts[parts.length - 1]].map((path) => {
+    try {
+      return new URL(path, manifestUrl).toString();
+    } catch {
+      return `${base}${path}`;
+    }
+  });
+  return Array.from(new Set(urls));
+}
+
+/** A manifest may not send the client to local files or downgrade it from HTTPS. */
+function assertUrlAllowed(url: string, manifestUrl: string): void {
+  const scheme = (value: string) => /^([a-z][a-z0-9+.-]*):/i.exec(value)?.[1].toLowerCase();
+  const from = scheme(manifestUrl);
+  const to = scheme(url);
+  if (to === undefined || to === from || to === "https" || (from !== "https" && from !== "http")) {
+    return;
   }
+  throw new Error(`lexicon: manifest from ${manifestUrl} may not use ${url}`);
+}
+
+async function readAtMost(response: Response, limit: number, url: string): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  const append = (chunk: Uint8Array) => {
+    length += chunk.byteLength;
+    if (length > limit) {
+      throw new Error(`lexicon: ${url} exceeds the expected size of ${limit} bytes`);
+    }
+    chunks.push(chunk);
+  };
+  if (response.body) {
+    const reader = response.body.getReader();
+    try {
+      for (let next = await reader.read(); !next.done; next = await reader.read()) {
+        append(next.value);
+      }
+    } catch (error) {
+      void reader.cancel().catch(() => {});
+      throw error;
+    }
+  } else {
+    append(new Uint8Array(await response.arrayBuffer()));
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+async function fetchPack(
+  fetchImpl: typeof fetch,
+  packId: string,
+  urls: string[],
+  manifestUrl: string,
+  byteLen: number,
+): Promise<Uint8Array> {
+  let failure: unknown;
+  for (const url of urls) {
+    assertUrlAllowed(url, manifestUrl);
+    let response: Response;
+    try {
+      response = await fetchImpl(url);
+    } catch (error) {
+      failure = error;
+      continue;
+    }
+    if (!response.ok) {
+      failure = new Error(
+        `lexicon: failed to download pack '${packId}' from ${url} (${response.status} ${response.statusText})`,
+      );
+      continue;
+    }
+    assertUrlAllowed(response.url || url, manifestUrl);
+    return readAtMost(response, byteLen, url);
+  }
+  throw failure;
 }
 
 function withShaQuery(url: string, sha256: string): string {
@@ -299,7 +387,7 @@ export async function mountLexiconFromUrl(
   }
 
   let manifest: LexiconPackManifest;
-  let fetchedManifest = false;
+  let manifestError: string | undefined;
   try {
     const response = await fetchImpl(manifestUrl);
     if (!response.ok) {
@@ -307,9 +395,11 @@ export async function mountLexiconFromUrl(
         `lexicon: failed to fetch manifest from ${manifestUrl} (${response.status} ${response.statusText})`,
       );
     }
-    manifest = (await response.json()) as LexiconPackManifest;
+    assertUrlAllowed(response.url || manifestUrl, manifestUrl);
+    manifest = JSON.parse(
+      new TextDecoder().decode(await readAtMost(response, MAX_MANIFEST_BYTES, manifestUrl)),
+    ) as LexiconPackManifest;
     if (!Array.isArray(manifest?.packs)) throw new Error("lexicon: invalid pack manifest");
-    fetchedManifest = true;
   } catch (error) {
     let cachedManifest: LexiconPackManifest | undefined;
     try {
@@ -320,6 +410,7 @@ export async function mountLexiconFromUrl(
     }
     if (!cachedManifest || !Array.isArray(cachedManifest.packs)) throw error;
     manifest = cachedManifest;
+    manifestError = error instanceof Error ? error.message : String(error);
   }
   const selected = filterManifestPacks(manifest, options.profile ?? "open", options.packIds);
 
@@ -363,7 +454,11 @@ export async function mountLexiconFromUrl(
       continue;
     }
 
-    const packUrl = resolvePackUrl(entry, manifestUrl);
+    if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0) {
+      throw new Error(`lexicon: manifest entry '${packId}' missing byte_len`);
+    }
+    const packUrls = resolvePackUrls(entry, manifestUrl);
+    const packUrl = packUrls[0];
     const cacheUrl = withShaQuery(packUrl, expectedSha);
     let bytes: Uint8Array | undefined;
     let fromCache = false;
@@ -395,13 +490,7 @@ export async function mountLexiconFromUrl(
         totalBytes,
         cached: false,
       });
-      const packResp = await fetchImpl(packUrl);
-      if (!packResp.ok) {
-        throw new Error(
-          `lexicon: failed to download pack '${packId}' from ${packUrl} (${packResp.status} ${packResp.statusText})`,
-        );
-      }
-      bytes = new Uint8Array(await packResp.arrayBuffer());
+      bytes = await fetchPack(fetchImpl, packId, packUrls, manifestUrl, totalBytes);
       options.onProgress?.({
         phase: "verifying",
         packId,
@@ -442,7 +531,7 @@ export async function mountLexiconFromUrl(
     completedPacks += 1;
   }
 
-  if (cache && fetchedManifest && cacheComplete) {
+  if (cache && manifestError === undefined && cacheComplete) {
     try {
       await cache.put(manifestUrl, new Response(JSON.stringify(manifest), {
         headers: { "Content-Type": "application/json" },
@@ -462,7 +551,12 @@ export async function mountLexiconFromUrl(
     totalPacks,
   });
 
-  return { loadedPackIds, skippedPackIds, stats };
+  return {
+    loadedPackIds,
+    skippedPackIds,
+    stats,
+    ...(manifestError === undefined ? {} : { manifestError }),
+  };
 }
 
 export class LexiconPackClient {
@@ -517,10 +611,12 @@ export class LexiconPackClient {
     const skippedPackIds = Array.from(
       new Set([...first.skippedPackIds, ...second.skippedPackIds]),
     ).filter((id) => !loadedSet.has(id));
+    const manifestError = second.manifestError ?? first.manifestError;
     return {
       loadedPackIds,
       skippedPackIds,
       stats: second.stats,
+      ...(manifestError === undefined ? {} : { manifestError }),
     };
   }
 

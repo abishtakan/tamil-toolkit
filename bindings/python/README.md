@@ -21,7 +21,7 @@
 
 **tamil-toolkit** is the premier, high-performance Tamil language and NLP library for Python 3.11+. Powered under the hood by memory-safe, zero-cost Rust abstractions, it brings deterministic, microsecond-level Tamil computational linguistics to Python data scientists, NLP researchers, web developers, and automation engineers.
 
-Pre-built binary wheels using the stable CPython `abi3` interface are provided for Windows, macOS (Apple Silicon and Intel x86_64), and Linux. Installation is instantaneous with zero compiler dependencies.
+Pre-built wheels using the stable CPython `abi3` interface are published for Windows x86-64, macOS on Apple silicon, and Linux x86-64 (manylinux2014). Other platforms, including Intel Macs, ARM Linux and musl, build from the source distribution and need a Rust toolchain.
 
 ---
 
@@ -31,7 +31,7 @@ Pre-built binary wheels using the stable CPython `abi3` interface are provided f
 |---|---|
 | 🔤 **Unicode & Letters** | NFC/NFD normalization, tailored Tamil letter segmentation (`get_letters`), Mei/Uyir splitting, and scalar inspection. Correctly handles ligatures like `க்ஷ` and `ஸ்ரீ`. |
 | 🧩 **Word & Sentence Tokenization** | Offline, source-preserving word and sentence spans (`tokenize_words`, `segment_sentences`) with exact UTF-8 byte & written-unit offsets, attested Tamil abbreviations (`திரு.`, `மு.க.`, `பி.ப.`, `மு.ப.`, `எ.கா.`, `ரூ.`), and opt-in stopword profiles (`none`, `conservative`, `broad`). |
-| 🎵 **Phonology & Prosody** | Tholkappiyam-grounded phonology: exact mora (*Maathirai*) duration calculation, letter quantity classification (`is_kuril`, `is_nedil`, `is_mei`, `is_otru`, `is_aytham`), stop-nasal cognates (*Ina Ezhuthu* via `get_cognate`, `are_cognates`), and zero-allocation syllable nuclei (*Olippasai*). |
+| 🎵 **Phonology & Prosody** | Tholkappiyam-grounded phonology: exact mora (*Maathirai*) duration calculation, letter quantity classification (`is_kuril`, `is_nedil`, `is_mei`, `is_otru`, `is_aytham`), stop-nasal cognates (*Ina Ezhuthu* via `get_cognate`, `are_cognates`), and syllable nuclei (*Olippasai*). |
 | 🔄 **Legacy Font Transcoder** | Universal bidirectional transcoding between Unicode and legacy Tamil encoding formats: **Bamini**, **TSCII**, **TAB**, **TAM**, **Anjal**, **Vanavil Avvaiyar**, and **LT-TM / IndoWord**. |
 | 🔠 **Agara Varisai Collation** | Traditional Tamil dictionary alphabetical sorting (*Agara Varisai*) with stable Mei-first collation order and versioned sort/search keys. |
 | 🔢 **Numerals & Currency** | Bounded Tamil Nadu (`ta-IN`) and Sri Lankan (`ta-LK`) number-to-words conversion, exact financial currency formatting (INR/LKR) with zero floating-point drift, rational fractions, and Gregorian civil dates. |
@@ -43,10 +43,10 @@ Pre-built binary wheels using the stable CPython `abi3` interface are provided f
 
 Unlike legacy pure-Python packages (such as `open-tamil`), **tamil-toolkit** is engineered for production workloads:
 
-- ⚡ **10x to 50x Faster**: Core algorithms run in compiled Rust via the C-ABI with zero Python interpreter overhead.
+- ⚡ **Compiled core**: Algorithms run in Rust; Python only serialises requests and results.
 - 🎯 **Linguistic Accuracy**: Adheres strictly to Unicode UAX #29, CLDR 49, and classical grammatical treatises (Tolkappiyam).
 - 🛡️ **Zero Floating Point Drift**: Currency formatting uses exact integer minor-unit math (e.g. paisa/cents) rather than imprecise IEEE-754 floats.
-- 📦 **Instant Installation**: Pre-compiled binary wheels for all major platforms (Windows, macOS x86_64/ARM64, Linux glibc/musl).
+- 📦 **No compiler needed where a wheel exists**: Windows x86-64, Apple silicon macOS, and Linux x86-64 (manylinux2014).
 
 ---
 
@@ -140,7 +140,7 @@ print("Agara Varisai:", sorted_words)
 # Output: ['அணில்', 'ஆப்பிள்', 'இலை', 'ஈட்டி', 'உரல்', 'ஔவையார்']
 
 # Compare two words
-print(tamil.compare("அம்மா", "அப்பா"))  # -1 (அம்மா comes before அப்பா)
+assert tamil.compare("அப்பா", "அம்மா") == -1  # Mei-first: ப் sorts before ம்
 ```
 
 ### 5. Phonology, Mora (*Maathirai*) & Cognates (*Ina Ezhuthu*)
@@ -158,9 +158,8 @@ assert tamil.is_otru("க்") == True
 assert tamil.is_aytham("ஃ") == True
 
 # Exact Mora (Maathirai) calculation
-# த (1.0) + மி (1.0) + ழ் (0.5) = 2.5
-mora = tamil.baseline_maathirai("தமிழ்")
-print("Maathirai for 'தமிழ்':", mora)  # 2.5
+# Measured one letter at a time: த (1.0) + மி (1.0) + ழ் (0.5) = 2.5
+assert sum(map(tamil.baseline_maathirai, tamil.get_letters("தமிழ்"))) == 2.5
 
 # Homorganic Stop-Nasal Cognates (Ina Ezhuthu)
 assert tamil.get_cognate("க்") == "ங்"
@@ -218,7 +217,7 @@ text = tamil.execute({"op": "lt_tm_codes_to_unicode", "input": {"codes": codes}}
 - [Tokenizer contract](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/specs/tokenize-v0.1.md)
 - [Collation contract](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/specs/collate-v0.1.md)
 - [Numerals, fractions, and dates](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/specs/numerals-v0.2.md)
-- [Codec contract and alpha 3 limits](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/releases/v0.4.0.md#compatibility-and-scope)
+- [Codec scope and limits](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/releases/v0.4.0.md#compatibility-and-scope)
 - [LT-TM CID profile contract](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/specs/codec-lt-tm.md)
 - [Python package API declarations](https://github.com/abishtakan/tamil-toolkit/blob/master/bindings/python/python/tamil_toolkit/__init__.py)
 - [Third-party notices](https://github.com/abishtakan/tamil-toolkit/blob/master/THIRD_PARTY_NOTICES.md)

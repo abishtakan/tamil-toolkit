@@ -71,7 +71,10 @@ pub fn apply_stage_1(first: &str, second: &str, context: &PunarchiContext) -> Ve
     // Stage 1C: Pre-elision Kurriyalugaram mutations (`183`, `184`, `185`).
     let mut after_1c = Vec::with_capacity(after_1b.len());
     for item in after_1b {
-        if item.finalized {
+        // A bare numeral kept beside its 189-193 change (188) is not a noun, so 183-185 do not apply.
+        let natural_numeral = item.state.optional_variant
+            && tables::in_closed_class("cardinal_numerals_1_to_10", &item.state.left);
+        if item.finalized || natural_numeral {
             after_1c.push(item);
         } else {
             let states = apply_stage_1c_all(item.state, context);
@@ -111,60 +114,34 @@ pub(crate) fn stage_1_might_apply_and_track(
         }
     }
 
-    if first == second
-        && matches!(
-            first,
-            "ஒன்று"
-                | "இரண்டு"
-                | "மூன்று"
-                | "நான்கு"
-                | "ஐந்து"
-                | "ஆறு"
-                | "ஏழு"
-                | "எட்டு"
-                | "ஒன்பது"
-                | "பத்து"
-        )
-    {
+    let is_cardinal = tables::in_closed_class("cardinal_numerals_1_to_10", first);
+    if first == second && is_cardinal {
         track.needs_vetrumai = true;
         return true;
     }
 
-    if matches!(
-        first,
-        "ஒன்று"
-            | "இரண்டு"
-            | "மூன்று"
-            | "நான்கு"
-            | "ஐந்து"
-            | "ஆறு"
-            | "ஏழு"
-            | "எட்டு"
-            | "ஒன்பது"
-            | "ஒன்பஃது"
-            | "பத்து"
-            | "தெங்கு"
-            | "வாழிய"
-            | "சாவ"
-            | "பல"
-            | "சில"
-            | "நிலா"
-            | "சுறா"
-            | "கனா"
-            | "இரா"
-            | "புறா"
-            | "விழா"
-            | "அன்றி"
-            | "இன்றி"
-            | "அது"
-            | "நாழி"
-            | "உரி"
-            | "ஆ"
-            | "ஆப்பி"
-            | "பனை"
-            | "அகம்"
-            | "இல்"
-    ) {
+    if is_cardinal
+        || tables::in_closed_class("short_aa_172_stems", first)
+        || matches!(
+            first,
+            "ஒன்பஃது"
+                | "தெங்கு"
+                | "வாழிய"
+                | "சாவ"
+                | "பல"
+                | "சில"
+                | "அன்றி"
+                | "இன்றி"
+                | "அது"
+                | "நாழி"
+                | "உரி"
+                | "ஆ"
+                | "ஆப்பி"
+                | "பனை"
+                | "அகம்"
+                | "இல்"
+        )
+    {
         if first == "ஆறு" {
             let r_vowel = fast_first_unit_nfc(second).is_some_and(fast_is_independent_uyir_nfc);
             if !r_vowel {
@@ -219,15 +196,7 @@ pub(crate) fn stage_1_might_apply_and_track(
                 return true;
             }
         }
-        if matches!(
-            (first, second),
-            ("பண்டு", "காலம்")
-                | ("இன்று", "நாள்")
-                | ("இன்று", "நலம்")
-                | ("அன்று", "கூலி")
-                | ("நேற்று", "பொழுது")
-                | ("நேற்று", "கூலி")
-        ) {
+        if tables::is_attested_pair("kurriyalugaram_ai_partners", first, second) {
             return true;
         }
         if (first.ends_with("டு") || first.ends_with("று"))
@@ -773,27 +742,18 @@ fn try_numerals_inner(
 
     // Priority 5: Sutra 197 — `பத்து` / `ஒன்பது` + `{1..10, ஆயிரம், கோடி, கழஞ்சு, கலம், கலன், தூணி, குறுணி, மடங்கு}`.
     if matches!(l, "பத்து" | "ஒன்பது") {
-        let is_197_target = matches!(
-            r,
-            "ஒன்று"
-                | "இரண்டு"
-                | "மூன்று"
-                | "நான்கு"
-                | "ஐந்து"
-                | "ஆறு"
-                | "ஏழு"
-                | "எட்டு"
-                | "ஒன்பது"
-                | "பத்து"
-                | "ஆயிரம்"
-                | "கோடி"
-                | "கழஞ்சு"
-                | "கலம்"
-                | "கலன்"
-                | "தூணி"
-                | "குறுணி"
-                | "மடங்கு"
-        );
+        let is_197_target = tables::in_closed_class("cardinal_numerals_1_to_10", r)
+            || matches!(
+                r,
+                "ஆயிரம்"
+                    | "கோடி"
+                    | "கழஞ்சு"
+                    | "கலம்"
+                    | "கலன்"
+                    | "தூணி"
+                    | "குறுணி"
+                    | "மடங்கு"
+            );
         if is_197_target {
             let (in_stem, irru_stem) = if l == "பத்து" {
                 ("பதின்", "பதிற்று")
@@ -844,19 +804,7 @@ fn try_numerals_inner(
                 return Some(vec![irru]);
             }
             // Viruttiyurai fn. 191: `-இன்` does NOT attach to `ஒன்பது` before 1..9 either (`ஒன்பதிற்றொன்று`, `ஒன்பதிற்றிரண்டு`).
-            if l == "ஒன்பது"
-                && matches!(
-                    r,
-                    "ஒன்று"
-                        | "இரண்டு"
-                        | "மூன்று"
-                        | "நான்கு"
-                        | "ஐந்து"
-                        | "ஆறு"
-                        | "ஏழு"
-                        | "எட்டு"
-                        | "ஒன்பது"
-                )
+            if l == "ஒன்பது" && tables::in_closed_class("cardinal_numerals_1_to_10", r)
             {
                 let mut irru = make_197(irru_stem, false, 20);
                 irru.state.flags.force_165 = true;
@@ -941,23 +889,43 @@ fn try_numerals_inner(
     }
 
     // Priority 7: Sutras 188-193 — Base numerals `1..8` before other words (when `NumberWord` or `Panputhogai` or standard numeral-measure/number compounds).
-    let is_num_1_to_8 = matches!(
-        l,
-        "ஒன்று"
-            | "இரண்டு"
-            | "மூன்று"
-            | "நான்கு"
-            | "ஐந்து"
-            | "ஆறு"
-            | "ஏழு"
-            | "எட்டு"
-    );
-    if !is_num_1_to_8 {
-        return None;
-    }
-
+    // 188 scopes the changes to numeral compounds, so a declared non-compound relation keeps the numeral.
+    // (`ஏழு` before a vowel only elides its `உ`, which 188 leaves to 164 in every relation.)
     let r_first = fast_first_unit_nfc(r).unwrap_or("");
     let r_vowel = fast_is_independent_uyir_nfc(r_first);
+    if !tables::in_closed_class("cardinal_numerals_1_to_10", l)
+        || !(l == "ஏழு" && r_vowel)
+            && matches!(
+                context.subtype,
+                Some(
+                    ContextSubtype::Ezhuvai
+                        | ContextSubtype::Vili
+                        | ContextSubtype::Peyarecham
+                        | ContextSubtype::Vinaiyecham
+                        | ContextSubtype::VinaiMutru
+                        | ContextSubtype::KurippuVinaiMutru
+                        | ContextSubtype::Idaiccol
+                        | ContextSubtype::Uriccol
+                        | ContextSubtype::Adukkuthodar
+                        | ContextSubtype::Ummaithogai
+                        | ContextSubtype::Imperative
+                        | ContextSubtype::SecondPersonVerb
+                        | ContextSubtype::Viyankol
+                )
+            )
+    {
+        return None;
+    }
+    // Sutra 188 (viruttiyurai_pno=251-252, kandigai=188) keeps the unmodified numeral available
+    // (`மூன்று படி`, `எட்டுக் கோடி`); the general vowel-final rules join it.
+    let with_natural = |mut changed: Vec<Stage1Output>| {
+        let mut natural = state.clone();
+        natural.optional_variant = true;
+        natural.priority_rank = 60;
+        changed.push(Stage1Output::pending(natural));
+        Some(changed)
+    };
+
     let r_mei = fast_unit_mei_nfc(r_first);
 
     match l {
@@ -989,11 +957,16 @@ fn try_numerals_inner(
                         after: format!("{v_short} + {r}"),
                     });
                     alt.left = v_short.to_owned();
+                    // 189 attests the single consonant (`ஒராயிரம்`, `இராயிரம்`), so 205 must not double it.
+                    alt.flags.suppress_205 = true;
                     alt.optional_variant = true;
                     alt.priority_rank = 40;
-                    return Some(vec![Stage1Output::pending(s), Stage1Output::pending(alt)]);
+                    return with_natural(vec![
+                        Stage1Output::pending(s),
+                        Stage1Output::pending(alt),
+                    ]);
                 }
-                return Some(vec![Stage1Output::pending(s)]);
+                return with_natural(vec![Stage1Output::pending(s)]);
             }
             let mut s = state.clone();
             s.steps.push(DerivationStep {
@@ -1007,7 +980,7 @@ fn try_numerals_inner(
             s.left = c_stem.to_owned();
             // Sutra 179 blocks 165 doubling on `ஒரு/இரு/அறு/எழு`.
             s.flags.block_165 = true;
-            return Some(vec![Stage1Output::pending(s)]);
+            return with_natural(vec![Stage1Output::pending(s)]);
         }
         "மூன்று" => {
             if r_vowel {
@@ -1021,7 +994,7 @@ fn try_numerals_inner(
                     after: format!("மூ + {r}"),
                 });
                 s.left = "மூ".to_owned();
-                return Some(vec![Stage1Output::pending(s)]);
+                return with_natural(vec![Stage1Output::pending(s)]);
             }
             if let Some(rm) = r_mei {
                 let gem = if rm == "ய்" { "வ்" } else { rm };
@@ -1036,7 +1009,7 @@ fn try_numerals_inner(
                     before: format!("{l} + {r}"),
                     after: surf,
                 });
-                return Some(vec![Stage1Output::done(s)]);
+                return with_natural(vec![Stage1Output::done(s)]);
             }
         }
         "நான்கு" => {
@@ -1089,9 +1062,9 @@ fn try_numerals_inner(
                         last.after = s.left.clone();
                     }
                 }
-                return Some(vec![Stage1Output::done(s)]);
+                return with_natural(vec![Stage1Output::done(s)]);
             }
-            return Some(vec![Stage1Output::pending(s)]);
+            return with_natural(vec![Stage1Output::pending(s)]);
         }
         "ஐந்து" => {
             if r_vowel || matches!(r_mei, Some("ய்" | "வ்")) {
@@ -1106,16 +1079,14 @@ fn try_numerals_inner(
                 });
                 s.left = "ஐ".to_owned();
                 s.flags.block_165 = true;
-                return Some(vec![Stage1Output::pending(s)]);
+                return with_natural(vec![Stage1Output::pending(s)]);
             }
-            if let Some(rm) = r_mei {
-                let coda = if let Some(n) = homorganic_nasal(rm) {
-                    n
-                } else if matches!(rm, "ஞ்" | "ந்" | "ம்") {
-                    rm
-                } else {
-                    "ந்"
-                };
+            // 192 names no other initials (`ர`, `ல`, loan consonants): those keep the numeral.
+            let coda = r_mei.and_then(|rm| match rm {
+                "ஞ்" | "ந்" | "ம்" => Some(rm),
+                _ => homorganic_nasal(rm),
+            });
+            if let Some(coda) = coda {
                 let mut s = state.clone();
                 let surf = format!("ஐ{coda}{r}");
                 s.left = surf.clone();
@@ -1127,7 +1098,7 @@ fn try_numerals_inner(
                     before: format!("{l} + {r}"),
                     after: surf,
                 });
-                return Some(vec![Stage1Output::done(s)]);
+                return with_natural(vec![Stage1Output::done(s)]);
             }
         }
         "ஆறு" if !r_vowel => {
@@ -1172,7 +1143,7 @@ fn try_numerals_inner(
             s_num.left = "அறு".to_owned();
             s_num.flags.block_165 = true;
             if is_clear_number {
-                return Some(vec![Stage1Output::pending(s_num)]);
+                return with_natural(vec![Stage1Output::pending(s_num)]);
             }
             // Ambiguous (`ஆறு + நீர்` "river" vs "6"): let Stage 1C run for river noun AND emit labeled `number_word` alternative.
             s_num.required_context = Some("number_word".to_owned());
@@ -1201,10 +1172,12 @@ fn try_numerals_inner(
                 after: format!("{stem} + {r}"),
             });
             s.left = stem.to_owned();
-            if !r_vowel {
-                s.flags.block_165 = true;
+            if r_vowel {
+                // `ஏழாயிரம்` is already the unmodified numeral with `உ` elided (164).
+                return Some(vec![Stage1Output::pending(s)]);
             }
-            return Some(vec![Stage1Output::pending(s)]);
+            s.flags.block_165 = true;
+            return with_natural(vec![Stage1Output::pending(s)]);
         }
         "எட்டு" => {
             let mut s = state.clone();
@@ -1218,7 +1191,7 @@ fn try_numerals_inner(
             });
             s.left = "எண்".to_owned();
             s.flags.block_209_stop = true;
-            return Some(vec![Stage1Output::pending(s)]);
+            return with_natural(vec![Stage1Output::pending(s)]);
         }
         _ => {}
     }
@@ -1536,16 +1509,8 @@ fn try_named_stems_stage_1b(
 
     // Sutra 172: Short-syllable `ஆ`-final nouns (`நிலா, சுறா, கனா, இரா, புறா, விழா`):
     // prose optional `+ வு` (`நிலவு`), verse-only short `அ` (`நில`, gated on `context.poetic`).
-    if !tables::is_overt_case_suffix(r) && matches!(l, "நிலா" | "சுறா" | "கனா" | "இரா" | "புறா" | "விழா")
-    {
-        let short = match l {
-            "நிலா" => "நில",
-            "சுறா" => "சுற",
-            "கனா" => "கன",
-            "இரா" => "இர",
-            "புறா" => "புற",
-            _ => "விழ",
-        };
+    if !tables::is_overt_case_suffix(r) && tables::in_closed_class("short_aa_172_stems", l) {
+        let short = l.strip_suffix('\u{0BBE}').unwrap_or(l);
         let mut s_nat = state.clone();
         s_nat.priority_rank = 20;
 
@@ -1879,15 +1844,7 @@ fn apply_stage_1c_all(state: BoundaryState, context: &PunarchiContext) -> Vec<Bo
     }
 
     // Sutra 185: `ஐ` increment on `பண்டு/இன்று/அன்று/நேற்று` when `right` is a noun (`காலம்/நாள்/கூலி/நலம்/பொழுது`).
-    if matches!(
-        (state.left.as_str(), state.right.as_str()),
-        ("பண்டு", "காலம்")
-            | ("இன்று", "நாள்")
-            | ("இன்று", "நலம்")
-            | ("அன்று", "கூலி")
-            | ("நேற்று", "பொழுது")
-            | ("நேற்று", "கூலி")
-    ) {
+    if tables::is_attested_pair("kurriyalugaram_ai_partners", &state.left, &state.right) {
         if let Some(forms) = tables::oblique_forms("kurriyalugaram_ai_stems", &state.left) {
             if let Some(&ai_stem) = forms.first() {
                 let mut s = state;

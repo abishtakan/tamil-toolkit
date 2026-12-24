@@ -83,7 +83,8 @@ Response:
   "pos": "noun",
   "stem_source": "lexicon_verified",
   "stripped_suffixes": ["உம்", "இல்", "கள்"],
-  "changed": true
+  "changed": true,
+  "truncated": false
 }
 ```
 
@@ -186,6 +187,7 @@ Response:
   "profile": "senthamizh-v1",
   "surface": "மரங்களிலும்",
   "alternatives": [],
+  "truncated": false,
   "segments": [
     { "slot": "pakuti", "underlying": "மரம்", "surface": "மரங்", "gloss": "stem_m_to_ng", "start_byte": 0, "end_byte": 12, "start_unit": 0, "end_unit": 3, "fused_left": false, "fused_right": false },
     { "slot": "plural", "underlying": "கள்", "surface": "களி", "gloss": "plural", "start_byte": 12, "end_byte": 21, "start_unit": 3, "end_unit": 5, "fused_left": false, "fused_right": true },

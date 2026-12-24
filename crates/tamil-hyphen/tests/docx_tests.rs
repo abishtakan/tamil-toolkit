@@ -1,5 +1,9 @@
+use std::fs;
 use std::io::{Cursor, Read, Write};
-use tamil_hyphen::docx::{is_prose_xml_part, process_docx_bytes, process_xml_text};
+use std::path::{Path, PathBuf};
+use tamil_hyphen::docx::{
+    is_prose_xml_part, process_docx_bytes, process_docx_file, process_xml_text,
+};
 use tamil_hyphen::types::DocxStats;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -239,4 +243,152 @@ fn test_process_docx_bytes_roundtrip_and_stats() {
         .read_to_string(&mut doc2)
         .unwrap();
     assert_eq!(doc_xml, doc2);
+}
+
+fn docx(document_xml: &str) -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    writer
+        .start_file("word/document.xml", SimpleFileOptions::default())
+        .unwrap();
+    writer.write_all(document_xml.as_bytes()).unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
+/// An empty folder under Cargo's own scratch directory.
+fn work_dir(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+const BODY: &str =
+    "<w:document><w:body><w:p><w:r><w:t>பல்கலைக்கழகம்</w:t></w:r></w:p></w:body></w:document>";
+
+#[test]
+fn author_hyphens_and_links_in_runs_are_preserved() {
+    let xml = "<w:t>தமிழ்\u{00AD}நாடு https://ta.wikipedia.org/wiki/பல்கலைக்கழகம்</w:t>";
+    let mut stats = DocxStats::default();
+    assert_eq!(process_xml_text(xml, None, &mut stats).unwrap(), xml);
+    assert_eq!(stats.soft_hyphens_inserted, 0);
+}
+
+/// Each unclosed run once searched the rest of the part again for its closing tag.
+#[test]
+fn unclosed_runs_take_linear_time() {
+    let xml = "<w:t>".repeat(400_000);
+    let started = std::time::Instant::now();
+    let mut stats = DocxStats::default();
+    assert_eq!(process_xml_text(&xml, None, &mut stats).unwrap(), xml);
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+}
+
+/// The size in a ZIP header is only a claim. This archive claims 2^44 bytes and holds 13, and
+/// reserving what it claimed aborted the process.
+#[test]
+fn a_false_declared_size_is_an_error() {
+    let honest = docx("<w:t>abc</w:t>");
+    let central = honest
+        .windows(4)
+        .position(|bytes| bytes == b"PK\x01\x02")
+        .unwrap();
+    let end = honest
+        .windows(4)
+        .position(|bytes| bytes == b"PK\x05\x06")
+        .unwrap();
+    let mut extra = vec![0x01, 0x00, 0x08, 0x00];
+    extra.extend((1u64 << 44).to_le_bytes());
+
+    let mut entry = honest[central..end].to_vec();
+    entry[24..28].copy_from_slice(&u32::MAX.to_le_bytes());
+    let name_end = 46 + usize::from(u16::from_le_bytes([entry[28], entry[29]]));
+    entry[30..32].copy_from_slice(&(extra.len() as u16).to_le_bytes());
+    entry.truncate(name_end);
+    entry.extend(extra);
+
+    let mut tail = honest[end..].to_vec();
+    tail[12..16].copy_from_slice(&(entry.len() as u32).to_le_bytes());
+    let forged = [&honest[..central], &entry, &tail].concat();
+
+    let error = process_docx_bytes(&forged, None).unwrap_err().to_string();
+    assert!(error.contains("word/document.xml"), "{error}");
+}
+
+#[test]
+fn in_place_update_leaves_neighbouring_files_alone() {
+    let dir = work_dir("in_place");
+    let path = dir.join("book.docx");
+    fs::write(&path, docx(BODY)).unwrap();
+    fs::write(dir.join("book.docx.tmp"), "someone else's file").unwrap();
+
+    process_docx_file(&path, &path, None).unwrap();
+
+    assert_eq!(names(&dir), ["book.docx", "book.docx.tmp"]);
+    assert_eq!(
+        fs::read_to_string(dir.join("book.docx.tmp")).unwrap(),
+        "someone else's file"
+    );
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        process_docx_bytes(&docx(BODY), None).unwrap().0
+    );
+}
+
+/// A hard link shows how the output was written: overwriting in place would change it too.
+#[test]
+fn an_existing_output_is_replaced_not_overwritten() {
+    let dir = work_dir("other_spelling");
+    let path = dir.join("book.docx");
+    let original = docx(BODY);
+    fs::write(&path, &original).unwrap();
+    fs::hard_link(&path, dir.join("linked.docx")).unwrap();
+
+    let same_file = dir.join("..").join("other_spelling").join("book.docx");
+    process_docx_file(&path, same_file, None).unwrap();
+
+    assert_ne!(fs::read(&path).unwrap(), original);
+    assert_eq!(fs::read(dir.join("linked.docx")).unwrap(), original);
+    assert_eq!(names(&dir), ["book.docx", "linked.docx"]);
+}
+
+#[test]
+fn failed_writes_leave_nothing_behind() {
+    let dir = work_dir("failed_write");
+    let path = dir.join("book.docx");
+    fs::write(&path, docx(BODY)).unwrap();
+
+    // A folder is in the way of the output.
+    fs::create_dir(dir.join("taken.docx")).unwrap();
+    assert!(process_docx_file(&path, dir.join("taken.docx"), None).is_err());
+
+    // The output is read-only.
+    let locked = dir.join("locked.docx");
+    fs::write(&locked, "keep").unwrap();
+    let writable = fs::metadata(&locked).unwrap().permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(&locked, read_only).unwrap();
+    assert!(process_docx_file(&path, &locked, None).is_err());
+    fs::set_permissions(&locked, writable).unwrap();
+    assert_eq!(fs::read_to_string(&locked).unwrap(), "keep");
+
+    assert_eq!(names(&dir), ["book.docx", "locked.docx", "taken.docx"]);
+}
+
+#[test]
+fn missing_output_folders_are_created() {
+    let dir = work_dir("new_folder");
+    let path = dir.join("book.docx");
+    fs::write(&path, docx(BODY)).unwrap();
+    process_docx_file(&path, dir.join("a/b/out.docx"), None).unwrap();
+    assert_eq!(names(&dir.join("a/b")), ["out.docx"]);
 }

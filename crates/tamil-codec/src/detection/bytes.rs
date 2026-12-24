@@ -3,23 +3,49 @@
 
 use super::{
     signatures::{
-        bamini_signature_score, english_word_density, native_utf8_tamil_ratio,
-        tamil_orthographic_quality,
+        bamini_signature_score, contains_tamil, english_word_density, tamil_orthographic_quality,
+        whole_words, TamilEvidence,
     },
-    DetectionResult, EncodingCandidate, MAX_SAMPLE_BYTES,
+    DetectionResult, EncodingCandidate, MAX_SAMPLE_BYTES, NO_TAMIL,
 };
 use crate::{
     anjal_bytes_to_unicode, bamini_to_unicode, tab_bytes_to_unicode, tam_bytes_to_unicode,
     tscii_bytes_to_unicode, ErrorPolicy,
 };
 
+const BYTE_PROFILES: [&str; 6] = [
+    "utf-8",
+    "tscii-1.7-v1",
+    "tab-v1",
+    "tam-v1",
+    "anjal-v1",
+    "bamini-v1",
+];
+
+/// The sample as text when it holds valid multibyte UTF-8. An incomplete last character
+/// comes from cutting the sample or from a partial read, and does not count against it.
+fn multibyte_utf8(sample: &[u8]) -> Option<&str> {
+    let text = match std::str::from_utf8(sample) {
+        Ok(text) => text,
+        Err(error) if error.error_len().is_none() => {
+            std::str::from_utf8(&sample[..error.valid_up_to()]).ok()?
+        }
+        Err(_) => return None,
+    };
+    (!text.is_ascii()).then_some(text)
+}
+
+/// Orthographic quality of a legacy decoding, or zero unless it reads as Tamil words.
+fn decoded_quality(decoded: Result<String, String>) -> f64 {
+    match decoded {
+        Ok(text) if TamilEvidence::of(&text).is_tamil() => tamil_orthographic_quality(&text),
+        _ => 0.0,
+    }
+}
+
 /// Detects 8-bit encodings (Bamini, TSCII, TAB, TAM, Anjal, and native UTF-8) from raw bytes.
 pub fn detect_8bit_encoding(input: &[u8]) -> DetectionResult {
-    let sample = if input.len() > MAX_SAMPLE_BYTES {
-        &input[..MAX_SAMPLE_BYTES]
-    } else {
-        input
-    };
+    let sample = whole_words(input, MAX_SAMPLE_BYTES, b' ');
 
     if sample.is_empty() {
         return DetectionResult::uncertain("empty input", Vec::new());
@@ -30,41 +56,22 @@ pub fn detect_8bit_encoding(input: &[u8]) -> DetectionResult {
         return DetectionResult::uncertain("insufficient input length", Vec::new());
     }
 
-    // 1. Check for native UTF-8 Tamil text
-    let utf8_ratio = native_utf8_tamil_ratio(sample);
-    if utf8_ratio > 0.05 {
-        if let Ok(s) = std::str::from_utf8(sample) {
-            let quality = tamil_orthographic_quality(s);
-            if quality >= 0.80 {
-                let candidates = vec![
-                    EncodingCandidate {
-                        encoding: "utf-8".into(),
-                        confidence: 1.0,
-                    },
-                    EncodingCandidate {
-                        encoding: "tscii-1.7-v1".into(),
-                        confidence: 0.0,
-                    },
-                    EncodingCandidate {
-                        encoding: "tab-v1".into(),
-                        confidence: 0.0,
-                    },
-                    EncodingCandidate {
-                        encoding: "tam-v1".into(),
-                        confidence: 0.0,
-                    },
-                    EncodingCandidate {
-                        encoding: "anjal-v1".into(),
-                        confidence: 0.0,
-                    },
-                    EncodingCandidate {
-                        encoding: "bamini-v1".into(),
-                        confidence: 0.0,
-                    },
-                ];
-                return DetectionResult::from_scored_candidates(candidates);
-            }
-        }
+    // 1. Multibyte text that is valid UTF-8 is UTF-8. Legacy byte runs almost never are,
+    //    so the 8-bit profiles do not get to compete for it.
+    if let Some(text) = multibyte_utf8(&input[..input.len().min(MAX_SAMPLE_BYTES)]) {
+        let is_tamil = contains_tamil(text);
+        let candidates = BYTE_PROFILES
+            .iter()
+            .map(|&encoding| EncodingCandidate {
+                encoding: encoding.into(),
+                confidence: f64::from(u8::from(is_tamil && encoding == "utf-8")),
+            })
+            .collect();
+        return if is_tamil {
+            DetectionResult::from_scored_candidates(candidates)
+        } else {
+            DetectionResult::uncertain(NO_TAMIL, candidates)
+        };
     }
 
     let mut candidates = Vec::with_capacity(6);
@@ -78,26 +85,17 @@ pub fn detect_8bit_encoding(input: &[u8]) -> DetectionResult {
     // 2. Score high-byte standards if non-ASCII bytes exist
     if high_bytes_count > 0 {
         // TSCII 1.7
-        let tscii_score = match tscii_bytes_to_unicode(sample) {
-            Ok(decoded) => tamil_orthographic_quality(&decoded),
-            Err(_) => 0.0,
-        };
+        let tscii_score = decoded_quality(tscii_bytes_to_unicode(sample));
         candidates.push(EncodingCandidate {
             encoding: "tscii-1.7-v1".into(),
             confidence: tscii_score,
         });
 
         // TAB
-        let mut tab_score = match tab_bytes_to_unicode(sample) {
-            Ok(decoded) => tamil_orthographic_quality(&decoded),
-            Err(_) => 0.0,
-        };
+        let mut tab_score = decoded_quality(tab_bytes_to_unicode(sample));
 
         // TAM
-        let mut tam_score = match tam_bytes_to_unicode(sample) {
-            Ok(decoded) => tamil_orthographic_quality(&decoded),
-            Err(_) => 0.0,
-        };
+        let mut tam_score = decoded_quality(tam_bytes_to_unicode(sample));
 
         // Disambiguate TAB (bilingual decomposed high-bytes) vs TAM (monolingual precomposed)
         if tab_score > 0.60 && tam_score > 0.60 {
@@ -125,10 +123,7 @@ pub fn detect_8bit_encoding(input: &[u8]) -> DetectionResult {
         });
 
         // Anjal
-        let anjal_score = match anjal_bytes_to_unicode(sample) {
-            Ok(decoded) => tamil_orthographic_quality(&decoded),
-            Err(_) => 0.0,
-        };
+        let anjal_score = decoded_quality(anjal_bytes_to_unicode(sample));
         candidates.push(EncodingCandidate {
             encoding: "anjal-v1".into(),
             confidence: anjal_score,
@@ -159,16 +154,11 @@ pub fn detect_8bit_encoding(input: &[u8]) -> DetectionResult {
     let bamini_conf = if eng_density >= 0.10 || bamini_sig < 0.04 {
         0.0
     } else if let Ok(s) = std::str::from_utf8(sample) {
-        match bamini_to_unicode(s, ErrorPolicy::Strict) {
-            Ok(decoded) => {
-                let quality = tamil_orthographic_quality(&decoded);
-                if quality >= 0.80 {
-                    ((quality * 0.7 + bamini_sig * 0.3) * (1.0 - eng_density * 2.0)).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                }
-            }
-            Err(_) => 0.0,
+        let quality = decoded_quality(bamini_to_unicode(s, ErrorPolicy::Strict));
+        if quality >= 0.80 {
+            ((quality * 0.7 + bamini_sig * 0.3) * (1.0 - eng_density * 2.0)).clamp(0.0, 1.0)
+        } else {
+            0.0
         }
     } else {
         0.0
@@ -182,9 +172,9 @@ pub fn detect_8bit_encoding(input: &[u8]) -> DetectionResult {
     let result = DetectionResult::from_scored_candidates(candidates);
     if result.status == crate::detection::DetectionStatus::Uncertain
         && result.reason == Some("low confidence".into())
-        && (eng_density > 0.0 || (high_bytes_count == 0 && utf8_ratio == 0.0))
+        && (eng_density > 0.0 || high_bytes_count == 0 || result.confidence == 0.0)
     {
-        return DetectionResult::uncertain("no legacy tamil patterns detected", result.candidates);
+        return DetectionResult::uncertain(NO_TAMIL, result.candidates);
     }
     result
 }

@@ -1,6 +1,5 @@
-use std::fs::File;
-use std::io::Write;
-use std::path::PathBuf;
+use std::fs;
+use std::path::Path;
 use tamil_hyphen::{
     hyphenate_text, hyphenate_word, hyphenation_points, wrap_text, HyphenationConfig,
 };
@@ -433,34 +432,182 @@ fn generate_golden_suite() {
         });
     }
 
-    assert!(
-        rows.len() >= 120,
-        "Must have at least 120 vectors, got {}",
-        rows.len()
+    // 11. Author soft hyphens, links, and repeated breaks. Expected values follow from the cited
+    // rules and are written out, not computed.
+    let author = "specs/009-tamil-hyphen/spec.md FR-008";
+    let links =
+        "specs/009-tamil-hyphen/spec.md FR-007; specs/010-playground-hyphenation/spec.md US2";
+    let wrap = "specs/009-tamil-hyphen/spec.md FR-007; docs/specs/hyphen-v0.1.md section 3";
+    let class_ba = "specs/009-tamil-hyphen/spec.md FR-008; UAX #14 class BA (U+00AD)";
+    let text_rows = [
+        ("தமிழ்\u{00AD}நாடு", "\u{00AD}", "தமிழ்\u{00AD}நாடு", author),
+        (
+            "பல்\u{00AD}கலைக்கழகம்",
+            "\u{00AD}",
+            "பல்\u{00AD}கலைக்\u{00AD}கழகம்",
+            author,
+        ),
+        (
+            "பல்கலைக்\u{00AD}கழகம்",
+            "\u{00AD}",
+            "பல்கலைக்\u{00AD}கழகம்",
+            author,
+        ),
+        (
+            "பல்\u{00AD}கலைக்கழகம்",
+            "-",
+            "பல்\u{00AD}கலைக்-கழகம்",
+            author,
+        ),
+        (
+            "co\u{00AD}operate பல்கலைக்கழகம்",
+            "\u{00AD}",
+            "co\u{00AD}operate பல்கலைக்\u{00AD}கழகம்",
+            author,
+        ),
+        (
+            "https://ta.wikipedia.org/wiki/பல்கலைக்கழகம்",
+            "\u{00AD}",
+            "https://ta.wikipedia.org/wiki/பல்கலைக்கழகம்",
+            links,
+        ),
+        (
+            "பல்கலைக்கழகம்@example.org பல்கலைக்கழகம்",
+            "\u{00AD}",
+            "பல்கலைக்கழகம்@example.org பல்கலைக்\u{00AD}கழகம்",
+            links,
+        ),
+    ]
+    .map(|(text, delimiter, expected, source)| {
+        let config = HyphenationConfig {
+            delimiter: delimiter.to_string(),
+            ..HyphenationConfig::default()
+        };
+        assert_eq!(hyphenate_text(text, Some(&config)).unwrap(), expected);
+        (
+            "hyphenate_text",
+            serde_json::json!({"text": text, "delimiter": delimiter, "left_min": 3, "right_min": 3}),
+            serde_json::json!(expected),
+            source,
+        )
+    });
+    let wrap_rows = [
+        (
+            "பல்கலைக்கழகங்களுக்கிடையேயான",
+            8,
+            vec!["பல்கலைக்-", "கழகங்களுக்-", "கிடையேயான"],
+            1,
+            wrap,
+        ),
+        ("இந்த பல்கலைக்கழகம்", 7, vec!["இந்த", "பல்கலைக்-", "கழகம்"], 1, wrap),
+        (
+            "https://ta.wikipedia.org/wiki/பல்கலைக்கழகம்",
+            20,
+            vec!["https://ta.wikipedia.org/wiki/பல்கலைக்கழகம்"],
+            0,
+            links,
+        ),
+        (
+            "தமிழ்\u{00AD}நாடு",
+            5,
+            vec!["தமிழ்\u{00AD}-", "நாடு"],
+            1,
+            class_ba,
+        ),
+    ]
+    .map(|(text, width, lines, broken, source)| {
+        let actual = wrap_text(text, width, None).unwrap();
+        assert_eq!(
+            (actual.lines, actual.broken_words_count),
+            (lines.iter().map(|line| line.to_string()).collect(), broken)
+        );
+        (
+            "wrap_text",
+            serde_json::json!({
+                "text": text, "max_width": width, "delimiter": "-", "left_min": 3, "right_min": 3
+            }),
+            serde_json::json!({"lines": lines, "broken_words_count": broken}),
+            source,
+        )
+    });
+    let other_script = (
+        "hyphenate_word",
+        serde_json::json!({"word": "co\u{00AD}operate", "delimiter": "-", "left_min": 3, "right_min": 3}),
+        serde_json::json!({
+            "original": "co\u{00AD}operate",
+            "hyphenated": "co\u{00AD}operate",
+            "segments": ["co\u{00AD}operate"],
+            "points": []
+        }),
+        "docs/specs/hyphen-v0.1.md section 3, step 1",
     );
-
-    // Write to tests/golden/hyphen_syllable.jsonl with proper Unicode escaping
-    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf();
-    let golden_path = repo_root
-        .join("tests")
-        .join("golden")
-        .join("hyphen_syllable.jsonl");
-
-    let mut file = File::create(&golden_path).expect("Failed to create hyphen_syllable.jsonl");
-    for row in &rows {
-        let json_str = serde_json::to_string(row).unwrap();
-        let escaped = escape_ascii(&json_str);
-        writeln!(file, "{}", escaped).expect("Failed to write line");
+    // Omitted options take the defaults: 3/3 margins, so this five-letter word stays whole.
+    let word = "தமிழ்நாடு";
+    let whole = hyphenate_word(word, None).unwrap();
+    assert_eq!(whole.hyphenated, word);
+    let defaults = [
+        (
+            "hyphenate_word",
+            serde_json::json!({"word": word}),
+            serde_json::json!({"original": word, "hyphenated": word, "segments": [word], "points": []}),
+        ),
+        (
+            "hyphenation_points",
+            serde_json::json!({"word": word}),
+            serde_json::json!([]),
+        ),
+        (
+            "hyphenate_text",
+            serde_json::json!({"text": word}),
+            serde_json::json!(word),
+        ),
+        (
+            "wrap_text",
+            serde_json::json!({"text": word, "max_width": 4}),
+            serde_json::json!({"lines": [word], "broken_words_count": 0}),
+        ),
+    ]
+    .map(|(op, input, expected)| (op, input, expected, "docs/specs/hyphen-v0.1.md section 2"));
+    for (op, input, expected, source) in text_rows
+        .into_iter()
+        .chain(wrap_rows)
+        .chain([other_script])
+        .chain(defaults)
+    {
+        let tag = if input.get("left_min").is_some() {
+            "preservation"
+        } else {
+            "defaults"
+        };
+        rows.push(GoldenVector {
+            id: format!("hyphen_{counter:03}"),
+            op: op.to_string(),
+            input,
+            expected: Some(expected),
+            expected_error: None,
+            dialect: "COMMON".to_string(),
+            region: None,
+            tags: vec![tag.to_string()],
+            source: source.to_string(),
+        });
+        counter += 1;
     }
 
-    println!(
-        "Successfully generated {} golden vectors to {:?}",
-        rows.len(),
-        golden_path
-    );
+    let rendered: String = rows
+        .iter()
+        .map(|row| escape_ascii(&serde_json::to_string(row).unwrap()) + "\n")
+        .collect();
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden/hyphen_syllable.jsonl");
+
+    // A test run must never change what it is checked against. Rewriting is a deliberate step:
+    // set TAMIL_GOLDEN_WRITE=1 and review the diff.
+    if std::env::var_os("TAMIL_GOLDEN_WRITE").is_some() {
+        fs::write(&path, &rendered).expect("write hyphen_syllable.jsonl");
+    }
+    let golden = fs::read_to_string(&path).expect("read hyphen_syllable.jsonl");
+    for (actual, expected) in rendered.lines().zip(golden.lines()) {
+        assert_eq!(actual, expected);
+    }
+    assert_eq!(rendered.lines().count(), golden.lines().count());
 }

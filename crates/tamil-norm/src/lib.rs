@@ -14,3 +14,8 @@ pub use types::{FoldingProfile, RepairDiagnostics, RepairOptions, RepairResult};
 // Re-export engines
 pub use folding::fold_for_search;
 pub use repair::repair_tamil_text;
+
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

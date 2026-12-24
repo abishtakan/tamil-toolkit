@@ -6,7 +6,7 @@
 
 ## Summary
 
-Implement deterministic, rule-based Tamil syllable and orthographic boundary hyphenation in `crates/tamil-hyphen` (and expose via `crates/tamil-toolkit` and multi-runtime bindings). The engine identifies valid syllable boundaries (*Aksharas*), strictly prohibits *Mei* (`புள்ளி` consonants) or *Aytham* from starting a new line or segment, enforces configurable safe margins (`left_min = 2, right_min = 2` tailored Tamil letters by default), preserves invisible joiners (`ZWJ`/`ZWNJ`), and provides both word-level hyphenation, paragraph soft-hyphenation, and deterministic line wrapping.
+Implement deterministic, rule-based Tamil syllable and orthographic boundary hyphenation in `crates/tamil-hyphen` (and expose via `crates/tamil-toolkit` and multi-runtime bindings). The engine identifies valid syllable boundaries (*Aksharas*), strictly prohibits *Mei* (`புள்ளி` consonants) or *Aytham* from starting a new line or segment, enforces configurable safe margins (`left_min = 3, right_min = 3` tailored Tamil letters by default), preserves invisible joiners (`ZWJ`/`ZWNJ`), and provides both word-level hyphenation, paragraph soft-hyphenation, and deterministic line wrapping.
 
 ## Technical Context
 

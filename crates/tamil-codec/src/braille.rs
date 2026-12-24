@@ -22,6 +22,9 @@ mod tables {
 
 pub use tables::PROFILE as BRAILLE_PROFILE;
 
+/// The vowel every bare consonant carries; its dot-1 cell doubles as the separator.
+const INHERENT_VOWEL: char = '\u{0b85}';
+
 fn find_vowel_by_ind(ch: char) -> Option<char> {
     tables::VOWELS
         .iter()
@@ -54,6 +57,40 @@ fn find_consonant_by_cell(cell: char) -> Option<char> {
         .map(|c| c.unicode)
 }
 
+/// Writes what follows a consonant cell without pulli and returns the bytes consumed.
+/// A dependent sign is its vowel cell. A vowel letter needs dot 1 first, or its cell
+/// would read as the sign.
+fn encode_after_consonant(tail: &str, output: &mut String) -> usize {
+    let Some(next) = tail.chars().next() else {
+        return 0;
+    };
+    if let Some(cell) = find_vowel_by_dep(next) {
+        output.push(cell);
+        return next.len_utf8();
+    }
+    if find_vowel_by_ind(next).is_some() {
+        output.extend(find_vowel_by_ind(INHERENT_VOWEL));
+    }
+    0
+}
+
+/// Reads what follows a consonant cell and returns the cells consumed.
+fn decode_after_consonant(cells: &[char], output: &mut String) -> usize {
+    let Some(vowel) = cells.first().and_then(|&cell| find_vowel_by_cell(cell)) else {
+        return 0;
+    };
+    if let Some(sign) = vowel.dependent {
+        output.push(sign);
+        return 1;
+    }
+    // Dot 1 before another vowel cell is the separator, not a letter.
+    usize::from(
+        cells
+            .get(1)
+            .is_some_and(|&cell| find_vowel_by_cell(cell).is_some()),
+    )
+}
+
 /// Encode Tamil Unicode to Grade 1 Bharathi Tamil Braille (`U+2800..U+28FF`).
 pub fn unicode_to_braille(text: &str, errors: ErrorPolicy) -> Result<String, String> {
     let normalized = normalize_nfc(text);
@@ -71,33 +108,21 @@ pub fn unicode_to_braille(text: &str, errors: ErrorPolicy) -> Result<String, Str
         if tail.starts_with(tables::KSHA_UNICODE) {
             output.push(tables::KSHA_CELL);
             i += tables::KSHA_UNICODE.len();
-            if let Some(next_ch) = normalized[i..].chars().next() {
-                if let Some(vcell) = find_vowel_by_dep(next_ch) {
-                    output.push(vcell);
-                    i += next_ch.len_utf8();
-                }
-            }
+            i += encode_after_consonant(&normalized[i..], &mut output);
             continue;
         }
         let ch = tail.chars().next().expect("non-empty tail");
         let ch_len = ch.len_utf8();
         if let Some(ccell) = find_consonant_by_uni(ch) {
             i += ch_len;
-            if let Some(next_ch) = normalized[i..].chars().next() {
-                if next_ch == '\u{0bcd}' {
-                    output.push(tables::PULLI_CELL);
-                    output.push(ccell);
-                    i += next_ch.len_utf8();
-                    continue;
-                }
-                if let Some(vcell) = find_vowel_by_dep(next_ch) {
-                    output.push(ccell);
-                    output.push(vcell);
-                    i += next_ch.len_utf8();
-                    continue;
-                }
+            if normalized[i..].starts_with('\u{0bcd}') {
+                output.push(tables::PULLI_CELL);
+                output.push(ccell);
+                i += '\u{0bcd}'.len_utf8();
+                continue;
             }
             output.push(ccell);
+            i += encode_after_consonant(&normalized[i..], &mut output);
         } else if let Some(vcell) = find_vowel_by_ind(ch) {
             output.push(vcell);
             i += ch_len;
@@ -153,25 +178,11 @@ pub fn braille_to_unicode(text: &str, errors: ErrorPolicy) -> Result<String, Str
         } else if cell == tables::KSHA_CELL {
             output.push_str(tables::KSHA_UNICODE);
             idx += 1;
-            if let Some(&next) = chars.get(idx) {
-                if let Some(v) = find_vowel_by_cell(next) {
-                    if let Some(dep) = v.dependent {
-                        output.push(dep);
-                        idx += 1;
-                    }
-                }
-            }
+            idx += decode_after_consonant(&chars[idx..], &mut output);
         } else if let Some(cons) = find_consonant_by_cell(cell) {
             output.push(cons);
             idx += 1;
-            if let Some(&next) = chars.get(idx) {
-                if let Some(v) = find_vowel_by_cell(next) {
-                    if let Some(dep) = v.dependent {
-                        output.push(dep);
-                        idx += 1;
-                    }
-                }
-            }
+            idx += decode_after_consonant(&chars[idx..], &mut output);
         } else if let Some(v) = find_vowel_by_cell(cell) {
             output.push(v.independent);
             idx += 1;

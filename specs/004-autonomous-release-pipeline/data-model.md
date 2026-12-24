@@ -28,7 +28,10 @@ Represents the state machine of the release pipeline execution.
 [Initial / Dirty Check]
          │
          ▼
-[Preflight Passed] ──(prepare version)──► [Version Bumped]
+[Preflight Passed] ──(--dry-run: build HEAD)──► [Stopped]
+         │
+         ▼
+   (prepare version) ──────────────────────► [Version Bumped]
                                                   │
                                                   ▼
                                           [Commit & Push]
@@ -38,10 +41,9 @@ Represents the state machine of the release pipeline execution.
                                                   │
                                                   ▼
                                        [Artifact Build Verified]
-                                           │               │
-                            (if --dry-run) │               │ (normal)
-                                           ▼               ▼
-                                      [Stopped]    [Publish Triggered]
+                                                           │
+                                                           ▼
+                                                   [Publish Triggered] ◄── release-resume
                                                            │
                                                            ▼
                                                     [Publish Verified]

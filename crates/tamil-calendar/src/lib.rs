@@ -85,3 +85,8 @@ pub use solar_arithmetic::{
     vakya_add_solar_date, vakya_solar_year_info, CalendarSolarDate, CalendarSolarDateArithmetic,
     CalendarSolarMonth, CalendarSolarYearCycleInfo, CalendarSolarYearInfo,
 };
+
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

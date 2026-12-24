@@ -25,6 +25,8 @@ recorded in THIRD_PARTY_NOTICES.md:
   - ag-sanjjeev/app-tamil-fonts-unicode-converter (MIT)
   - Pakeetharan/unicode-bamini-converter (MIT)
 - TSCII mapping reference: mayooresan/Android-TamilUtil (MIT)
+- Tamil hyphenation patterns revise smc/hyphenation, Copyright (C) 2018 Santhosh
+  Thottingal (MIT)
 - Thirukanitham Drik astronomical calculations: `astro` 2.0.0 by Saurav
   Sachidanand (MIT)
 - City coordinates: GeoNames (CC BY 4.0)
@@ -36,7 +38,7 @@ recorded in THIRD_PARTY_NOTICES.md:
 - Transliteration and keyboard layout references: ISO 15919, University of
   Madras Tamil Lexicon, ITRANS, Harvard-Kyoto, TamilNet'99 (ELCOT), Anjal
   Phonetic, and Suratha Bamini (see docs/specs/translit-v0.1.md)
-- Weekday Latin transliterations: Vidya Mohan and Rajiv Ranjan, Basic Tamil
-  (2024), chapter 6.1 (CC BY-NC 4.0)
+- Tamil weekday names: Unicode CLDR 49 (Unicode-3.0); their Latin
+  transliterations are derived with this project's phonetic-v1 scheme
 - Historical Vakyakarana mathematical tables: Vakyakarana with Sundararaja's
   Laghuprakashika, eds. T. S. Kuppanna Sastri and K. V. Sarma (1962)

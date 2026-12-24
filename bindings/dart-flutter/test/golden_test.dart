@@ -632,11 +632,12 @@ void main() {
       'solar_year': 1947,
       'month': 6,
       'month_name': 'Purattasi',
-      'day': 24,
+      // docs/specs/calendar-vakya-civil-v1.md: the 24th ends at the mean sunrise of 11 October.
+      'day': 25,
     });
     expect(
       tamil.tamilToGregorianDate(
-        const TamilSolarDate(solarYear: 1947, month: 6, day: 24),
+        const TamilSolarDate(solarYear: 1947, month: 6, day: 25),
         context,
         definitionId: definition,
       )['gregorian_date'],
@@ -645,7 +646,7 @@ void main() {
     expect(
         tamil.tamilMonthInfo(1947, 6, context,
             definitionId: definition)['days'],
-        30);
+        31);
     final year = tamil.tamilYearInfo(1947, context, definitionId: definition);
     expect(year['days'], 365);
     expect(year['months'], hasLength(12));
@@ -658,7 +659,7 @@ void main() {
     );
     expect(
       tamil.addTamilDate(
-        const TamilSolarDate(solarYear: 1947, month: 6, day: 24),
+        const TamilSolarDate(solarYear: 1947, month: 6, day: 25),
         'days',
         1,
         context,
@@ -675,6 +676,25 @@ void main() {
     expect(day.sunsetMinuteOfDay, isNull);
     expect(day.sunsetStatus,
         'unavailable_source_bhujaantara_interpolation_unresolved');
+  });
+  test('detection accepts font codes', () {
+    // tests/golden/codec_detection.jsonl: detect_and_decode_lt_tm_codes.
+    const codes = [106, 196, 339, 32, 116, 104, 339, 102, 32, 116, 115, 174, 102];
+    expect(tamil.detectEncoding(codes).encoding, 'lt-tm-cid-v1');
+    expect(tamil.detectAndDecode(codes),
+        '\u0ba4\u0bae\u0bbf\u0bb4\u0bcd \u0bb5\u0bbe\u0bb4\u0bcd\u0b95 \u0bb5\u0bb3\u0bb0\u0bcd\u0b95');
+  });
+  test('hyphenation defaults come from Rust', () {
+    // docs/specs/hyphen-v0.1.md section 2: 3/3 margins leave words under six letters whole.
+    const word = '\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1';
+    const broken = '\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u00ad\u0ba8\u0bbe\u0b9f\u0bc1';
+    expect(tamil.hyphenateWord(word)['hyphenated'], word);
+    expect(tamil.hyphenationPoints(word), isEmpty);
+    expect(tamil.hyphenateText(word), word);
+    expect(tamil.wrapText(word, 4)['broken_words_count'], 0);
+    expect(tamil.hyphenateWord(word, leftMin: 2, rightMin: 2)['hyphenated'], broken);
+    expect(tamil.hyphenateText(word, leftMin: 2, rightMin: 2), broken);
+    expect(tamil.wrapText(word, 4, leftMin: 2, rightMin: 2)['broken_words_count'], 1);
   });
   test('official annual holiday schedules', () {
     final tn = tamil.calendarOfficialHolidays('TN', 2025);
@@ -710,14 +730,14 @@ void main() {
         '\u0b9a\u0bbf\u0ba4\u0bcd\u0ba4\u0bbf\u0bb0\u0bc8');
     expect((display['year_cycle'] as Map)['display_name'],
         '\u0baa\u0bb0\u0bbe\u0baa\u0bb5');
+    // Pongal 2026: the Vakya Thai 1 falls a day later.
     final comparison = tamil.compareCalendarProfiles(
-      date: date,
+      date: const {'year': 2026, 'month': 1, 'day': 14},
       thirukanithamContext: thirukanitham,
       vakyaContext: vakya,
     );
     expect(comparison['accuracy_assessment'], 'not_assessed');
     expect(comparison['differing_fields'], [
-      'solar_date.solar_year',
       'solar_date.month',
       'solar_date.day',
     ]);

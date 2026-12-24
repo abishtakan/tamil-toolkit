@@ -7,16 +7,17 @@ use tamil_core::{classify_quantity, LetterQuantity, Letters};
 use tamil_lexicon::LexiconStore;
 use tamil_norm::normalize_nfc;
 use tamil_punarchi::phonology::contains_joiner;
+use tamil_punarchi::tables::in_closed_class;
 
 use crate::clitic::SearchBudget;
-use crate::lexicon_bridge::LexiconBudget;
+use crate::lexicon_bridge::{lookup_headword, LexiconBudget};
 use crate::nominal::{analyze_nominal_candidates_with_budget, NominalSearchOptions};
 use crate::verbal::{analyze_verbal_candidates_with_budget, VerbalSearchOptions};
 use crate::{
-    AnalysisEvidence, AnalyzeOptions, AnalyzeResult, GrammaticalFeatures, MoodTag, MorphAnalysis,
-    MorphError, MorphemeSegment, MorphemeSlot, PosTag, StemSource, VerbalConstruction,
-    HARD_MAX_ANALYSES, MAX_CHART_STATES, MAX_CLITIC_LAYERS, MAX_INVERSE_PROPOSALS,
-    MAX_MORPH_INPUT_BYTES,
+    AnalysisEvidence, AnalyzeOptions, AnalyzeResult, CaseTag, GrammaticalFeatures, MoodTag,
+    MorphAnalysis, MorphError, MorphemeSegment, MorphemeSlot, PosTag, StemSource,
+    VerbalConstruction, HARD_MAX_ANALYSES, MAX_CHART_STATES, MAX_CLITIC_LAYERS,
+    MAX_INVERSE_PROPOSALS, MAX_MORPH_INPUT_BYTES,
 };
 
 /// Analyze a single literary Tamil word into ranked morphological readings.
@@ -82,7 +83,7 @@ pub(crate) fn analyze_with_budgets(
     if has_joiner || !is_pure_tamil_token(&normalized) {
         return Ok(AnalyzeResult {
             profile: options.profile,
-            analyses: vec![passthrough_analysis(&normalized)],
+            analyses: vec![whole_word_analysis(&normalized, "passthrough")],
             surface: normalized,
             truncated: false,
         });
@@ -122,6 +123,7 @@ pub(crate) fn analyze_with_budgets(
             .into_iter()
             .map(|c| (c.analysis, c.evidence)),
     );
+    candidates.extend(other_headword(&normalized, lexicon, lexicon_budget));
     let mut truncated = nominal.truncated
         || verbal.truncated
         || lexicon_budget.is_truncated()
@@ -148,6 +150,8 @@ enum CrossPosEvidence {
     Suffix,
     Inflection,
     Paradigm,
+    /// A noun with a licensed clitic but no oblique, plural, or increment evidence.
+    CaseCliticHost,
     InflectedCliticHost,
     BoundPostposition,
     Attested,
@@ -165,6 +169,13 @@ fn cross_pos_evidence(analysis: &MorphAnalysis, evidence: AnalysisEvidence) -> C
         };
     }
     if analysis.pos != PosTag::Verb {
+        // The closed class of Nannul 164 names the noun itself (`கதவு`, `செலவு`).
+        if analysis.pos == PosTag::Noun
+            && in_closed_class("mutriyalugaram_elision_stems", &analysis.lemma)
+            && !in_closed_class("demonstrative_u_stems", &analysis.lemma)
+        {
+            return CrossPosEvidence::Attested;
+        }
         if !features.postpositions.is_empty() {
             return CrossPosEvidence::BoundPostposition;
         }
@@ -174,12 +185,26 @@ fn cross_pos_evidence(analysis: &MorphAnalysis, evidence: AnalysisEvidence) -> C
                 MorphemeSlot::Oblique | MorphemeSlot::Chariyai | MorphemeSlot::Plural
             )
         });
+        let has_clitic = !evidence.analysis_only && !features.clitics.is_empty();
+        // `த்`/`க்` doubles before a clitic only after the accusative and the dative.
+        let doubling = has_clitic
+            && matches!(features.case, Some(CaseTag::Accusative | CaseTag::Dative))
+            && analysis
+                .segments
+                .windows(2)
+                .any(|pair| pair[0].gloss == "valimigal" && pair[1].slot == MorphemeSlot::Clitic);
+        if doubling {
+            return CrossPosEvidence::InflectedCliticHost;
+        }
         if features.case_number.is_some_and(|case| case > 1) && has_oblique {
-            return if !evidence.analysis_only && !features.clitics.is_empty() {
+            return if has_clitic {
                 CrossPosEvidence::InflectedCliticHost
             } else {
                 CrossPosEvidence::Inflection
             };
+        }
+        if analysis.pos == PosTag::Noun && has_clitic {
+            return CrossPosEvidence::CaseCliticHost;
         }
     } else if matches!(
         features.mood,
@@ -195,8 +220,9 @@ fn cross_pos_evidence(analysis: &MorphAnalysis, evidence: AnalysisEvidence) -> C
     CrossPosEvidence::Suffix
 }
 
-// Stronger evidence can rule out a competing suffix guess. Keep readings with
-// independent attestation and retain tied guesses for the normal total ranking.
+// Drop a guess only when it is a bare suffix match or a classical ending against stronger
+// evidence, or when the other part of speech has an attested, postposition-bound, or
+// oblique-plus-clitic reading. Other inflected guesses stay and are ranked by that evidence.
 fn filter_cross_pos_guesses(candidates: &mut Vec<(MorphAnalysis, AnalysisEvidence)>) {
     let mut nominal = None;
     let mut verbal = None;
@@ -217,7 +243,11 @@ fn filter_cross_pos_guesses(candidates: &mut Vec<(MorphAnalysis, AnalysisEvidenc
         } else {
             verbal
         };
-        Some(cross_pos_evidence(analysis, *evidence)) >= opposite
+        let own = cross_pos_evidence(analysis, *evidence);
+        Some(own) >= opposite
+            || (own > CrossPosEvidence::Suffix
+                && !evidence.analysis_only
+                && opposite < Some(CrossPosEvidence::InflectedCliticHost))
     });
 }
 
@@ -228,7 +258,7 @@ fn is_pure_tamil_token(nfc: &str) -> bool {
         && Letters::new(nfc).all(|unit| classify_quantity(unit) != LetterQuantity::Other)
 }
 
-fn passthrough_analysis(surface: &str) -> MorphAnalysis {
+fn whole_word_analysis(surface: &str, gloss: &str) -> MorphAnalysis {
     MorphAnalysis {
         lemma: surface.to_owned(),
         pos: PosTag::Unknown,
@@ -238,7 +268,7 @@ fn passthrough_analysis(surface: &str) -> MorphAnalysis {
             slot: MorphemeSlot::Pakuti,
             underlying: surface.to_owned(),
             surface: surface.to_owned(),
-            gloss: "passthrough".to_owned(),
+            gloss: gloss.to_owned(),
             start_byte: 0,
             end_byte: surface.len(),
             start_unit: 0,
@@ -248,6 +278,42 @@ fn passthrough_analysis(surface: &str) -> MorphAnalysis {
         }],
         punarchi_rules: Vec::new(),
     }
+}
+
+/// Read an attested headword outside the noun, verb, and pronoun paradigms (`மிக`, `ஆனால்`).
+///
+/// A pack part of speech without a `PosTag` (such as `DET`) is reported as `Unknown`.
+fn other_headword(
+    surface: &str,
+    lexicon: Option<&dyn LexiconStore>,
+    budget: &mut LexiconBudget,
+) -> Vec<(MorphAnalysis, AnalysisEvidence)> {
+    if lexicon.is_none() {
+        return Vec::new();
+    }
+    let hit = lookup_headword(surface, None, lexicon, budget);
+    if !hit.attested || !hit.canonical_match {
+        return Vec::new();
+    }
+    let tags = if hit.pos_tags.is_empty() {
+        vec![PosTag::Unknown]
+    } else {
+        hit.pos_tags
+    };
+    tags.into_iter()
+        .filter(|pos| !matches!(pos, PosTag::Noun | PosTag::Verb | PosTag::Pronoun))
+        .map(|pos| {
+            let mut analysis = whole_word_analysis(surface, "root");
+            analysis.pos = pos;
+            analysis.stem_source = StemSource::LexiconVerified;
+            let evidence = AnalysisEvidence {
+                exact_pos_match: true,
+                exact_construction: true,
+                ..AnalysisEvidence::default()
+            };
+            (analysis, evidence)
+        })
+        .collect()
 }
 
 fn dedup_and_rank_candidates(
@@ -273,7 +339,11 @@ fn dedup_and_rank_candidates(
         deduped.push((analysis.clone(), *evidence));
     }
 
-    deduped.sort_by(|(a, a_ev), (b, b_ev)| a_ev.compare(a, *b_ev, b));
+    deduped.sort_by(|(a, a_ev), (b, b_ev)| {
+        a_ev.compare_source(a, *b_ev, b)
+            .then_with(|| cross_pos_evidence(b, *b_ev).cmp(&cross_pos_evidence(a, *a_ev)))
+            .then_with(|| a_ev.compare(a, *b_ev, b))
+    });
     deduped.into_iter().map(|(analysis, _)| analysis).collect()
 }
 
