@@ -135,29 +135,33 @@ fn canonical_attached_kombus_before_consonants_are_never_flagged_or_corrupted() 
     assert_eq!(r4.diagnostics.visual_kombu_count, 1);
 }
 
-/// Quickest of several runs, so a busy machine only ever adds noise upwards.
-fn quickest(mut work: impl FnMut()) -> std::time::Duration {
-    (0..5)
-        .map(|_| {
-            let start = std::time::Instant::now();
-            work();
-            start.elapsed()
-        })
-        .min()
-        .unwrap()
+/// Times `work` on an input and on 32 copies of its repeated part. Linear work takes about 32 times as long and
+/// quadratic work about 1,000 times, so a limit of 192 leaves a sixfold margin either way. The runs alternate and
+/// the quickest of each counts, so a pause on a busy machine cannot decide the result.
+fn assert_linear_growth(label: &str, small: &str, large: &str, work: impl Fn(&str)) {
+    let time = |text: &str| {
+        let start = std::time::Instant::now();
+        work(text);
+        start.elapsed()
+    };
+    let (mut base, mut grown) = (std::time::Duration::MAX, std::time::Duration::MAX);
+    for _ in 0..5 {
+        base = base.min(time(small));
+        grown = grown.min(time(large));
+    }
+    assert!(
+        grown < base * 192,
+        "{label}: 32x the input took {grown:?} against {base:?}"
+    );
 }
 
 #[test]
 fn visual_order_repair_grows_linearly_with_input() {
     let opts = RepairOptions::default();
-    let small = "\u{0BC6}\u{0B95}\u{0BBE} ".repeat(2_000);
-    let large = small.repeat(4);
-    let base = quickest(|| assert!(!repair_tamil_text(&small, &opts).text.is_empty()));
-    let grown = quickest(|| assert!(!repair_tamil_text(&large, &opts).text.is_empty()));
-    assert!(
-        grown < base * 8,
-        "4x the input took {grown:?} against {base:?}"
-    );
+    let small = "\u{0BC6}\u{0B95}\u{0BBE} ".repeat(1_000);
+    assert_linear_growth("visual order", &small, &small.repeat(32), |text| {
+        assert!(!repair_tamil_text(text, &opts).text.is_empty());
+    });
 }
 
 #[test]

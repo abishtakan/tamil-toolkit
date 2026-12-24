@@ -16,27 +16,33 @@ proptest! {
     }
 }
 
+/// Times `work` on an input and on 32 copies of its repeated part. Linear work takes about 32 times as long and
+/// quadratic work about 1,000 times, so a limit of 192 leaves a sixfold margin either way. The runs alternate and
+/// the quickest of each counts, so a pause on a busy machine cannot decide the result.
+fn assert_linear_growth(label: &str, small: &str, large: &str, work: impl Fn(&str)) {
+    let time = |text: &str| {
+        let start = std::time::Instant::now();
+        work(text);
+        start.elapsed()
+    };
+    let (mut base, mut grown) = (std::time::Duration::MAX, std::time::Duration::MAX);
+    for _ in 0..5 {
+        base = base.min(time(small));
+        grown = grown.min(time(large));
+    }
+    assert!(
+        grown < base * 192,
+        "{label}: 32x the input took {grown:?} against {base:?}"
+    );
+}
+
 #[test]
 fn long_tails_after_a_period_grow_linearly_with_input() {
-    fn quickest(text: &str) -> std::time::Duration {
-        (0..5)
-            .map(|_| {
-                let start = std::time::Instant::now();
-                assert_eq!(segment_sentences(text).len(), 1);
-                start.elapsed()
-            })
-            .min()
-            .unwrap()
-    }
-
     // Spaces, closing marks, and both kinds with combining marks and format characters.
     for tail in [" ", ")", ")\u{0300}", " \u{2060}"] {
         let case = |repeats| format!("a.{}b", tail.repeat(repeats));
-        let base = quickest(&case(1_000));
-        let grown = quickest(&case(4_000));
-        assert!(
-            grown < base * 8,
-            "{tail:?}: 4x the input took {grown:?} against {base:?}"
-        );
+        assert_linear_growth(tail, &case(500), &case(16_000), |text| {
+            assert_eq!(segment_sentences(text).len(), 1);
+        });
     }
 }
