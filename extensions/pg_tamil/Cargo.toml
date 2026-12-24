@@ -19,7 +19,7 @@ pg18 = ["pgrx/pg18"]
 pg_test = []
 
 [dependencies]
-pgrx = "=0.19.3"
+pgrx = "=0.20.1"
 serde = "1"
 serde_json = "1"
 tamil-norm = { path = "../../crates/tamil-norm" }
