@@ -80,6 +80,8 @@
     --bg-surface: #ffffff;
     --bg-raised: #f3eee6;
     --color-semman: #963824;
+    --color-semman-fill: #963824;
+    --color-semman-fill-hover: #7d2e1c;
     --color-semman-hover: #7d2e1c;
     --color-semman-light: #fbeee9;
     --color-sandhanam: #b88628;
@@ -103,6 +105,8 @@
     --bg-surface: #14171c;
     --bg-raised: #1c2026;
     --color-semman: #e05338;
+    --color-semman-fill: #b8402a;
+    --color-semman-fill-hover: #a63824;
     --color-semman-hover: #eb674e;
     --color-semman-light: #2a1512;
     --color-sandhanam: #d99f36;

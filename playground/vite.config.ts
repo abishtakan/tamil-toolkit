@@ -158,7 +158,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: "autoUpdate",
+      // "prompt": an update never reloads a tab without asking (see src/pwa.ts).
+      registerType: "prompt",
       includeAssets: ["favicon.svg", "robots.txt"],
       manifest: {
         name: "Tamil Toolkit Playground | தமிழ் கருவிப் பட்டறை",
@@ -177,8 +178,46 @@ export default defineConfig({
         ]
       },
       workbox: {
-        // Keep the 46 MiB WASM and lexicon shards out of eager SW precache; cache app shell and bundled Tamil fonts.
-        globPatterns: ["**/*.{js,css,html,svg,md,woff2}"],
+        // The 48 MiB WASM and lexicon data are not precached; they are cached on first use below.
+        globPatterns: ["**/*.{js,mjs,css,html,svg,md,woff2}"],
+        clientsClaim: true,
+        // Real files must not be answered with the app shell.
+        navigateFallbackDenylist: [/\.[a-z0-9]+$/i],
+        // Functions are copied into sw.js as source, so they cannot close over variables.
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.endsWith(".wasm"),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "tt-wasm",
+              expiration: { maxEntries: 2, purgeOnQuotaError: true },
+              plugins: [
+                {
+                  cacheWillUpdate: async ({ response }) =>
+                    response.status === 200 && (await response.clone().blob()).size <= 64 * 1024 * 1024
+                      ? response
+                      : null,
+                },
+              ],
+            },
+          },
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.endsWith(".json"),
+            handler: "NetworkFirst",
+            options: {
+              cacheName: "tt-data",
+              expiration: { maxEntries: 200, purgeOnQuotaError: true },
+              plugins: [
+                {
+                  cacheWillUpdate: async ({ response }) =>
+                    response.status === 200 && (await response.clone().blob()).size <= 16 * 1024 * 1024
+                      ? response
+                      : null,
+                },
+              ],
+            },
+          },
+        ],
       }
     })
   ],

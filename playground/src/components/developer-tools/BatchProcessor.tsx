@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { runBatchConvert } from "../../lib/worker-client";
+import { BatchConvertError, runBatchConvert } from "../../lib/worker-client";
 import { useLanguage } from "../../lib/i18n";
 import { ToolHeader } from "../common/ToolHeader";
 import { Card } from "../ui/card";
@@ -32,6 +32,8 @@ export function BatchProcessor() {
   const [latency, setLatency] = useState<number>(0);
   const [detectedCodec, setDetectedCodec] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string>("");
+  // Only the newest upload may write its result.
+  const jobRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -52,14 +54,16 @@ export function BatchProcessor() {
     setProgress(0);
     setStatus("processing");
     setErrorMessage("");
+    const job = ++jobRef.current;
 
     try {
-      const text = await file.text();
-      const jobId = `job_${Date.now()}`;
+      const bytes = await file.arrayBuffer();
+      const jobId = `job_${Date.now()}_${job}`;
 
-      const res = await runBatchConvert(jobId, text, sourceCodec, (p) => {
-        setProgress(p);
+      const res = await runBatchConvert(jobId, bytes, sourceCodec, (p) => {
+        if (job === jobRef.current) setProgress(p);
       });
+      if (job !== jobRef.current) return;
 
       setDetectedCodec(res.detectedCodec);
       setLatency(res.durationMs);
@@ -70,9 +74,15 @@ export function BatchProcessor() {
       setStatus("done");
       setProgress(100);
     } catch (err: unknown) {
+      if (job !== jobRef.current) return;
       console.error("Batch processing error:", err);
       setStatus("error");
-      setErrorMessage(err instanceof Error ? err.message : String(err));
+      const known =
+        err instanceof BatchConvertError && err.code
+          ? t.tools.batch.errors[err.code as keyof typeof t.tools.batch.errors]
+          : undefined;
+      const detail = err instanceof Error ? err.message : String(err);
+      setErrorMessage(known ? `${known} (${detail})` : detail);
     }
   };
 
@@ -91,6 +101,7 @@ export function BatchProcessor() {
   };
 
   const handleReset = () => {
+    jobRef.current++;
     if (downloadUrl) {
       URL.revokeObjectURL(downloadUrl);
     }
@@ -178,6 +189,12 @@ export function BatchProcessor() {
         </div>
       </div>
 
+      <p role="status" className="sr-only">
+        {status === "processing" && `${t.tools.batch.progressLabel} ${fileName}`}
+        {status === "done" && `${t.tools.batch.completedNotice} ${fileName}`}
+        {status === "error" && `${t.tools.dispatcher.statusError}: ${errorMessage || t.tools.batch.formatError}`}
+      </p>
+
       {/* Status & Progress View */}
       {status !== "idle" && (
         <Card className="p-5 space-y-4">
@@ -227,7 +244,7 @@ export function BatchProcessor() {
                 <a
                   href={downloadUrl}
                   download={`converted_${fileName}`}
-                  className="inline-flex items-center justify-center min-h-[44px] px-5 py-2 rounded-xl bg-[var(--color-semman)] text-[#faf7f2] text-sm font-semibold hover:bg-[var(--color-semman-hover)] transition-colors"
+                  className="inline-flex items-center justify-center min-h-[44px] px-5 py-2 rounded-xl bg-[var(--color-semman-fill)] text-[#faf7f2] text-sm font-semibold hover:bg-[var(--color-semman-fill-hover)] transition-colors"
                 >
                   <Download className="w-4 h-4 mr-2" />
                   <span>{t.actions.downloadFile}</span>

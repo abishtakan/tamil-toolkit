@@ -203,6 +203,7 @@ export function TokenizerTool({ engineReady }: TokenizerToolProps) {
           )}
         </div>
         <textarea
+          aria-label={t.tools.tokenizer.title}
           value={input}
           onChange={(e) => {
             setInput(e.target.value);
@@ -217,6 +218,7 @@ export function TokenizerTool({ engineReady }: TokenizerToolProps) {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-line)] self-start">
           <button
+            aria-pressed={activeTab === "words"}
             type="button"
             onClick={() => setActiveTab("words")}
             className={`px-3.5 py-1.5 min-h-[36px] rounded-lg text-xs font-medium transition-colors cursor-pointer ${
@@ -228,6 +230,7 @@ export function TokenizerTool({ engineReady }: TokenizerToolProps) {
             {t.tools.tokenizer.tabWords} ({analysis.words.length})
           </button>
           <button
+            aria-pressed={activeTab === "sentences"}
             type="button"
             onClick={() => setActiveTab("sentences")}
             className={`px-3.5 py-1.5 min-h-[36px] rounded-lg text-xs font-medium transition-colors cursor-pointer ${
@@ -250,6 +253,7 @@ export function TokenizerTool({ engineReady }: TokenizerToolProps) {
                 const active = p.id === profile;
                 return (
                   <button
+                    aria-pressed={active}
                     key={p.id}
                     type="button"
                     onClick={() => {
@@ -259,7 +263,7 @@ export function TokenizerTool({ engineReady }: TokenizerToolProps) {
                     data-active={active}
                     className={`px-3 py-1 rounded-full text-xs font-medium border min-h-[32px] transition-colors cursor-pointer ${
                       active
-                        ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
                         : "bg-[var(--bg-surface)] text-[var(--color-mai)] border-[var(--border-line)] hover:border-[var(--color-semman)]"
                     }`}
                   >
@@ -333,6 +337,7 @@ export function TokenizerTool({ engineReady }: TokenizerToolProps) {
                   const isSelected = selectedTokenIndex === idx;
                   return (
                     <button
+                      aria-pressed={isSelected}
                       key={`${tok.start_byte}-${tok.end_byte}-${idx}`}
                       type="button"
                       onClick={() => setSelectedTokenIndex(isSelected ? null : idx)}

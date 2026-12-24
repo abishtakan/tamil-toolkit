@@ -552,6 +552,7 @@ export function CalendarExplorer({ engineReady }: CalendarExplorerProps) {
         ] as const
       ).map((tab) => (
         <button
+          aria-pressed={activeTab === tab.id}
           key={tab.id}
           type="button"
           onClick={() => setActiveTab(tab.id)}
@@ -681,22 +682,24 @@ export function CalendarExplorer({ engineReady }: CalendarExplorerProps) {
                 </span>
                 <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-line)]">
                   <button
+                    aria-pressed={profileMode === "thirukanitham"}
                     type="button"
                     onClick={() => setProfileMode("thirukanitham")}
                     className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
                       profileMode === "thirukanitham"
-                        ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                         : "text-[var(--color-muted)]"
                     }`}
                   >
                     {t.tools.calendar.profileThirukanitham}
                   </button>
                   <button
+                    aria-pressed={profileMode === "vakya"}
                     type="button"
                     onClick={() => setProfileMode("vakya")}
                     className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
                       profileMode === "vakya"
-                        ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                         : "text-[var(--color-muted)]"
                     }`}
                   >
@@ -925,6 +928,7 @@ export function CalendarExplorer({ engineReady }: CalendarExplorerProps) {
                     {t.tools.calendar.tamilYearLabel}
                   </label>
                   <input
+                    aria-label={t.tools.calendar.tamilYearLabel}
                     type="number"
                     min="2023"
                     max="2027"
@@ -938,6 +942,7 @@ export function CalendarExplorer({ engineReady }: CalendarExplorerProps) {
                     {t.tools.calendar.tamilMonthLabel}
                   </label>
                   <select
+                    aria-label={t.tools.calendar.tamilMonthLabel}
                     value={revTamilMonth}
                     onChange={(e) => setRevTamilMonth(Number.parseInt(e.target.value, 10))}
                     className="w-full min-h-[38px] px-2 py-1.5 rounded-xl border border-[var(--border-line)] bg-[var(--bg-canvas)] text-sm"
@@ -954,6 +959,7 @@ export function CalendarExplorer({ engineReady }: CalendarExplorerProps) {
                     {t.tools.calendar.tamilDayLabel}
                   </label>
                   <input
+                    aria-label={t.tools.calendar.tamilDayLabel}
                     type="number"
                     min="1"
                     max="32"
@@ -993,6 +999,7 @@ export function CalendarExplorer({ engineReady }: CalendarExplorerProps) {
                     {t.tools.numeral.addAmountLabel}
                   </label>
                   <input
+                    aria-label={t.tools.numeral.addAmountLabel}
                     type="number"
                     value={addAmount}
                     onChange={(e) => setAddAmount(Number.parseInt(e.target.value, 10) || 0)}
@@ -1004,6 +1011,7 @@ export function CalendarExplorer({ engineReady }: CalendarExplorerProps) {
                     {t.tools.numeral.addUnitLabel}
                   </label>
                   <select
+                    aria-label={t.tools.numeral.addUnitLabel}
                     value={addUnit}
                     onChange={(e) => setAddUnit(e.target.value as "days" | "months" | "years")}
                     className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-[var(--border-line)] bg-[var(--bg-canvas)] text-sm"
@@ -1092,6 +1100,7 @@ export function CalendarExplorer({ engineReady }: CalendarExplorerProps) {
               <div className="flex items-center gap-2">
                 <label className="text-xs font-semibold text-[var(--color-mai)]">Year:</label>
                 <input
+                  aria-label={t.tools.calendar.tabFestivals + " — year"}
                   type="number"
                   min="2024"
                   max="2027"
@@ -1101,6 +1110,7 @@ export function CalendarExplorer({ engineReady }: CalendarExplorerProps) {
                 />
               </div>
               <select
+                aria-label={t.tools.calendar.tabFestivals + " — month"}
                 value={festMonthFilter}
                 onChange={(e) => setFestMonthFilter(Number.parseInt(e.target.value, 10))}
                 className="min-h-[36px] px-2.5 py-1 rounded-lg border border-[var(--border-line)] bg-[var(--bg-canvas)] text-xs"
@@ -1117,6 +1127,7 @@ export function CalendarExplorer({ engineReady }: CalendarExplorerProps) {
             <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-line)]">
               {(["TN", "SL"] as const).map((jur) => (
                 <button
+                  aria-pressed={holidayRegion === jur}
                   key={jur}
                   type="button"
                   onClick={() => setHolidayRegion(jur)}

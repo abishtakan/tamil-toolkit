@@ -146,6 +146,7 @@ export function NormalizerTool({ engineReady }: NormalizerToolProps) {
             ] as const
           ).map((item) => (
             <button
+              aria-pressed={mode === item.id}
               key={item.id}
               type="button"
               onClick={() => setMode(item.id)}
@@ -202,12 +203,13 @@ export function NormalizerTool({ engineReady }: NormalizerToolProps) {
               { id: "grantha" as const, label: t.tools.normalizer.profileGrantha },
             ].map((p) => (
               <button
+                aria-pressed={foldProfile === p.id}
                 key={p.id}
                 type="button"
                 onClick={() => setFoldProfile(p.id)}
                 className={`px-3 py-1 rounded-lg text-xs transition-colors border cursor-pointer ${
                   foldProfile === p.id
-                    ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
+                    ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
                     : "bg-[var(--bg-canvas)] border-[var(--border-line)] text-[var(--color-mai)] hover:border-[var(--color-semman)]"
                 }`}
               >
@@ -247,6 +249,7 @@ export function NormalizerTool({ engineReady }: NormalizerToolProps) {
               const active = repairOpts[opt.key];
               return (
                 <button
+                  aria-pressed={active}
                   key={opt.key}
                   type="button"
                   onClick={() => toggleRepairOpt(opt.key)}
@@ -293,6 +296,7 @@ export function NormalizerTool({ engineReady }: NormalizerToolProps) {
             </div>
           </div>
           <textarea
+            aria-label={t.tools.normalizer.inputPlaceholder}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             placeholder={t.tools.normalizer.inputPlaceholder}
@@ -314,6 +318,7 @@ export function NormalizerTool({ engineReady }: NormalizerToolProps) {
             </div>
           </div>
           <textarea
+            aria-label={t.tools.normalizer.title + " — output"}
             value={outputText}
             readOnly
             rows={6}

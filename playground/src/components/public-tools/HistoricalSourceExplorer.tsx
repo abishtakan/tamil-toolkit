@@ -641,6 +641,7 @@ export function HistoricalSourceExplorer({
           <div className="flex flex-wrap gap-2">
             {SAMPLE_HISTORICAL_QUERIES.map((sample) => (
               <button
+                aria-pressed={query === sample}
                 key={sample}
                 type="button"
                 onClick={() => handleSampleClick(sample)}

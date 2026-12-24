@@ -19,6 +19,13 @@ export interface Translations {
     footerNotice: string;
   };
   shell: {
+    updateAvailable: string;
+    reloadNow: string;
+    later: string;
+    crashTitle: string;
+    crashBody: string;
+    engineFailed: string;
+    retry: string;
     homeLabel: string;
     searchPlaceholder: string;
     noToolsFound: string;
@@ -480,6 +487,16 @@ export interface Translations {
       progressLabel: string;
       completedNotice: string;
       formatError: string;
+      errors: Record<
+        | "binary"
+        | "utf8-for-byte-codec"
+        | "not-utf8"
+        | "wrong-encoding"
+        | "undetected"
+        | "unsupported"
+        | "undecodable",
+        string
+      >;
       encodingLabel: string;
       convertAnother: string;
     };
@@ -734,6 +751,13 @@ export const translations: Record<Language, Translations> = {
       footerNotice: "100% உங்கள் உலாவியிலேயே இயங்குகிறது. தரவுகள் எந்தச் சேவையகத்திற்கும் அனுப்பப்படுவதில்லை."
     },
     shell: {
+      updateAvailable: "புதிய பதிப்பு கிடைக்கிறது. மீளேற்றினால் நீங்கள் உள்ளிட்ட உரை அழியும்.",
+      reloadNow: "மீளேற்று",
+      later: "பிறகு",
+      crashTitle: "ஏதோ தவறு நேர்ந்தது",
+      crashBody: "இந்தக் கருவியைக் காட்ட முடியவில்லை. பக்கத்தை மீளேற்றவும்.",
+      engineFailed: "WebAssembly இயந்திரத்தைத் தொடங்க முடியவில்லை.",
+      retry: "மீண்டும் முயல்க",
       homeLabel: "முகப்பு",
       searchPlaceholder: "கருவிகளைத் தேடுக…",
       noToolsFound: "பொருந்தும் கருவிகள் இல்லை",
@@ -1195,6 +1219,15 @@ export const translations: Record<Language, Translations> = {
         progressLabel: "மாற்றத்தின் முன்னேற்றம்",
         completedNotice: "மாற்றம் வெற்றிகரமாக முடிந்தது!",
         formatError: "ஆதரிக்கப்படாத கோப்பு வடிவம். .txt அல்லது .csv கோப்புகளை மட்டுமே பதிவேற்றவும்.",
+        errors: {
+          "binary": "இது உரைக் கோப்பு அல்ல.",
+          "utf8-for-byte-codec": "இது ஒருங்குறி (Unicode) உரைக் கோப்பு; பைட் எழுத்துருக் கோப்பு அல்ல. எதுவும் மாற்றப்படவில்லை.",
+          "not-utf8": "கோப்பு UTF-8 உரையாக இல்லை. எதுவும் மாற்றப்படவில்லை.",
+          "wrong-encoding": "கோப்பு வேறு குறியாக்கத்தில் உள்ளது. சரியான மூல எழுத்துருவைத் தேர்ந்தெடுக்கவும்.",
+          "undetected": "குறியாக்கத்தைக் கண்டறிய முடியவில்லை. மூல எழுத்துருவைத் தேர்ந்தெடுக்கவும்.",
+          "unsupported": "இந்தக் குறியாக்கத்தைத் தொகுதி மாற்றம் ஆதரிக்கவில்லை.",
+          "undecodable": "தரவை இழக்காமல் மாற்ற முடியவில்லை. எதுவும் மாற்றப்படவில்லை.",
+        },
         encodingLabel: "மூல எழுத்துரு:",
         convertAnother: "மற்றொரு கோப்பை மாற்றுக"
       },
@@ -1447,6 +1480,13 @@ export const translations: Record<Language, Translations> = {
       footerNotice: "Runs 100% in your browser. Your text never leaves your device."
     },
     shell: {
+      updateAvailable: "A new version is available. Reloading clears the text you have entered.",
+      reloadNow: "Reload",
+      later: "Later",
+      crashTitle: "Something went wrong",
+      crashBody: "This tool could not be shown. Reload the page.",
+      engineFailed: "The WebAssembly engine failed to start.",
+      retry: "Try again",
       homeLabel: "Home",
       searchPlaceholder: "Find a tool…",
       noToolsFound: "No matching tools",
@@ -1908,6 +1948,15 @@ export const translations: Record<Language, Translations> = {
         progressLabel: "Conversion Progress",
         completedNotice: "Conversion complete!",
         formatError: "Unsupported file format. Please upload .txt or .csv files.",
+        errors: {
+          "binary": "This is not a text file.",
+          "utf8-for-byte-codec": "This is a Unicode text file, not a byte-encoded font file. Nothing was converted.",
+          "not-utf8": "The file is not UTF-8 text. Nothing was converted.",
+          "wrong-encoding": "The file looks like a different encoding. Choose the matching source encoding.",
+          "undetected": "Could not detect the encoding. Choose the source encoding.",
+          "unsupported": "Batch conversion does not support this encoding.",
+          "undecodable": "The file cannot be converted without losing data. Nothing was converted.",
+        },
         encodingLabel: "Source encoding:",
         convertAnother: "Convert another file"
       },

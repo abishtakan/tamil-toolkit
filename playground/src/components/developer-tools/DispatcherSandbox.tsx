@@ -328,6 +328,7 @@ export function DispatcherSandbox({ engineReady }: DispatcherSandboxProps) {
       <div className="flex items-center gap-1.5 flex-wrap">
         {PRESETS.map((p, i) => (
           <Button
+            aria-pressed={activePresetIdx === i}
             key={p.name}
             type="button"
             variant={activePresetIdx === i ? "primary" : "outline"}
@@ -353,6 +354,7 @@ export function DispatcherSandbox({ engineReady }: DispatcherSandboxProps) {
             </span>
           </div>
           <Textarea
+            aria-label={t.tools.dispatcher.title + " — JSON request"}
             value={requestJson}
             onChange={(e) => {
               setActivePresetIdx(null);
@@ -402,6 +404,7 @@ export function DispatcherSandbox({ engineReady }: DispatcherSandboxProps) {
 
           <div className="relative">
             <Textarea
+              aria-label={t.tools.dispatcher.title + " — JSON response"}
               readOnly
               value={responseJson || t.tools.dispatcher.responsePlaceholder}
               className="font-mono-tamil text-xs leading-relaxed min-h-[260px] bg-[var(--bg-raised)]/50 text-[var(--color-mai)]"

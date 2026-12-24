@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect, beforeAll } from "vitest";
 import { ensureToolkitInitialized } from "./setup";
 import * as tt from "tamil-toolkit/web";
@@ -90,7 +91,11 @@ describe("Phase 10: PunarchiTool & tamil-punarchi WASM workbench", () => {
     expect(punarchiReviewRaw.rule_count).toBeGreaterThanOrEqual(143);
     expect(punarchiReviewRaw.closed_class_count).toBe(punarchiReviewRaw.closed_classes.length);
     expect(punarchiReviewRaw.closed_class_count).toBeGreaterThanOrEqual(35);
-    expect(punarchiReviewRaw.golden_count).toBe(268);
+    const goldens = readFileSync(
+      new URL("../../../tests/golden/punarchi_nannool.jsonl", import.meta.url),
+      "utf-8",
+    );
+    expect(punarchiReviewRaw.golden_count).toBe(goldens.trim().split("\n").length);
 
     expect(punarchiReviewRaw.wikisource_page_base).toContain("https://ta.wikisource.org/wiki/");
     const sutraNotes = punarchiReviewRaw.sutra_notes as Record<
