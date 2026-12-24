@@ -7,7 +7,8 @@ export interface FloatingPillCallbacks {
   onToggleEnabled: () => void;
   onChangeLayout: (layout: TypingLayout) => void;
   onScratchpadTransliterate: (raw: string) => Promise<string>;
-  onScratchpadInsert: (text: string) => void;
+  /** Resolves to true once the text is in the page or on the clipboard. */
+  onScratchpadInsert: (text: string) => Promise<boolean>;
   onSelectCandidate?: (index: number) => void;
 }
 
@@ -224,6 +225,22 @@ const PILL_STYLES = `
   color: var(--fg);
 }
 .scratch-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.notice {
+  position: fixed;
+  right: 16px;
+  bottom: 58px;
+  z-index: 2147483647;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.notice:empty { display: none; }
 `;
 
 export class FloatingPill {
@@ -242,7 +259,9 @@ export class FloatingPill {
   private scratchCard: HTMLElement | null = null;
   private scratchInput: HTMLInputElement | null = null;
   private scratchOut: HTMLElement | null = null;
+  private noticeEl: HTMLElement | null = null;
   private confirmTimer: number | null = null;
+  private noticeTimer: number | null = null;
   private focused = false;
   private enabled = false;
   private editorKind: EditorKind = "none";
@@ -261,6 +280,10 @@ export class FloatingPill {
     return false;
   }
 
+  hasFocus(): boolean {
+    return this.host !== null && document.activeElement === this.host;
+  }
+
   mount(): void {
     if (this.host || typeof document === "undefined") return;
     const existing = document.getElementById(HOST_ID);
@@ -268,7 +291,8 @@ export class FloatingPill {
 
     this.host = document.createElement("div");
     this.host.id = HOST_ID;
-    this.shadow = this.host.attachShadow({ mode: "open" });
+    // Closed, so scripts on the page cannot read or operate the controls.
+    this.shadow = this.host.attachShadow({ mode: "closed" });
 
     const style = document.createElement("style");
     style.textContent = PILL_STYLES;
@@ -285,6 +309,7 @@ export class FloatingPill {
         <div class="cand-list" id="tt-cands"></div>
         <div class="cand-hint" id="tt-cand-hint"></div>
       </div>
+      <div class="notice" id="tt-notice" role="status"></div>
       <div class="pill-shell" id="tt-shell">
         <div class="scratch-card" id="tt-scratch">
           <div class="scratch-title">Quick Compose (canvas editor fallback)</div>
@@ -325,34 +350,42 @@ export class FloatingPill {
     this.scratchCard = this.shadow.getElementById("tt-scratch");
     this.scratchInput = this.shadow.getElementById("tt-scratch-in") as HTMLInputElement;
     this.scratchOut = this.shadow.getElementById("tt-scratch-out");
+    this.noticeEl = this.shadow.getElementById("tt-notice");
+
+    // Only the user's own input counts; a page can forge events but not `isTrusted`.
+    const onUser = (target: EventTarget | null, type: string, run: () => void): void =>
+      target?.addEventListener(type, (e) => {
+        if (e.isTrusted) run();
+      });
 
     this.previewChip?.addEventListener("mousedown", (e) => e.preventDefault());
     this.toggleBtn.addEventListener("mousedown", (e) => e.preventDefault());
-    this.toggleBtn.addEventListener("click", () => this.callbacks.onToggleEnabled());
-    this.layoutSelect.addEventListener("change", () => {
+    onUser(this.toggleBtn, "click", () => this.callbacks.onToggleEnabled());
+    onUser(this.layoutSelect, "change", () => {
       this.callbacks.onChangeLayout(this.layoutSelect!.value as TypingLayout);
     });
 
-    this.scratchInput.addEventListener("input", () => {
+    onUser(this.scratchInput, "input", () => {
       const val = this.scratchInput?.value ?? "";
       void this.callbacks.onScratchpadTransliterate(val).then((converted) => {
         if (this.scratchOut) this.scratchOut.textContent = converted;
       });
     });
 
-    this.shadow.getElementById("tt-scratch-copy")?.addEventListener("click", () => {
+    onUser(this.shadow.getElementById("tt-scratch-copy"), "click", () => {
       const out = this.scratchOut?.textContent ?? "";
       if (out && navigator.clipboard?.writeText) {
         void navigator.clipboard.writeText(out);
       }
     });
-    this.shadow.getElementById("tt-scratch-insert")?.addEventListener("click", () => {
+    onUser(this.shadow.getElementById("tt-scratch-insert"), "click", () => {
       const out = this.scratchOut?.textContent ?? "";
-      if (out) {
-        this.callbacks.onScratchpadInsert(out);
+      if (!out) return;
+      void this.callbacks.onScratchpadInsert(out).then((delivered) => {
+        if (!delivered) return;
         if (this.scratchInput) this.scratchInput.value = "";
         if (this.scratchOut) this.scratchOut.textContent = "";
-      }
+      });
     });
   }
 
@@ -456,6 +489,7 @@ export class FloatingPill {
             btn.append(num, txt);
             btn.addEventListener("mousedown", (e) => e.preventDefault());
             btn.addEventListener("click", (e) => {
+              if (!e.isTrusted) return;
               e.preventDefault();
               e.stopPropagation();
               this.callbacks.onSelectCandidate?.(idx);
@@ -498,6 +532,16 @@ export class FloatingPill {
     this.counterEl.textContent = `${letters} \u0B8E\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1 \u00B7 ${words} \u0B9A\u0BCA\u0BB2\u0BCD`;
   }
 
+  showNotice(text: string): void {
+    this.mount();
+    if (this.noticeTimer !== null) window.clearTimeout(this.noticeTimer);
+    if (this.noticeEl) this.noticeEl.textContent = text;
+    this.noticeTimer = window.setTimeout(() => {
+      this.noticeTimer = null;
+      if (this.noticeEl) this.noticeEl.textContent = "";
+    }, 5000);
+  }
+
   private flashConfirmation(): void {
     if (this.confirmTimer !== null) {
       window.clearTimeout(this.confirmTimer);
@@ -520,6 +564,10 @@ export class FloatingPill {
     if (this.confirmTimer !== null) {
       window.clearTimeout(this.confirmTimer);
       this.confirmTimer = null;
+    }
+    if (this.noticeTimer !== null) {
+      window.clearTimeout(this.noticeTimer);
+      this.noticeTimer = null;
     }
     this.host?.remove();
     this.host = null;

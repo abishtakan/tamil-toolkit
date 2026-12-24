@@ -11,6 +11,9 @@ import type {
 } from "./messages.js";
 
 export const DEFAULT_LEXICON_MANIFEST_URL =
+  "https://tamil-toolkit-playground.vercel.app/lexicon-packs/MANIFEST.json";
+/** The first default. It sends no CORS header, so the panel can never read it. */
+const RETIRED_LEXICON_MANIFEST_URL =
   "https://github.com/abishtakan/tamil-toolkit/releases/latest/download/MANIFEST.json";
 
 export interface UserPreferences {
@@ -51,7 +54,7 @@ const ORIGIN_RE = /^https?:\/\/[^/*]+\/\*$/;
 function sanitizeManifestUrl(raw: unknown): string {
   if (typeof raw !== "string") return DEFAULT_LEXICON_MANIFEST_URL;
   const trimmed = raw.trim();
-  if (!trimmed) return DEFAULT_LEXICON_MANIFEST_URL;
+  if (!trimmed || trimmed === RETIRED_LEXICON_MANIFEST_URL) return DEFAULT_LEXICON_MANIFEST_URL;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
@@ -206,13 +209,21 @@ export async function setSelectionHandoff(payload: SelectionHandoffPayload): Pro
   await store.set({ [HANDOFF_KEY]: payload });
 }
 
-export async function consumeSelectionHandoff(): Promise<SelectionHandoffPayload | null> {
+/** Calls back when a right-click action leaves text for an already open panel. */
+export function onSelectionHandoff(callback: () => void): void {
+  getBrowserApi()?.storage?.onChanged?.addListener((changes: Record<string, { newValue?: unknown }>) => {
+    if (changes[HANDOFF_KEY]?.newValue) callback();
+  });
+}
+
+/** Takes the pending handoff, unless it belongs to a tab other than the one this panel is showing. */
+export async function consumeSelectionHandoff(activeTabId?: number): Promise<SelectionHandoffPayload | null> {
   const api = getBrowserApi();
   const store = api?.storage?.session ?? api?.storage?.local;
   if (!store) return null;
   const data = await store.get(HANDOFF_KEY);
   const payload = data?.[HANDOFF_KEY] as SelectionHandoffPayload | undefined;
-  if (!payload) return null;
+  if (!payload || (payload.tabId >= 0 && payload.tabId !== activeTabId)) return null;
   await store.remove(HANDOFF_KEY);
   if (Date.now() - payload.createdAt > HANDOFF_TTL_MS) {
     return null;

@@ -10,7 +10,7 @@
     "build:firefox": "node scripts/build-extension.mjs firefox",
     "build": "npm run prepare-wasm && tsc --noEmit && npm run build:chrome && npm run build:firefox",
     "test": "npm run prepare-wasm && vitest run",
-    "e2e": "vitest run --config vitest.e2e.config.ts",
+    "e2e": "npm run package && vitest run --config vitest.e2e.config.ts",
     "package": "node scripts/package-zips.mjs"
   },
   "dependencies": {
@@ -19,7 +19,7 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.6",
+    "vite": "^8.3.7",
     "vite-plugin-wasm": "^3.6.0",
     "vitest": "^5.0.5"
   }

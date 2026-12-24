@@ -1,11 +1,13 @@
 import "../shared/theme/base.css";
 import { BROWSER_TARGET, getBrowserApi } from "../shared/browser-api.js";
 import { stringsFor } from "../shared/i18n.js";
-import type { PanelTab, UiLang } from "../shared/messages.js";
+import { escapeHtml } from "../shared/html.js";
+import type { NoticeId, PanelTab, SelectionHandoffPayload, UiLang } from "../shared/messages.js";
 import {
   consumeSelectionHandoff,
   getPreferences,
   getSiteRules,
+  onSelectionHandoff,
   updatePreferences,
 } from "../shared/storage.js";
 import { mountDictionaryTab } from "./tabs/dictionary-tab.js";
@@ -58,22 +60,31 @@ async function bootstrap(): Promise<void> {
   const dictionaryView = document.getElementById("view-dictionary")!;
   const toolsView = document.getElementById("view-tools")!;
   const drawerEl = document.getElementById("settings-drawer")!;
+  const noticeEl = document.getElementById("panel-notice")!;
+  /** Says why the last action did nothing, or clears that message. */
+  const notify = (notice?: NoticeId): void => {
+    noticeEl.textContent = notice ? getStrings().notices[notice] : "";
+  };
 
   const inspectTab = mountInspectTab(inspectView, {
     strings: getStrings,
     getActiveTabId: async () => (await getActiveTab())?.id,
+    notify,
   });
   const liveTab = mountLiveTab(liveView, {
     strings: getStrings,
     getActiveTab,
+    notify,
   });
   const fixTab = mountFixTab(fixView, {
     strings: getStrings,
     getActiveTabId: async () => (await getActiveTab())?.id,
+    notify,
   });
   const dictionaryTab = mountDictionaryTab(dictionaryView, {
     strings: getStrings,
     getActiveTabId: async () => (await getActiveTab())?.id,
+    notify,
   });
   const toolsTab = mountToolsTab(toolsView, {
     strings: getStrings,
@@ -104,7 +115,7 @@ async function bootstrap(): Promise<void> {
           uiLang,
           showMicroCounter,
           showConfirmToast: false,
-        })
+        }, { frameId: 0 })
         .catch(() => undefined);
     }
   }
@@ -136,8 +147,8 @@ async function bootstrap(): Promise<void> {
                   .map(
                     (r) => `
                 <div class="row">
-                  <span style="font-size:12px">${r.originPattern.replace("/*", "")}</span>
-                  <button class="btn sm revoke-site" data-origin="${r.originPattern}" type="button">${s.revoke}</button>
+                  <span style="font-size:12px">${escapeHtml(r.originPattern.replace("/*", ""))}</span>
+                  <button class="btn sm revoke-site" data-origin="${escapeHtml(r.originPattern)}" type="button">${s.revoke}</button>
                 </div>`
                   )
                   .join("")
@@ -167,8 +178,10 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  async function switchTab(tab: PanelTab): Promise<void> {
+  async function switchTab(tab: PanelTab, refresh = true): Promise<void> {
     activeTab = tab;
+    notify();
+    if (tab !== "inspect") inspectTab.stopFollowing();
     await updatePreferences({ lastTab: tab });
     document.querySelectorAll(".tab-btn").forEach((b) => {
       b.classList.toggle("active", (b as HTMLElement).dataset.tab === tab);
@@ -179,6 +192,7 @@ async function bootstrap(): Promise<void> {
     dictionaryView.style.display = tab === "dictionary" ? "flex" : "none";
     toolsView.style.display = tab === "tools" ? "flex" : "none";
 
+    if (!refresh) return;
     if (tab === "inspect") await inspectTab.refresh();
     if (tab === "live") await liveTab.refresh();
     if (tab === "dictionary") await dictionaryTab.refresh();
@@ -215,19 +229,38 @@ async function bootstrap(): Promise<void> {
 
   applyChromeLabels();
 
-  // Handle cold-start right-click handoff (single-use)
-  const handoff = await consumeSelectionHandoff();
-  if (handoff) {
+  async function openHandoff(handoff: SelectionHandoffPayload): Promise<void> {
     if (handoff.action === "convert") {
-      await switchTab("fix");
-      await fixTab.loadHandoff(handoff.text, handoff.editable);
+      await switchTab("fix", false);
+      await fixTab.loadHandoff(handoff);
     } else {
-      await switchTab("inspect");
-      await inspectTab.refresh(handoff.text, handoff.editable);
+      await switchTab("inspect", false);
+      await inspectTab.loadHandoff(handoff);
     }
-  } else {
-    await switchTab(activeTab);
   }
+
+  // A right-click action can come before the panel opens or while it is open.
+  const takeHandoff = async (): Promise<boolean> => {
+    const handoff = await consumeSelectionHandoff((await getActiveTab())?.id);
+    if (handoff) await openHandoff(handoff);
+    return handoff !== null;
+  };
+  onSelectionHandoff(() => void takeHandoff());
+
+  // Everything the panel says about "this page" is about the tab in front.
+  api?.tabs?.onActivated?.addListener(async ({ tabId }: { tabId: number }) => {
+    if ((await getActiveTab())?.id !== tabId) return;
+    notify();
+    if (activeTab === "inspect") await inspectTab.followActiveTab();
+    if (activeTab === "live") await liveTab.refresh();
+    if (activeTab === "tools") await toolsTab.refresh();
+  });
+
+  api?.tabs?.onUpdated?.addListener((tabId: number, change: { status?: string }) => {
+    if (activeTab === "inspect" && change.status === "complete") void inspectTab.afterNavigation(tabId);
+  });
+
+  if (!(await takeHandoff())) await switchTab(activeTab);
 }
 
 void bootstrap();

@@ -13,7 +13,8 @@ export const BROWSER_TARGET: BrowserTarget =
 
 export function getBrowserApi(): any {
   const g = globalThis as any;
-  return g.browser ?? g.chrome;
+  // In Chrome a page element with id="browser" is visible to content scripts as `browser`.
+  return typeof g.browser?.runtime?.getURL === "function" ? g.browser : g.chrome;
 }
 
 export function isRestrictedUrl(url?: string): boolean {

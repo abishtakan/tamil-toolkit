@@ -22,17 +22,16 @@ const SENSITIVE_INPUT_TYPES = new Set([
   "reset",
 ]);
 
-export function isSensitiveField(el: Element | null): boolean {
+// "Show password" buttons turn a password field into a text field; it stays off limits.
+const passwordFields = new WeakSet<Element>();
+
+/** Fields whose content must never be read or changed: credentials, codes, cards, non-prose types. */
+export function isPrivateField(el: Element | null): boolean {
   if (!el) return false;
   if (el.tagName === "INPUT") {
-    const input = el as HTMLInputElement;
-    const type = (input.type || "text").toLowerCase();
-    if (SENSITIVE_INPUT_TYPES.has(type)) return true;
-    if (input.readOnly || input.disabled) return true;
-  }
-  if (el.tagName === "TEXTAREA") {
-    const ta = el as HTMLTextAreaElement;
-    if (ta.readOnly || ta.disabled) return true;
+    const type = ((el as HTMLInputElement).type || "text").toLowerCase();
+    if (type === "password") passwordFields.add(el);
+    if (SENSITIVE_INPUT_TYPES.has(type) || passwordFields.has(el)) return true;
   }
   const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
   if (
@@ -44,6 +43,16 @@ export function isSensitiveField(el: Element | null): boolean {
     return true;
   }
   return false;
+}
+
+/** Private fields plus fields the user could not type in either. */
+export function isSensitiveField(el: Element | null): boolean {
+  if (!el) return false;
+  if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
+    const field = el as HTMLInputElement | HTMLTextAreaElement;
+    if (field.readOnly || field.disabled) return true;
+  }
+  return isPrivateField(el);
 }
 
 export function isCanvasEditorDocument(doc: Document = document): boolean {
@@ -101,8 +110,7 @@ function isLexicalOrControlledEditor(root: HTMLElement): boolean {
     root.hasAttribute?.("data-lexical-editor") ||
     root.hasAttribute?.("data-slate-editor") ||
     Boolean(root.querySelector?.("[data-lexical-text]")) ||
-    root.classList?.contains?.("DraftEditor-root") ||
-    Boolean(root.closest?.(".DraftEditor-root"))
+    isDraftEditor(root)
   ) {
     return true;
   }
@@ -126,6 +134,27 @@ export function detectEditorKind(el: Element | null, doc: Document = document): 
     return "contenteditable";
   }
   return "none";
+}
+
+/** The editor that has the keyboard focus, or null when typing would not go to a supported editor. */
+export function focusedEditor(doc: Document = document): HTMLElement | null {
+  return supportedEditor(doc.activeElement, doc);
+}
+
+export function supportedEditor(el: Element | null, doc: Document = document): HTMLElement | null {
+  const kind = detectEditorKind(el, doc);
+  return kind === "native-input" || kind === "contenteditable" ? resolveEditableRoot(el) : null;
+}
+
+/** Selected text on the page, without the content of private fields. */
+export function getSelectedText(doc: Document = document): string {
+  const active = doc.activeElement;
+  if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
+    if (isPrivateField(active)) return "";
+    const field = active as HTMLInputElement | HTMLTextAreaElement;
+    return field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0);
+  }
+  return doc.getSelection()?.toString() ?? "";
 }
 
 export function getTextBeforeCaret(el: Element): string {
@@ -282,47 +311,127 @@ function selectCharsBeforeCaret(
   return range;
 }
 
-export async function replaceCharsBeforeCaret(
-  el: Element,
+/**
+ * Replaces part of an input or textarea as an edit the browser can undo. Refuses, rather than
+ * truncating a Tamil letter, when the result would exceed the field's maxlength.
+ */
+export function replaceFieldRange(
+  field: HTMLInputElement | HTMLTextAreaElement,
+  start: number,
+  end: number,
+  replacement: string
+): boolean {
+  const before = field.value;
+  const added = replacement.length - (end - start);
+  if (field.maxLength >= 0 && added > 0 && before.length + added > field.maxLength) return false;
+
+  const doc = field.ownerDocument;
+  if (doc?.activeElement === field && typeof doc.execCommand === "function") {
+    field.setSelectionRange(start, end);
+    if (start === end && replacement.length === 0) return true;
+    const done =
+      replacement.length > 0
+        ? doc.execCommand("insertText", false, replacement)
+        : doc.execCommand("delete", false);
+    return done || field.value !== before;
+  }
+
+  field.setRangeText(replacement, start, end, "end");
+  field.dispatchEvent(
+    new InputEvent("input", {
+      bubbles: true,
+      cancelable: false,
+      inputType: "insertReplacementText",
+      data: replacement,
+    })
+  );
+  return true;
+}
+
+function isDraftEditor(root: HTMLElement): boolean {
+  return Boolean(root.closest?.(".DraftEditor-root"));
+}
+
+/**
+ * Draft.js renders through React and breaks when the DOM changes behind it, which is what
+ * execCommand does in an empty block. It does accept the event Chromium sends for typed text.
+ */
+async function replaceInDraftEditor(
+  root: HTMLElement,
+  doc: Document,
+  sel: Selection,
   deleteCount: number,
   replacement: string
 ): Promise<boolean> {
+  const read = (): string => root.innerText;
+  const before = read();
+  if (deleteCount > 0) {
+    selectCharsBeforeCaret(root, doc, sel, deleteCount);
+    // Draft learns about the new selection from the select event React derives from this.
+    await selectionSettled(doc);
+  }
+  if (replacement.length > 0) {
+    const ev = doc.createEvent("TextEvent") as Event & {
+      initTextEvent(type: string, bubbles: boolean, cancelable: boolean, view: Window | null, data: string): void;
+    };
+    ev.initTextEvent("textInput", true, true, doc.defaultView, replacement);
+    // Draft cancels the event when it draws the text itself. Otherwise it leaves that to the browser,
+    // which does nothing for an event sent by a script.
+    const at = sel.anchorNode;
+    const leftToBrowser = (at instanceof Element ? at : (at?.parentElement ?? root)).dispatchEvent(ev);
+    if (leftToBrowser) doc.execCommand("insertText", false, replacement);
+  } else {
+    root.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Backspace", code: "Backspace", keyCode: 8, bubbles: true, cancelable: true })
+    );
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return read() !== before;
+}
+
+/** Resolves once editors have been told about a selection set from script. */
+export function selectionSettled(doc: Document): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = (): void => {
+      clearTimeout(timer);
+      doc.removeEventListener("selectionchange", finish);
+      setTimeout(resolve, 0);
+    };
+    const timer = setTimeout(finish, 100);
+    doc.addEventListener("selectionchange", finish);
+  });
+}
+
+/**
+ * Replaces the `deleteCount` characters before the caret, or the selection when it is zero.
+ * With `expected`, nothing happens unless that exact text is still in front of the caret.
+ */
+export async function replaceCharsBeforeCaret(
+  el: Element,
+  deleteCount: number,
+  replacement: string,
+  expected = ""
+): Promise<boolean> {
   if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
     const field = el as HTMLInputElement | HTMLTextAreaElement;
-    const selStart = field.selectionStart ?? field.value.length;
-    const selEnd = field.selectionEnd ?? selStart;
-    const start = deleteCount > 0 ? Math.max(0, selStart - deleteCount) : selStart;
-    const end = deleteCount > 0 ? selStart : selEnd;
-    field.setRangeText(replacement, start, end, "end");
-    field.dispatchEvent(
-      new InputEvent("input", {
-        bubbles: true,
-        cancelable: false,
-        inputType: "insertReplacementText",
-        data: replacement,
-      })
-    );
-    return true;
+    const caret = field.selectionStart ?? field.value.length;
+    if (!field.value.slice(0, caret).endsWith(expected)) return false;
+    const start = Math.max(0, caret - deleteCount);
+    return replaceFieldRange(field, start, deleteCount > 0 ? caret : (field.selectionEnd ?? caret), replacement);
   }
 
+  const root = resolveEditableRoot(el);
   const doc = el.ownerDocument;
   const sel = doc?.getSelection();
-  if (!doc || !sel || sel.rangeCount === 0) return false;
-
-  const root = resolveEditableRoot(el) ?? (el as HTMLElement);
-  if (
-    typeof root.focus === "function" &&
-    doc.activeElement !== root &&
-    !(typeof root.contains === "function" && doc.activeElement && root.contains(doc.activeElement))
-  ) {
-    root.focus();
-  }
+  if (!root || !doc || !sel || sel.rangeCount === 0) return false;
+  if (!root.contains(doc.activeElement) || !root.contains(sel.getRangeAt(0).startContainer)) return false;
 
   if (deleteCount > 0 && !sel.isCollapsed && typeof sel.collapseToEnd === "function") {
     sel.collapseToEnd();
   }
 
   const beforeAll = getTextBeforeCaret(root);
+  if (expected && !beforeAll.endsWith(expected)) return false;
 
   let effectiveDeleteCount = deleteCount;
   let effectiveReplacement = replacement;
@@ -366,6 +475,10 @@ export async function replaceCharsBeforeCaret(
     }
     return prevented;
   };
+
+  if (isDraftEditor(root) && typeof (globalThis as { TextEvent?: unknown }).TextEvent === "function") {
+    return replaceInDraftEditor(root, doc, sel, effectiveDeleteCount, effectiveReplacement);
+  }
 
   if (isLexicalOrControlledEditor(root)) {
     const currentRange = sel.getRangeAt(0);
@@ -529,36 +642,11 @@ export async function replaceCharsBeforeCaret(
     selectCharsBeforeCaret(root, doc, sel, effectiveDeleteCount);
   }
 
-  if (effectiveReplacement.length > 0) {
-    if (typeof doc.execCommand === "function") {
-      const ok = doc.execCommand("insertText", false, effectiveReplacement);
-      if (ok || (sel.isCollapsed && getTextBeforeCaret(root) !== beforeAll)) return true;
-    }
-  } else if (typeof doc.execCommand === "function") {
-    const ok = doc.execCommand("delete", false);
-    if (ok || (sel.isCollapsed && getTextBeforeCaret(root) !== beforeAll)) return true;
-  }
-
-  // Fallback for non-controlled environments where execCommand is unavailable
-  const fallbackRange = sel.getRangeAt(0);
-  fallbackRange.deleteContents();
-  if (effectiveReplacement.length > 0) {
-    const node = doc.createTextNode(effectiveReplacement);
-    fallbackRange.insertNode(node);
-    fallbackRange.setStartAfter(node);
-  }
-  fallbackRange.collapse(true);
-  sel.removeAllRanges();
-  sel.addRange(fallbackRange);
-  root.dispatchEvent(
-    new InputEvent("input", {
-      bubbles: true,
-      cancelable: false,
-      inputType: effectiveReplacement.length > 0 ? "insertReplacementText" : "deleteContentBackward",
-      data: effectiveReplacement.length > 0 ? effectiveReplacement : null,
-    })
-  );
-  return true;
+  const done =
+    effectiveReplacement.length > 0
+      ? doc.execCommand("insertText", false, effectiveReplacement)
+      : doc.execCommand("delete", false);
+  return done || (sel.isCollapsed && getTextBeforeCaret(root) !== beforeAll);
 }
 
 export function getEditorFullText(el: Element | null): string {
@@ -567,44 +655,6 @@ export function getEditorFullText(el: Element | null): string {
     return (el as HTMLInputElement | HTMLTextAreaElement).value;
   }
   return (el as HTMLElement).innerText ?? el.textContent ?? "";
-}
-
-export function replaceEditorOrSelectionText(
-  el: Element | null,
-  replacement: string,
-  scope: "selection" | "active-editor"
-): boolean {
-  if (!el || isSensitiveField(el)) return false;
-
-  if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
-    const field = el as HTMLInputElement | HTMLTextAreaElement;
-    if (scope === "selection" && field.selectionStart !== null && field.selectionEnd !== null && field.selectionEnd > field.selectionStart) {
-      field.setRangeText(replacement, field.selectionStart, field.selectionEnd, "end");
-    } else {
-      field.setRangeText(replacement, 0, field.value.length, "end");
-    }
-    field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: replacement }));
-    return true;
-  }
-
-  const htmlEl = el as HTMLElement;
-  if (!htmlEl.isContentEditable) return false;
-  const doc = el.ownerDocument;
-  const sel = doc?.getSelection();
-  if (!doc || !sel) return false;
-
-  if (scope === "active-editor" || sel.isCollapsed) {
-    const full = doc.createRange();
-    full.selectNodeContents(htmlEl);
-    sel.removeAllRanges();
-    sel.addRange(full);
-  }
-  if (typeof doc.execCommand === "function" && doc.execCommand("insertText", false, replacement)) {
-    return true;
-  }
-  htmlEl.textContent = replacement;
-  htmlEl.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: replacement }));
-  return true;
 }
 
 export interface CaretRect {

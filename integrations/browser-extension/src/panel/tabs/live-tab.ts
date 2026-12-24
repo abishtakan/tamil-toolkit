@@ -1,11 +1,12 @@
 import { getBrowserApi } from "../../shared/browser-api.js";
 import type { UiStrings } from "../../shared/i18n.js";
-import type { TypingLayout } from "../../shared/messages.js";
+import type { NoticeId, TypingLayout } from "../../shared/messages.js";
 import { getPreferences, getSiteRules, originPatternFromUrl, updatePreferences } from "../../shared/storage.js";
 
 export interface LiveTabContext {
   strings: () => UiStrings;
   getActiveTab: () => Promise<{ id?: number; url?: string } | undefined>;
+  notify: (notice?: NoticeId) => void;
 }
 
 export function mountLiveTab(container: HTMLElement, ctx: LiveTabContext): {
@@ -69,13 +70,15 @@ export function mountLiveTab(container: HTMLElement, ctx: LiveTabContext): {
     layoutSelect.addEventListener("change", async () => {
       currentLayout = layoutSelect.value as TypingLayout;
       await updatePreferences({ layout: currentLayout });
-      const tab = await ctx.getActiveTab();
-      await api.runtime.sendMessage({
-        type: "TOGGLE_LIVE_TYPING",
-        tabId: tab?.id,
-        enabled: liveEnabled,
-        layout: currentLayout,
-      });
+      if (liveEnabled) {
+        const tab = await ctx.getActiveTab();
+        await api.runtime.sendMessage({
+          type: "TOGGLE_LIVE_TYPING",
+          tabId: tab?.id,
+          enabled: true,
+          layout: currentLayout,
+        });
+      }
       await updateScratchpadPreview();
     });
 
@@ -87,6 +90,7 @@ export function mountLiveTab(container: HTMLElement, ctx: LiveTabContext): {
         enabled: !liveEnabled,
         layout: currentLayout,
       });
+      ctx.notify(res?.ok ? undefined : "unreachable");
       if (res?.ok) {
         liveEnabled = Boolean(res.enabled);
         render();
@@ -131,9 +135,10 @@ export function mountLiveTab(container: HTMLElement, ctx: LiveTabContext): {
       const out = (container.querySelector("#scratch-out")?.textContent ?? "").trim();
       if (!out) return;
       const tab = await ctx.getActiveTab();
-      await api.runtime
+      const res = await api.runtime
         .sendMessage({ type: "PANEL_INSERT_TAB_TEXT", tabId: tab?.id, text: out })
         .catch(() => undefined);
+      ctx.notify(res?.inserted ? undefined : (res?.reason ?? "unreachable"));
     });
   }
 

@@ -1,49 +1,49 @@
 import { getBrowserApi } from "../shared/browser-api.js";
-import type { EditorKind, TypingLayout, UiLang } from "../shared/messages.js";
+import { stringsFor } from "../shared/i18n.js";
+import {
+  LIVE_INSPECT_PORT,
+  type EditorKind,
+  type InspectionSource,
+  type LiveInspectUpdate,
+  type RuntimeRequest,
+  type TypingLayout,
+  type UiLang,
+} from "../shared/messages.js";
 import {
   detectEditorKind,
+  focusedEditor,
   getCaretViewportRect,
   getEditorFullText,
+  getSelectedText,
   getTextBeforeCaret,
   hasNonCollapsedSelection,
   replaceCharsBeforeCaret,
-  replaceEditorOrSelectionText,
-  resolveEditableRoot,
+  supportedEditor,
 } from "./editor-adapter.js";
 import { FloatingPill } from "./floating-pill.js";
-import { HybridTypingEngine, LATIN_WORD_RE } from "./live-typing.js";
-
-const RESET_MODIFIER_KEYS = new Set([
-  "a",
-  "x",
-  "v",
-  "z",
-  "y",
-  "backspace",
-  "delete",
-  "arrowleft",
-  "arrowright",
-  "arrowup",
-  "arrowdown",
-  "home",
-  "end",
-]);
+import { HybridTypingEngine } from "./live-typing.js";
+import { insertText, readContextText, repairInEditor, replaceSelection } from "./page-edits.js";
+import { TypingSession, type TypingTarget } from "./typing-session.js";
 
 const api = getBrowserApi();
 
-if (!(globalThis as Record<string, unknown>).__TAMIL_TOOLKIT_CONTENT_INIT__) {
+// Compared with `true` because a page element with this id would also show up here.
+if ((globalThis as Record<string, unknown>).__TAMIL_TOOLKIT_CONTENT_INIT__ !== true) {
   (globalThis as Record<string, unknown>).__TAMIL_TOOLKIT_CONTENT_INIT__ = true;
 
   let disposed = false;
   let enabled = false;
+  /** False until the background sets a state in this document, which tells a new page from an old one. */
+  let configured = false;
   let layout: TypingLayout = "phonetic-v1";
   let uiLang: UiLang = "en";
   let showMicroCounter = true;
-  let activeEl: Element | null = null;
+  /** The page editor used last. The pill needs it, because a click there can take the focus. */
+  let activeEl: HTMLElement | null = null;
   let activeEditorKind: EditorKind = "none";
   let inspectDebounceTimer: number | null = null;
   let liveStreamTimer: number | null = null;
-  let keyQueue: Promise<void> = Promise.resolve();
+  const inspectPorts = new Set<{ postMessage(update: LiveInspectUpdate): void }>();
 
   const cleanupCallbacks: Array<() => void> = [];
 
@@ -58,6 +58,14 @@ if (!(globalThis as Record<string, unknown>).__TAMIL_TOOLKIT_CONTENT_INIT__) {
     pill.destroy();
     delete (globalThis as Record<string, unknown>).__TAMIL_TOOLKIT_CONTENT_INIT__;
   }
+
+  /** An engine reply that never comes must not hold back the keys the user has typed since. */
+  const ENGINE_TIMEOUT_MS = 5000;
+  const askEngine = (text: string, scheme: TypingLayout): Promise<any> =>
+    Promise.race([
+      safeSendMessage({ type: "ENGINE_TRANSLITERATE", text, scheme }),
+      new Promise((resolve) => setTimeout(resolve, ENGINE_TIMEOUT_MS)),
+    ]);
 
   async function safeSendMessage(msg: unknown): Promise<any> {
     if (disposed || !api?.runtime?.id) {
@@ -83,34 +91,28 @@ if (!(globalThis as Record<string, unknown>).__TAMIL_TOOLKIT_CONTENT_INIT__) {
     cleanupCallbacks.push(() => document.removeEventListener(type, listener, true));
   }
 
-  function broadcastLiveInspect(text: string, source: "selection" | "active-editor", editable: boolean): void {
-    if (disposed) return;
+  function streamToInspect(text: string, source: InspectionSource, editable: boolean): void {
+    if (disposed || inspectPorts.size === 0) return;
     if (liveStreamTimer !== null) window.clearTimeout(liveStreamTimer);
     liveStreamTimer = window.setTimeout(() => {
-      void safeSendMessage({
-        type: "LIVE_INSPECT_UPDATE",
-        text,
-        source,
-        editable,
-      });
+      for (const port of inspectPorts) port.postMessage({ text, source, editable });
     }, 120);
   }
 
+  const targetFor = (el: HTMLElement): TypingTarget => ({
+    editor: el,
+    textBeforeCaret: () => getTextBeforeCaret(el),
+    hasSelection: () => hasNonCollapsedSelection(el),
+    replace: (expected, replacement) => replaceCharsBeforeCaret(el, expected.length, replacement, expected),
+  });
+
   const transliterateViaBackground = async (raw: string, scheme: TypingLayout): Promise<string> => {
-    const res = await safeSendMessage({
-      type: "ENGINE_TRANSLITERATE",
-      text: raw,
-      scheme,
-    });
+    const res = await askEngine(raw, scheme);
     return res?.ok && typeof res.output === "string" ? res.output : raw;
   };
 
   const suggestViaBackground = async (raw: string, scheme: TypingLayout): Promise<string[]> => {
-    const res = await safeSendMessage({
-      type: "ENGINE_TRANSLITERATE",
-      text: raw,
-      scheme,
-    });
+    const res = await askEngine(raw, scheme);
     if (res?.ok && Array.isArray(res.candidates) && res.candidates.length > 0) {
       return res.candidates.filter((c: unknown): c is string => typeof c === "string" && c.length > 0);
     }
@@ -128,56 +130,52 @@ if (!(globalThis as Record<string, unknown>).__TAMIL_TOOLKIT_CONTENT_INIT__) {
     },
     onChangeLayout: (nextLayout) => {
       layout = nextLayout;
+      session.interrupt();
       typingEngine.setLayout(nextLayout);
       void safeSendMessage({ type: "TOGGLE_LIVE_TYPING", enabled, layout: nextLayout });
-      if (activeEl instanceof HTMLElement) {
-        activeEl.focus();
-      }
+      activeEl?.focus();
     },
     onScratchpadTransliterate: (raw) => transliterateViaBackground(raw, layout),
-    onScratchpadInsert: (text) => {
-      if (activeEl) {
-        void replaceCharsBeforeCaret(activeEl, 0, text);
+    onScratchpadInsert: async (text) => {
+      // Canvas editors take no text from scripts, so there the user pastes it.
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        pill.showNotice(stringsFor(uiLang).notices["no-editor"]);
+        return false;
       }
+      pill.showNotice(stringsFor(uiLang).pasteCopied);
+      return true;
     },
     onSelectCandidate: (index) => {
-      if (!activeEl) return;
-      const el = activeEl;
-      const beforeCaret = getTextBeforeCaret(el);
-      const result = typingEngine.commitCandidateAt(index, beforeCaret);
-      if (result.handled && result.insertText !== undefined) {
-        void replaceCharsBeforeCaret(el, result.deleteBeforeCaret ?? 0, result.insertText).then(
-          (replaced) => {
-            if (replaced) {
-              scheduleMicroCounterUpdate(el);
-            }
-          }
-        );
-      }
-      pill.setPreview(
-        result.rawBuffer,
-        result.previewText,
-        getCaretViewportRect(el),
-        result.candidates,
-        result.selectedIndex ?? 0
-      );
-      if (el instanceof HTMLElement) {
-        el.focus();
-      }
+      const el = focusedEditor();
+      if (el) session.pick(index, targetFor(el));
     },
   });
 
-  function scheduleMicroCounterUpdate(el: Element | null): void {
-    if (disposed || !el) return;
-    const fullText = getEditorFullText(el);
-    broadcastLiveInspect(fullText, "active-editor", true);
+  const session = new TypingSession(typingEngine, (view, target) => {
+    if (disposed) return;
+    const el = target?.editor instanceof HTMLElement ? target.editor : null;
+    pill.setPreview(
+      view.rawBuffer,
+      view.previewText,
+      view.previewText ? getCaretViewportRect(el) : null,
+      view.candidates,
+      view.selectedIndex
+    );
+    if (el) publishEditorText(el);
+  });
+
+  /** Updates the letter counter and any open Inspect view with the editor's text. */
+  function publishEditorText(el: HTMLElement): void {
+    if (disposed) return;
+    if (inspectPorts.size > 0) streamToInspect(getEditorFullText(el), "active-editor", true);
     if (!enabled || !showMicroCounter) return;
     if (inspectDebounceTimer !== null) window.clearTimeout(inspectDebounceTimer);
     inspectDebounceTimer = window.setTimeout(() => {
-      const latestText = getEditorFullText(el);
       void safeSendMessage({
         type: "ENGINE_INSPECT",
-        text: latestText,
+        text: getEditorFullText(el),
         source: "active-editor",
         editable: true,
       }).then((res: any) => {
@@ -188,371 +186,150 @@ if (!(globalThis as Record<string, unknown>).__TAMIL_TOOLKIT_CONTENT_INIT__) {
     }, 180);
   }
 
+  /** The supported editor an event the user caused belongs to; never the pill, never a forged event. */
+  function editorOf(e: Event): HTMLElement | null {
+    if (disposed || !e.isTrusted || pill.ownsEvent(e) || !(e.target instanceof Element)) return null;
+    return supportedEditor(e.target);
+  }
+
   addDocListener("selectionchange", () => {
-    if (disposed) return;
-    const selText = window.getSelection()?.toString() ?? "";
-    if (selText.trim().length > 0) {
-      const kind = detectEditorKind(document.activeElement);
-      broadcastLiveInspect(selText, "selection", kind === "native-input" || kind === "contenteditable");
-    }
+    if (inspectPorts.size === 0) return;
+    const selected = getSelectedText();
+    if (selected.trim().length > 0) streamToInspect(selected, "selection", focusedEditor() !== null);
   });
 
   addDocListener("focusin", (e) => {
-    if (disposed) return;
-    const rawTarget = e.target instanceof Element ? e.target : document.activeElement;
-    const target = resolveEditableRoot(rawTarget) ?? rawTarget;
+    if (disposed || !e.isTrusted || pill.ownsEvent(e)) return;
+    session.interrupt();
+    const target = e.target instanceof Element ? e.target : document.activeElement;
     const kind = detectEditorKind(target);
-    if (kind !== "none") {
-      activeEl = target;
-      activeEditorKind = kind;
-      typingEngine.resetWord();
-      pill.setFocused(true, kind);
-      scheduleMicroCounterUpdate(target);
-    } else {
-      activeEl = null;
-      activeEditorKind = "none";
-      pill.setFocused(false, "none");
-    }
+    activeEl = supportedEditor(target);
+    activeEditorKind = kind;
+    pill.setFocused(kind !== "none", kind);
+    if (activeEl) publishEditorText(activeEl);
   });
 
-  addDocListener("focusout", () => {
-    if (disposed) return;
+  addDocListener("focusout", (e) => {
+    if (disposed || !e.isTrusted || pill.ownsEvent(e)) return;
+    session.interrupt();
     window.setTimeout(() => {
-      if (disposed) return;
-      const current = document.activeElement;
-      const kind = detectEditorKind(current);
-      if (kind === "none") {
-        typingEngine.resetWord();
-        pill.setFocused(false, "none");
-      }
+      if (disposed || pill.hasFocus()) return;
+      if (detectEditorKind(document.activeElement) === "none") pill.setFocused(false, "none");
     }, 60);
   });
 
-  addDocListener("mousedown", (e) => {
-    if (!disposed && enabled && !pill.ownsEvent(e)) {
-      typingEngine.resetWord();
-      pill.setPreview("", "");
-    }
-  });
+  // The caret or the text is about to change other than by typing.
+  for (const type of ["mousedown", "paste", "cut", "drop", "compositionstart"] as const) {
+    addDocListener(type, (e) => {
+      if (!disposed && enabled && e.isTrusted && !pill.ownsEvent(e)) session.interrupt();
+    });
+  }
 
   addDocListener("keydown", (e) => {
-    if (disposed) return;
+    if (disposed || !e.isTrusted || e.defaultPrevented) return;
     // In-page shortcut fallback (Alt+Shift+L or Alt+Shift+T) when content script is attached
     if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyL" || e.code === "KeyT")) {
       e.preventDefault();
       void safeSendMessage({ type: "TOGGLE_LIVE_TYPING", enabled: !enabled });
       return;
     }
+    // 229 marks a key that an input method is still handling.
+    if (!enabled || e.isComposing || e.keyCode === 229) return;
+    const el = editorOf(e);
+    if (!el) return;
+    activeEl = el;
+    activeEditorKind = detectEditorKind(el);
+    pill.setFocused(true, activeEditorKind);
 
-      if (!enabled) return;
-
-      // Always resolve live target from the event/document so Side Panel or pill focus never leaves activeEl stale
-      const eventTarget =
-        e.target instanceof Element ? (resolveEditableRoot(e.target) ?? e.target) : null;
-      const docTarget = resolveEditableRoot(document.activeElement) ?? document.activeElement;
-      const targetEl =
-        (eventTarget && detectEditorKind(eventTarget) !== "none" ? eventTarget : null) ??
-        (detectEditorKind(docTarget) !== "none" ? docTarget : null) ??
-        activeEl;
-      const kind = detectEditorKind(targetEl);
-      if (!targetEl || (kind !== "native-input" && kind !== "contenteditable")) return;
-      activeEl = targetEl;
-      activeEditorKind = kind;
-      pill.setFocused(true, kind);
-
-      if ((e.ctrlKey || e.metaKey || e.altKey) && RESET_MODIFIER_KEYS.has(e.key.toLowerCase())) {
-        typingEngine.resetWord();
-        pill.setPreview("", "");
-        return;
-      }
-
-      if (
-        e.key === "Delete" ||
-        (e.shiftKey && /^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End)$/.test(e.key))
-      ) {
-        typingEngine.resetWord();
-        pill.setPreview("", "");
-        return;
-      }
-
-      const hasSelection = hasNonCollapsedSelection(targetEl);
-      if (hasSelection && e.key === "Backspace") {
-        typingEngine.resetWord();
-        pill.setPreview("", "");
-        return;
-      }
-
-      const beforeCaret = getTextBeforeCaret(targetEl);
-      const stateSnapshot = typingEngine.getState();
-      const hasActiveWord =
-        stateSnapshot.commitMode === "word-boundary" &&
-        !stateSnapshot.escapedCurrentWord &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        LATIN_WORD_RE.test(beforeCaret);
-      const isCycleKey =
-        hasActiveWord &&
-        stateSnapshot.candidates.length > 1 &&
-        (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Tab");
-      const isNumberPickKey =
-        hasActiveWord &&
-        stateSnapshot.candidates.length > 0 &&
-        /^[1-5]$/.test(e.key) &&
-        Number(e.key) - 1 < stateSnapshot.candidates.length;
-      const isSyncCommitCandidate =
-        stateSnapshot.commitMode === "instant-keystroke" ||
-        isCycleKey ||
-        isNumberPickKey ||
-        e.key === " " ||
-        e.key === "Enter" ||
-        e.key === "Escape" ||
-        /^[.,!?;:)\]}]$/.test(e.key);
-
-      if (!isSyncCommitCandidate) {
-        if (
-          e.key === "ArrowLeft" ||
-          e.key === "ArrowRight" ||
-          e.key === "ArrowUp" ||
-          e.key === "ArrowDown" ||
-          e.key === "Home" ||
-          e.key === "End"
-        ) {
-          typingEngine.resetWord();
-          pill.setPreview("", "");
-        }
-        return;
-      }
-
-      let preventedBoundaryKey: string | null = null;
-      let preventedBackspace = false;
-      let canRollbackInstantBuffer = false;
-
-      if (
-        stateSnapshot.commitMode === "instant-keystroke" &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
-      ) {
-        if (e.key === "Backspace") {
-          canRollbackInstantBuffer =
-            !hasSelection &&
-            stateSnapshot.rawBuffer.length > 0 &&
-            (stateSnapshot.previewText.length === 0 ||
-              beforeCaret.endsWith(stateSnapshot.previewText));
-          if (!canRollbackInstantBuffer) {
-            typingEngine.resetWord();
-            pill.setPreview("", "");
-            return;
-          }
-        } else if (e.key.length === 1 && !/\s/.test(e.key) && hasSelection) {
-          typingEngine.resetWord();
-        }
-      }
-
-      if (
-        isCycleKey ||
-        isNumberPickKey ||
-        e.key === "Escape" ||
-        (stateSnapshot.commitMode === "instant-keystroke" &&
-          !e.ctrlKey &&
-          !e.metaKey &&
-          !e.altKey &&
-          ((e.key.length === 1 && !/\s/.test(e.key)) || canRollbackInstantBuffer))
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        if (isNumberPickKey) {
-          preventedBoundaryKey = e.key;
-        } else if (e.key === "Backspace" && canRollbackInstantBuffer) {
-          preventedBackspace = true;
-        }
-      } else if (
-        hasActiveWord &&
-        (e.key === " " || e.key === "Enter" || /^[.,!?;:)\]}]$/.test(e.key))
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        preventedBoundaryKey = e.key === "Enter" ? "" : e.key === "Tab" ? "\t" : e.key;
-      }
-
-      const key = e.key;
-      const mods = { ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey };
-      keyQueue = keyQueue
-        .then(async () => {
-          const freshBeforeCaret = targetEl ? getTextBeforeCaret(targetEl) : beforeCaret;
-          const result = await typingEngine.handleKeyDown(key, mods, freshBeforeCaret);
-          if (result.handled && result.insertText !== undefined && targetEl) {
-            const replaced = await replaceCharsBeforeCaret(
-              targetEl,
-              result.deleteBeforeCaret ?? 0,
-              result.insertText
-            );
-            if (replaced) {
-              scheduleMicroCounterUpdate(targetEl);
-            } else {
-              typingEngine.escapeCurrentWord();
-              if (preventedBackspace) {
-                await replaceCharsBeforeCaret(targetEl, 1, "");
-              } else if (preventedBoundaryKey !== null && preventedBoundaryKey.length > 0) {
-                await replaceCharsBeforeCaret(targetEl, 0, preventedBoundaryKey);
-              }
-              pill.setPreview("", "");
-              return;
-            }
-          } else if (!result.handled && preventedBackspace && targetEl) {
-            await replaceCharsBeforeCaret(targetEl, 1, "");
-          } else if (!result.handled && preventedBoundaryKey !== null && preventedBoundaryKey.length > 0 && targetEl) {
-            await replaceCharsBeforeCaret(targetEl, 0, preventedBoundaryKey);
-          }
-          pill.setPreview(
-            result.rawBuffer,
-            result.previewText,
-            getCaretViewportRect(targetEl),
-            result.candidates,
-            result.selectedIndex ?? 0
-          );
-        })
-        .catch(() => {
-          if (preventedBackspace && targetEl) {
-            void replaceCharsBeforeCaret(targetEl, 1, "");
-          } else if (preventedBoundaryKey !== null && preventedBoundaryKey.length > 0 && targetEl) {
-            void replaceCharsBeforeCaret(targetEl, 0, preventedBoundaryKey);
-          }
-        });
+    const mods = { ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey };
+    if (session.handleKey(e.key, mods, targetFor(el))) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    }
   });
 
   addDocListener("input", (e) => {
-    if (disposed) return;
-    const eventTarget =
-      e.target instanceof Element ? (resolveEditableRoot(e.target) ?? e.target) : null;
-    const docTarget = resolveEditableRoot(document.activeElement) ?? document.activeElement;
-    const target =
-      (eventTarget && detectEditorKind(eventTarget) !== "none" ? eventTarget : null) ??
-      (detectEditorKind(docTarget) !== "none" ? docTarget : null) ??
-      activeEl;
-    const kind = detectEditorKind(target);
-    if (!target || (kind !== "native-input" && kind !== "contenteditable")) return;
-    activeEl = target;
-    activeEditorKind = kind;
-    scheduleMicroCounterUpdate(target);
+    const el = editorOf(e);
+    if (!el) return;
+    publishEditorText(el);
     if (!enabled) return;
-    pill.setFocused(true, kind);
-    const beforeCaret = getTextBeforeCaret(target);
-    void typingEngine.updateWordPreviewFromTextBeforeCaret(beforeCaret).then((st) => {
-      if (!disposed) {
-        pill.setPreview(
-          st.rawBuffer,
-          st.previewText,
-          getCaretViewportRect(target),
-          st.candidates,
-          st.selectedIndex
-        );
-      }
-    });
+    if (/^(history|insertFrom|insertComposition)/.test((e as InputEvent).inputType ?? "")) session.interrupt();
+    else void session.refreshPreview(targetFor(el));
   });
 
+  api.runtime.onConnect.addListener((port: any) => {
+    if (disposed || port.name !== LIVE_INSPECT_PORT) return;
+    inspectPorts.add(port);
+    port.onDisconnect.addListener(() => inspectPorts.delete(port));
+  });
+
+  const repairViaBackground = async (texts: string[]): Promise<string[] | null> => {
+    const res = await safeSendMessage({ type: "ENGINE_REPAIR_SEGMENTS", texts });
+    return res?.ok && Array.isArray(res.texts) && res.texts.length === texts.length ? res.texts : null;
+  };
+
+  function setLiveState(msg: Extract<RuntimeRequest, { type: "TAB_SET_LIVE_STATE" }>): EditorKind {
+    session.interrupt();
+    configured = true;
+    enabled = Boolean(msg.enabled);
+    layout = msg.layout ?? layout;
+    uiLang = msg.uiLang ?? uiLang;
+    showMicroCounter = typeof msg.showMicroCounter === "boolean" ? msg.showMicroCounter : showMicroCounter;
+    typingEngine.setLayout(layout);
+
+    const kind = pill.hasFocus() ? "none" : detectEditorKind(document.activeElement);
+    if (kind !== "none") {
+      activeEl = focusedEditor();
+      activeEditorKind = kind;
+    }
+    pill.updateState({
+      enabled,
+      layout,
+      uiLang,
+      showMicroCounter,
+      editorKind: activeEditorKind,
+      showConfirmToast: msg.showConfirmToast,
+    });
+    if (kind !== "none") {
+      pill.setFocused(true, kind);
+      if (activeEl) publishEditorText(activeEl);
+    }
+    return kind;
+  }
+
+  async function handleTabMessage(msg: RuntimeRequest | { type: "PING_CONTENT" }): Promise<unknown> {
+    switch (msg.type) {
+      case "PING_CONTENT":
+        return { ok: true, live: configured ? enabled : null };
+      case "TAB_SET_LIVE_STATE":
+        return { ok: true, editorKind: setLiveState(msg) };
+      case "TAB_GET_CONTEXT_TEXT":
+        return { ok: true, ...readContextText(msg.mode) };
+      case "TAB_REPLACE_TEXT":
+        session.interrupt();
+        return { ok: true, ...(await replaceSelection(msg.expected, msg.text)) };
+      case "TAB_REPAIR_TEXT":
+        session.interrupt();
+        return { ok: true, ...(await repairInEditor(repairViaBackground, msg.scope, msg.expected)) };
+      case "TAB_INSERT_TEXT": {
+        session.interrupt();
+        const { replaced, reason } = await insertText(msg.text);
+        return { ok: true, inserted: replaced, reason };
+      }
+      case "TAB_SHOW_NOTICE":
+        pill.showNotice(msg.text);
+        return { ok: true };
+      default:
+        return undefined;
+    }
+  }
+
   api.runtime.onMessage.addListener((msg: any, _sender: any, sendResponse: (res: unknown) => void) => {
-    if (msg?.type === "PING_CONTENT") {
-      sendResponse({ ok: true });
-      return false;
-    }
-
-    if (msg?.type === "TAB_SET_LIVE_STATE") {
-      enabled = Boolean(msg.enabled);
-      layout = msg.layout ?? layout;
-      uiLang = msg.uiLang ?? uiLang;
-      showMicroCounter = typeof msg.showMicroCounter === "boolean" ? msg.showMicroCounter : showMicroCounter;
-      typingEngine.setLayout(layout);
-
-      const currentEl = document.activeElement;
-      const kind = detectEditorKind(currentEl);
-      if (kind !== "none") {
-        activeEl = currentEl;
-        activeEditorKind = kind;
-      }
-
-      pill.updateState({
-        enabled,
-        layout,
-        uiLang,
-        showMicroCounter,
-        editorKind: kind !== "none" ? kind : activeEditorKind,
-        showConfirmToast: msg.showConfirmToast,
-      });
-      if (kind !== "none") {
-        pill.setFocused(true, kind);
-        scheduleMicroCounterUpdate(currentEl);
-      }
-      sendResponse({ ok: true, editorKind: kind });
-      return false;
-    }
-
-    if (msg?.type === "TAB_GET_CONTEXT_TEXT") {
-      if (msg.mode === "visible-page") {
-        const text = (document.body?.innerText ?? "").slice(0, 120_000);
-        sendResponse({ ok: true, text, source: "visible-page", editable: false });
-        return false;
-      }
-
-      const selText = window.getSelection()?.toString() ?? "";
-      if (selText.trim().length > 0) {
-        const anchorEl = document.activeElement;
-        const kind = detectEditorKind(anchorEl);
-        sendResponse({
-          ok: true,
-          text: selText,
-          source: "selection",
-          editable: kind === "native-input" || kind === "contenteditable",
-        });
-        return false;
-      }
-
-      const focusedEl = activeEl ?? document.activeElement;
-      const kind = detectEditorKind(focusedEl);
-      if (kind === "native-input" || kind === "contenteditable") {
-        sendResponse({
-          ok: true,
-          text: getEditorFullText(focusedEl),
-          source: "active-editor",
-          editable: true,
-        });
-        return false;
-      }
-
-      sendResponse({ ok: true, text: "", source: "manual", editable: false });
-      return false;
-    }
-
-    if (msg?.type === "TAB_REPLACE_TEXT") {
-      const target = activeEl ?? document.activeElement;
-      const replaced = replaceEditorOrSelectionText(target, String(msg.text ?? ""), msg.scope ?? "selection");
-      if (replaced) {
-        typingEngine.resetWord();
-        scheduleMicroCounterUpdate(target);
-      }
-      sendResponse({ ok: true, replaced });
-      return false;
-    }
-
-    if (msg?.type === "TAB_INSERT_TEXT") {
-      const target = activeEl ?? document.activeElement;
-      if (!target) {
-        sendResponse({ ok: true, inserted: false });
-        return false;
-      }
-      void replaceCharsBeforeCaret(target, 0, String(msg.text ?? "")).then((inserted) => {
-        if (inserted) {
-          typingEngine.resetWord();
-          scheduleMicroCounterUpdate(target);
-        }
-        sendResponse({ ok: true, inserted });
-      });
-      return true;
-    }
-
-    return false;
+    if (disposed || typeof msg?.type !== "string" || !/^(TAB_|PING_CONTENT$)/.test(msg.type)) return false;
+    handleTabMessage(msg).then(sendResponse, (err) => {
+      sendResponse({ ok: false, replaced: false, inserted: false, error: String(err) });
+    });
+    return true;
   });
 }

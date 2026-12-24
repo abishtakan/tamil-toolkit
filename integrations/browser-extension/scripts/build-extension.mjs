@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertFreshSlimWasm } from "../../shared/prepare-slim-wasm.mjs";
 import { writeManifest } from "./build-manifests.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -33,6 +34,7 @@ function runVite(entryMode) {
   }
 }
 
+assertFreshSlimWasm(path.join(extDir, "src", "wasm"));
 runVite("pages");
 runVite("background");
 runVite("content");

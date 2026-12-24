@@ -43,7 +43,8 @@ export function inspectText(
     } else if (GRANTHA_BASES.has(cp)) {
       grantha++;
     } else if (cp >= CONSONANT_START && cp <= CONSONANT_END) {
-      if (letter.endsWith("\u0BCD")) {
+      // A joiner after the pulli changes how the letter is drawn, not which letter it is.
+      if (/\u0BCD\p{Join_Control}*$/u.test(letter)) {
         mei++;
       } else {
         uyirmei++;
