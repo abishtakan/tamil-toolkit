@@ -514,7 +514,7 @@ def test_parity_and_pre_stop_never_skip_checks_when_bindings_reused(tmp_path: Pa
     cmds = [call["args"] for call in runner.calls]
     assert any("tools/release_policy.py" in args for args in cmds)
     assert any("golden_suite" in args for args in cmds)
-    assert any("bindings/python/tests/test_golden.py" in args for args in cmds)
+    assert any("bindings/python/tests" in args for args in cmds)
     assert any(args[:4] == ("pnpm", "--filter", "tamil-toolkit", "test") for args in cmds)
 
     runner.calls.clear()
@@ -525,9 +525,9 @@ def test_parity_and_pre_stop_never_skip_checks_when_bindings_reused(tmp_path: Pa
     assert any(args[:2] == ("cargo", "check") for args in cmds)
     assert any(args[:2] == ("cargo", "clippy") for args in cmds)
     assert any(args[:2] == ("cargo", "nextest") for args in cmds)
-    assert any(args[1:] == ("-m", "pytest", "tests/harness", "-n", "auto", "--dist=loadgroup", "-q") for args in cmds)
+    assert any(args[1:] == ("-m", "pytest", "tests/harness", "-n", "auto", "--dist=loadgroup", "-q", "-rfEs") for args in cmds)
     assert any("golden_suite" in args for args in cmds)
-    assert any("bindings/python/tests/test_golden.py" in args for args in cmds)
+    assert any("bindings/python/tests" in args for args in cmds)
     assert any(args[:4] == ("pnpm", "--filter", "tamil-toolkit", "test") for args in cmds)
 
 
@@ -774,17 +774,17 @@ def test_harness_and_pre_stop_use_xdist_loadgroup_and_support_worker_overrides(
 
     runner.calls.clear()
     tasks.test_harness()
-    assert runner.calls[0]["args"][1:] == ("-m", "pytest", "tests/harness", "-n", "auto", "--dist=loadgroup", "-q")
+    assert runner.calls[0]["args"][1:] == ("-m", "pytest", "tests/harness", "-n", "auto", "--dist=loadgroup", "-q", "-rfEs")
 
     runner.calls.clear()
     monkeypatch.setenv("TAMIL_HARNESS_WORKERS", "4")
     tasks.pre_stop(profile="core")
     cmds = [call["args"][1:] for call in runner.calls]
-    assert ("-m", "pytest", "tests/harness", "-n", "4", "--dist=loadgroup", "-q") in cmds
+    assert ("-m", "pytest", "tests/harness", "-n", "4", "--dist=loadgroup", "-q", "-rfEs") in cmds
 
     runner.calls.clear()
     tasks.test_harness(workers=0)
-    assert runner.calls[0]["args"][1:] == ("-m", "pytest", "tests/harness", "-q")
+    assert runner.calls[0]["args"][1:] == ("-m", "pytest", "tests/harness", "-q", "-rfEs")
 
     with pytest.raises(ValueError, match="Harness workers must be"):
         tasks.test_harness(workers="-1")

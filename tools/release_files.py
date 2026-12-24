@@ -82,14 +82,6 @@ INPUTS = {
         "numerals-symbols.toml",
         "numerals-traditional.toml",
         "numerals-v04.toml",
-        "calendar-vakya-solar.toml",
-        "calendar-vakya-moon.toml",
-        "calendar-vakya-civil.toml",
-        "calendar-thirukanitham.toml",
-        "calendar-solar-year-cycle.toml",
-        "calendar-tamil-display.toml",
-        "calendar-official-holidays.toml",
-        "calendar-observances.toml",
     ),
     "tamil-calendar": (
         "calendar-vakya-solar.toml",
@@ -114,6 +106,7 @@ INPUTS = {
         "softview.toml",
         "tbo.toml",
         "braille.toml",
+        "codec-detection.toml",
     ),
     "tamil-punarchi": ("punarchi-nannool-inventory.toml", "punarchi-nannool.toml"),
     "tamil-translit": ("translit.toml",),
@@ -121,7 +114,7 @@ INPUTS = {
     "tamil-morph": ("morph-clitics.toml", "morph-nouns.toml", "morph-verbs.toml"),
 }
 SUMMARIES = {
-    "tamil-core": "Tailored UAX #29 letter segmentation, Mei/Uyir splitting, Tholkappiyam phonology (mora/Maathirai, cognates/Ina Ezhuthu), zero-allocation syllable nuclei (Olippasai), and Unicode inspection.",
+    "tamil-core": "Tailored UAX #29 letter segmentation, Mei/Uyir splitting, Tholkappiyam phonology (mora/Maathirai, cognates/Ina Ezhuthu), borrowed syllable nuclei (Olippasai), and Unicode inspection.",
     "tamil-norm": "NFC and NFD normalization for Tamil and mixed-script text, with joiners preserved.",
     "tamil-collate": "Versioned Mei-first Agara dictionary ordering and canonical sort/search keys.",
     "tamil-numerals": "Bounded TN/SL number words, exact decimal and INR/LKR strings, Unicode 17 symbols, traditional numerals, fractions, Gregorian civil arithmetic, bounded Thirukanitham and classical Vākyakaraṇa calendar profiles, selected TN observance rules, and official annual holiday schedules.",
@@ -129,7 +122,7 @@ SUMMARIES = {
     "tamil-codec": "Bamini conversion plus bounded TSCII, TAB, TAM, Anjal, LT-TM / IndoWord, and Vanavil profiles.",
     "tamil-hyphen": "Syllable breakdown, prosodic Asai segmentation, soft hyphenation, and publication-grade line wrapping.",
     "tamil-punarchi": "Sourced Nannool (Sutras 151–257) sandhi joining (Thonral, Thirithal, Keduthal, Iyalbu) and dictionary-free reverse split candidate generation.",
-    "tamil-translit": "Lossless Tamil orthographic romanization (ISO 15919, Madras Lexicon, ITRANS, Harvard-Kyoto) and deterministic offline input (Tamil99, Anjal phonetic, Suratha Bamini, Phonetic v1).",
+    "tamil-translit": "Bidirectional Tamil orthographic romanization (ISO 15919, Madras Lexicon, ITRANS, Harvard-Kyoto; lossless for ISO 15919 and ITRANS) and deterministic offline input (Tamil99, Anjal phonetic, Suratha Bamini, Phonetic v1).",
     "tamil-tokenize": "Offline, source-preserving Tamil word and sentence segmentation with exact UTF-8 byte and written-unit offsets, attested abbreviation handling, and opt-in stopword profiles.",
     "tamil-lexicon": "Pure-Rust, zero-unsafe TMLPACK1/TMLPACK2 binary lexicon reader, pack registry, FST prefix/fuzzy/stem search, Mayangoli folding, reverse English gloss index, and lexical relations engine.",
     "tamil-morph": "Literary Senthamizh Tamil stemmer/lemmatizer, 8-case Vetrumai nominal analyzer, 6-part Pagu-padham verbal analyzer (Graul 7-class / Madras 12-class), lexicon-validated compound splitter, and optional forward inflection generator.",
@@ -140,7 +133,7 @@ FEATURE_TABLES = {
 | --- | --- |
 | **Segmentation** | Tailored Tamil grapheme clusters via `get_letters` or the borrowed `Letters` iterator (accurately preserving `க்ஷ` and `ஸ்ரீ`). |
 | **Phonology** | Tholkappiyam mora metrics (`Maathirai`, `baseline_maathirai`), letter quantity classification (`is_kuril`, `is_nedil`, `is_mei`, `is_otru`, `is_aytham`), and homorganic cognates (`get_cognate`, `are_cognates`). |
-| **Syllable Nuclei** | Zero-allocation orthographic syllable segmentation (`Olippasai`, `OlippasaiIter`) borrowing directly from input string slices. |
+| **Syllable Nuclei** | Orthographic syllable segmentation (`Olippasai`, `OlippasaiIter`) that borrows directly from input string slices. |
 | **Normalization** | NFC/NFD canonical normalization and scalar-level inspection. |
 | **Ezhuthu** | Mei/Uyir splitting and composition (`split_uyirmei`, `compose_uyirmei`). |""",
     "tamil-norm": """| Operation | Behavior |
@@ -172,7 +165,7 @@ FEATURE_TABLES = {
 | **Limits** | No PDF parsing, automatic detection, or complete historical-font coverage. |""",
     "tamil-toolkit": """| Area | Capabilities |
 | --- | --- |
-| **Text & Phonology** | Unicode letter operations, normalization, inspection, Tholkappiyam mora (`Maathirai`), homorganic cognates (`Ina Ezhuthu`), and zero-allocation syllable nuclei (`Olippasai`). |
+| **Text & Phonology** | Unicode letter operations, normalization, inspection, Tholkappiyam mora (`Maathirai`), homorganic cognates (`Ina Ezhuthu`), and borrowed syllable nuclei (`Olippasai`). |
 | **Tokenization** | Offline, source-preserving word and sentence segmentation (`tokenize_words`, `segment_sentences`) with UTF-8 byte & written-unit offsets, attested Tamil abbreviations, and opt-in stopword profiles. |
 | **Ordering and numbers** | Agara sorting, Tamil number words, bounded exact numeric strings and currency amounts, symbol metadata, fractions, and Gregorian civil arithmetic. |
 | **Tamil calendar** | Bounded Thirukanitham Drik conversion and panchangam reports, a named Nava Panchangam/Tamil-rule TN subset for solar festivals and Amavasya/Pournami Aparahna selection with sunrise fallback, and selected authority-published TN/SL annual holiday schedules; Vakiya and Sri Lanka observances are unsupported and calendar fixture suites remain planned. |
@@ -191,7 +184,7 @@ FEATURE_TABLES = {
 | **Rule Inspection (`rules`)** | Queryable sutra inventory and edition notes across *Ezhuttiyal*, *Padaviyal*, *Uyireeru*, *Meyyeeru*, and *Urupu*. |""",
     "tamil-translit": """| Area | Capabilities |
 | --- | --- |
-| **Scholarly Romanization** | Lossless bidirectional ISO 15919, Madras Lexicon, ITRANS, and Harvard-Kyoto transliteration (`transliterate`). |
+| **Scholarly Romanization** | Bidirectional ISO 15919, Madras Lexicon, ITRANS, and Harvard-Kyoto transliteration, lossless for ISO 15919 and ITRANS (`transliterate`). |
 | **Offline Input** | Deterministic Tamil99, Anjal phonetic, Suratha Bamini, and rule-based Phonetic/Tanglish v1 input (`transliterate`). |""",
     "tamil-tokenize": """| Area | Capabilities |
 | --- | --- |
@@ -225,15 +218,6 @@ CONTRACTS = {
     "tamil-morph": "docs/specs/morph-v0.1.md",
     "tamil-toolkit": "README.md#capability-contracts",
 }
-UNRELEASED_NOTES = {
-    name: (
-        "This candidate includes owner-approved numerals v0.3 and experimental, bounded calendar APIs. "
-        "Calendar acceptance suites remain planned and their selected review runs are separate from active numeral parity. "
-        "Thirukanitham, Ujjain mean-sunrise Vakiya, named TN observances and annual holiday snapshots have explicit coverage. "
-        "Arbitrary-location Vakiya daylight, official era reconciliation and Krishna Jayanthi remain deferred. "
-        "See docs/releases/numerals-calendar-candidate.md for scope and limitations."
-    ) for name in ("tamil-numerals", "tamil-toolkit")
-}
 EXAMPLES = {
     "tamil-core": '''use tamil_core::{are_cognates, baseline_maathirai, get_letters, Letters};
 
@@ -262,11 +246,11 @@ fn main() -> Result<(), String> {
     println!("{amount}");
     Ok(())
 }''',
-    "tamil-calendar": '''use tamil_calendar::tamil_year_cycle_info;
+    "tamil-calendar": '''use tamil_calendar::solar_year_cycle_info;
 
 fn main() -> Result<(), String> {
-    let year = tamil_year_cycle_info(2026, 1)?;
-    println!("{}: {}", year.cycle_number, year.tamil);
+    let year = solar_year_cycle_info(2026)?;
+    println!("{}: {}", year.cycle_index, year.cycle_name);
     Ok(())
 }''',
     "tamil-codec": '''use tamil_codec::{bamini_to_unicode, lt_tm_codes_to_unicode, unicode_to_bamini, unicode_to_lt_tm_codes, ErrorPolicy};
@@ -294,10 +278,10 @@ fn main() -> Result<(), String> {
     println!("{} -> {}", result.original, result.hyphenated);
     Ok(())
 }''',
-    "tamil-punarchi": '''use tamil_punarchi::{join, JoinOptions};
+    "tamil-punarchi": '''use tamil_punarchi::{punarchi_join, PunarchiContext, PunarchiError, PunarchiProfile};
 
-fn main() -> Result<(), String> {
-    let result = join("மரம்", "அடி", &JoinOptions::default())?;
+fn main() -> Result<(), PunarchiError> {
+    let result = punarchi_join("மரம்", "அடி", &PunarchiContext::default(), PunarchiProfile::NannoolV1)?;
     println!("{} ({:?})", result.surface, result.transform);
     Ok(())
 }''',
@@ -320,8 +304,7 @@ fn main() {
     "tamil-lexicon": '''use tamil_lexicon::{LexiconProfile, LexiconSearchOptions, LexiconStore, PackRegistry};
 
 fn main() -> Result<(), String> {
-    let mut registry = PackRegistry::new();
-    registry.load_auto(LexiconProfile::Open)?;
+    let (_pack_dir, registry) = PackRegistry::open_default(LexiconProfile::Open)?;
     let hits = registry.search_english("gratitude", &LexiconSearchOptions::default())?;
     println!("{} matches", hits.hits.len());
     Ok(())
@@ -360,7 +343,11 @@ def sync_root_readme(text, policy):
     text = re.sub(r'(\| \*\*Node\.js 22\+ / browsers\*\* \| `npm install tamil-toolkit@)[^`]+(` \|)', rf'\g<1>{tag}\g<2>', text)
     text = re.sub(r'(\| SDK \| Install )[^\|]+( \| Version \| Downloads \|)', rf'\g<1>{lbl}\g<2>', text)
     text = re.sub(r'(npm[’\']s `)[^`]+(` tag points to )[^;]+(;)', rf'\g<1>{tag}\g<2>{lbl}\g<3>', text)
-    text = re.sub(r'(All (?:six|nine|ten) Rust crates are published at `)[^`]+(`:)', rf'\g<1>{v}\g<2>', text)
+    crates = [f"[`{name}`](https://crates.io/crates/{name})" for name in policy["public_crates"]]
+    listed = ", ".join(crates[:-1]) + f", and {crates[-1]}"
+    count = len(crates)
+    text = re.sub(r'(?m)^All [^\n]*Rust crates are published at `[^\n]*$',
+                  lambda _: f"All {count} Rust crates are published at `{v}`: {listed}.", text)
     text = re.sub(r'https://docs\.rs/tamil-toolkit/[^/]+/tamil_toolkit/', f'https://docs.rs/tamil-toolkit/{v}/tamil_toolkit/', text)
     text = re.sub(r'\[[^\]]+ compatibility details\]\(docs/releases/[^)]+\.md#compatibility-and-scope\)',
                   f'[{lbl} compatibility details](docs/releases/{rec}.md#compatibility-and-scope)', text)
@@ -400,6 +387,17 @@ def sync_js_readme(text, policy):
     text = re.sub(r'https://github\.com/abishtakan/tamil-toolkit/blob/master/docs/releases/[^/)]+\.md#compatibility-and-scope',
                   f'https://github.com/abishtakan/tamil-toolkit/blob/master/docs/releases/{rec}.md#compatibility-and-scope', text)
     return text
+
+
+def sync_llms(text, policy):
+    v = policy["version"]
+    pv = policy["python_version"]
+    rec = policy["record_name"]
+    text = re.sub(r'(cargo add tamil-toolkit@=)[\w.-]+', rf'\g<1>{v}', text)
+    text = re.sub(r'(pip install tamil-toolkit==)[\w.-]+', rf'\g<1>{pv}', text)
+    text = re.sub(r'(## Installation \(Current )[^\s)]+( Release\))', rf'\g<1>{v}\g<2>', text)
+    return re.sub(r'\[[\w.-]+ Release Evidence\]\([^)]*/docs/releases/[^)]+\.md\)',
+                  f'[{v} Release Evidence](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/releases/{rec}.md)', text)
 
 
 def _safe_relative_posix(rel: str) -> PurePosixPath:
@@ -626,6 +624,7 @@ _NOTICE_REF_LICENSE_FILES = (
     "tests/reference/codec-v0.1/LICENSE-pakeetharan.txt",
     "tests/reference/codec-tscii/LICENSE.txt",
     "tests/reference/calendar-thirukanitham-v1/astro-LICENSE.md",
+    "tests/reference/hyphen-v0.1/LICENSE-smc.txt",
 )
 
 
@@ -724,6 +723,7 @@ Unicode 17 and CLDR 49 data: https://www.unicode.org/ and https://cldr.unicode.o
 Bamini mapping sources: https://github.com/ag-sanjjeev/app-tamil-fonts-unicode-converter
 and https://github.com/Pakeetharan/unicode-bamini-converter
 TSCII mapping source: https://github.com/mayooresan/Android-TamilUtil
+Tamil hyphenation patterns revise the SMC patterns: https://github.com/smc/hyphenation
 LT-TM, Vanavil, Senthamil, Shree-Tam, Softview, and TBO mapping references:
 Azhagi+ Portable configurations; source digests and scope are recorded in
 docs/specs/codec-lt-tm.md, docs/specs/codec-vanavil.md, and
@@ -742,10 +742,8 @@ Tamil calendar display labels are extracted as short factual name lists from
 Tamil Virtual Academy's educational page; its reuse terms were not stated, so
 no license or permission is asserted and no prose or page/table image is copied.
 Tamil Gregorian weekday labels are from CLDR 49 under Unicode data terms.
-The Latin transliterations of the seven weekday names are from Vidya Mohan and
-Rajiv Ranjan, *Basic Tamil* (2024), chapter 6.1, under CC BY-NC 4.0; attribution
-and the noncommercial condition remain applicable. No images or surrounding
-text from the book are included.
+The Latin transliterations of the seven weekday names are derived from those
+CLDR names with this project's phonetic-v1 scheme.
 Historical Vakyakarana solar-transit, Bhupadi correction, and Candra-vakya
 values are transcribed as mathematical facts from *Vakyakarana with
 Sundararaja's Laghuprakashika*, eds. T. S. Kuppanna Sastri and K. V. Sarma,
@@ -783,6 +781,7 @@ locked Rust dependency graph with the complete upstream license texts.
         ("Pakeetharan Balasubramaniam Bamini reference (MIT)", "tests/reference/codec-v0.1/LICENSE-pakeetharan.txt"),
         ("Jay Mayu Android TamilUtil reference (MIT)", "tests/reference/codec-tscii/LICENSE.txt"),
         ("astro 2.0.0 by Saurav Sachidanand (MIT)", "tests/reference/calendar-thirukanitham-v1/astro-LICENSE.md"),
+        ("SMC Tamil hyphenation patterns (MIT)", "tests/reference/hyphen-v0.1/LICENSE-smc.txt"),
     ):
         text += f"## {title}\n\n```text\n{(root / source).read_text(encoding='utf-8').strip()}\n```\n\n"
     target_profiles = tuple(DICTIONARY_PACK_PROFILES) if profiles is None else _validate_profiles(profiles)
@@ -817,6 +816,7 @@ def expected_files(root=ROOT):
         "tests/reference/codec-v0.1/LICENSE-pakeetharan.txt",
         "tests/reference/codec-tscii/LICENSE.txt",
         "tests/reference/calendar-thirukanitham-v1/astro-LICENSE.md",
+        "tests/reference/hyphen-v0.1/LICENSE-smc.txt",
     )):
         notice = notices(root)
         files[root / "THIRD_PARTY_NOTICES.md"] = notice
@@ -831,9 +831,6 @@ def expected_files(root=ROOT):
                      else "APIs may change before stability.")
         contract_url = f"https://github.com/abishtakan/tamil-toolkit/blob/master/{CONTRACTS[name]}"
         record_title = f"{policy['channel'].title()} release record"
-        unreleased_note = UNRELEASED_NOTES.get(name, "")
-        if unreleased_note:
-            unreleased_note = " " + unreleased_note
         license_badge = (
             "[![Apache-2.0 license](https://img.shields.io/github/license/abishtakan/tamil-toolkit?style=flat-square)]"
             "(https://github.com/abishtakan/tamil-toolkit/blob/master/LICENSE)"
@@ -863,7 +860,7 @@ Contributions are welcome; see the [contributor guide](https://github.com/abisht
 {FEATURE_TABLES[name]}
 
 {label} `{version}`. {stability} This package provides bounded APIs and does not
-attempt complete Tamil linguistic coverage.{unreleased_note}
+attempt complete Tamil linguistic coverage.
 
 ## Install
 
@@ -871,7 +868,7 @@ attempt complete Tamil linguistic coverage.{unreleased_note}
 cargo add {name}@={version}
 ```
 
-Or add the exact alpha dependency to `Cargo.toml`:
+Or add the exact dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]
@@ -880,7 +877,7 @@ Or add the exact alpha dependency to `Cargo.toml`:
 
 ## Example
 
-```rust
+```{"rust,no_run" if name == "tamil-lexicon" else "rust"}
 {EXAMPLES[name]}
 ```
 
@@ -910,6 +907,7 @@ Or add the exact alpha dependency to `Cargo.toml`:
         (root / "README.md", sync_root_readme),
         (root / "bindings/python/README.md", sync_python_readme),
         (root / "bindings/js-wasm/README.md", sync_js_readme),
+        (root / "llms.txt", sync_llms),
     ):
         if readme_path.is_file():
             content = readme_path.read_text(encoding="utf-8")

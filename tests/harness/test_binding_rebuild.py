@@ -90,3 +90,59 @@ def test_strict_vector_projection_preserves_request_options():
     assert request == {"op": "lexicon_lookup", "input": "x", "packs": ["core"],
                        "region": None, "register": None, "unknown_option": 1}
     assert "id" in case  # projection cannot alter the fixture or its expected outcome
+
+
+def _dart_input_hash(root):
+    spec = tasks.resolve_lexicon_profile("default", root=root)
+    toolchain = tasks.collect_toolchain_fingerprint(root)
+    return tasks._compute_target_input_hash(root, "dart", spec, toolchain)
+
+
+def test_binding_cache_key_covers_canonical_lexicon_files(tmp_path):
+    for name in ("morph-verbs.toml", "punarchi-nannool.toml", "tokenize-v0.1.toml"):
+        path = tmp_path / "lexicon" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("a = 1\n", encoding="utf-8")
+        before = _dart_input_hash(tmp_path)
+        path.write_text("a = 2\n", encoding="utf-8")
+        assert _dart_input_hash(tmp_path) != before, name
+
+
+def test_binding_cache_key_covers_cargo_build_variables(tmp_path, monkeypatch):
+    names = ("CARGO_BUILD_RUSTFLAGS", "CARGO_PROFILE_DEV_OVERFLOW_CHECKS",
+             "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS")
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+        before = _dart_input_hash(tmp_path)
+        monkeypatch.setenv(name, "x")
+        assert _dart_input_hash(tmp_path) != before, name
+        monkeypatch.delenv(name)
+
+
+def test_harness_and_parity_report_skip_reasons(monkeypatch):
+    calls = []
+    monkeypatch.setattr(tasks, "run", lambda *args, **kwargs: calls.append(args))
+    tasks.test_harness(workers="0")
+    assert "-rfEs" in calls[-1]
+
+
+def test_bootstrap_creates_the_ignored_release_copies(monkeypatch):
+    calls = []
+    monkeypatch.setattr(tasks, "run", lambda *args, **kwargs: calls.append(args[1:]))
+    monkeypatch.setattr(tasks, "sync_bindings", lambda: None)
+    tasks.bootstrap()
+    assert ("tools/release_files.py",) in calls
+
+
+def test_binding_cache_key_covers_cargo_home_config_without_keeping_it(tmp_path, monkeypatch):
+    home = tmp_path / "cargo-home"
+    home.mkdir()
+    monkeypatch.setenv("CARGO_HOME", str(home))
+    absent = _dart_input_hash(tmp_path)
+    config = home / "config.toml"
+    config.write_text('[registry]\ntoken = "not-a-real-secret"\n', encoding="utf-8")
+    present = _dart_input_hash(tmp_path)
+    assert present != absent
+    assert "not-a-real-secret" not in repr(tasks.collect_toolchain_fingerprint(tmp_path))
+    config.write_text('[build]\nrustflags = ["-Cdebug-assertions=off"]\n', encoding="utf-8")
+    assert _dart_input_hash(tmp_path) != present

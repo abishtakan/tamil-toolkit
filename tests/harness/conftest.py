@@ -337,6 +337,7 @@ def _build_small_canonical_repo(
         "tests/reference/codec-v0.1/LICENSE-pakeetharan.txt",
         "tests/reference/codec-tscii/LICENSE.txt",
         "tests/reference/calendar-thirukanitham-v1/astro-LICENSE.md",
+        "tests/reference/hyphen-v0.1/LICENSE-smc.txt",
     )
     for rel in notice_ref_files:
         src = ROOT / rel

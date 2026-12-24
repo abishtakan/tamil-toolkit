@@ -482,13 +482,16 @@ def rust(profile=None):
         (consumer / "Cargo.toml").write_text(
             consumer_cargo_toml(VERSION, extracted, spec), encoding="utf-8")
         shutil.copy2(SMOKE / "rust_consumer.rs", consumer / "src/main.rs")
-        consumer_env = {**os.environ, **profile_env(spec, include_planned=bool(spec.planned_suites)), "TAMIL_MORPH_FIXTURE_PACK": str(ROOT / "tests/fixtures/morph-v0.1/morph_v01_fixture.tlpack")}
+        # Published crates never carry dictionaries (see verify_rust_crate_archive), so a consumer
+        # that enables this profile's features must still build and see the default runtime.
+        runtime = resolve_lexicon_profile("default")
+        consumer_env = {**os.environ, **profile_env(runtime, include_planned=bool(runtime.planned_suites)), "TAMIL_MORPH_FIXTURE_PACK": str(ROOT / "tests/fixtures/morph-v0.1/morph_v01_fixture.tlpack")}
         run(
             "cargo",
             "run",
             "--quiet",
             "--",
-            fixtures(consumer, profile=spec.name, extra_planned=spec.planned_suites),
+            fixtures(consumer, profile=runtime.name, extra_planned=runtime.planned_suites),
             cwd=consumer,
             env=consumer_env,
         )

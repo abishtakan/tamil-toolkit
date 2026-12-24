@@ -1,11 +1,14 @@
 """Release guardrails reject drift and tampering before any registry write."""
 
 import io
+import hashlib
 import json
 import shutil
 import tarfile
 import zipfile
 
+import subprocess
+import sys
 import pytest
 
 from tools import release_policy as gate
@@ -361,6 +364,13 @@ def test_is_published_query(monkeypatch):
     class MockResponse:
         status = 200
 
+        def read(self):
+            version = "0.1.0a3"
+            names = [f"tamil_toolkit-{version}.tar.gz", *(
+                f"tamil_toolkit-{version}-cp311-abi3-{tag}.whl"
+                for tag in ("manylinux2014_x86_64.manylinux_2_17_x86_64", "win_amd64", "macosx_11_0_arm64"))]
+            return json.dumps({"urls": [{"filename": name, "digests": {"sha256": "0"}} for name in names]}).encode()
+
         def __enter__(self):
             return self
 
@@ -473,3 +483,97 @@ def test_future_crate_implementation_allowed(repository, name):
     (directory / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n', encoding="utf-8")
     (directory / "src/lib.rs").write_text('pub const STATUS: &str = "planned";\npub fn operation() -> usize { 1 }\n', encoding="utf-8")
     gate.check_dependency_dag(repository)
+
+
+def _git(cwd, *args):
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args],
+        cwd=cwd, check=True, capture_output=True, text=True,
+    ).stdout.strip()
+
+
+def test_publish_source_must_be_merged_into_master(tmp_path):
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git(origin, "init", "-q", "-b", "master")
+    _git(origin, "commit", "-q", "--allow-empty", "-m", "reviewed")
+    merged = _git(origin, "rev-parse", "HEAD")
+    _git(origin, "commit", "-q", "--allow-empty", "-m", "later")
+    _git(origin, "checkout", "-q", "-b", "feature")
+    _git(origin, "commit", "-q", "--allow-empty", "-m", "unreviewed")
+    unmerged = _git(origin, "rev-parse", "HEAD")
+    _git(origin, "checkout", "-q", "master")
+    # The publish jobs start from a depth-1 checkout of master.
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "-q", "--depth=1", origin.as_uri(), str(clone))
+
+    gate.require_merged(merged, "master", root=clone)
+    with pytest.raises(ValueError, match="not an ancestor of origin/master"):
+        gate.require_merged(unmerged, "master", root=clone)
+    _git(clone, "fetch", "-q", "origin", "feature")
+    with pytest.raises(ValueError, match="not an ancestor of origin/master"):
+        gate.require_merged(unmerged, "master", root=clone)
+
+
+def test_verify_run_command_checks_ancestry(tmp_path, monkeypatch):
+    checked = []
+    monkeypatch.setattr(gate, "verify_run", lambda *args: None)
+    monkeypatch.setattr(gate, "read_json", lambda path: {})
+    monkeypatch.setattr(gate, "load", lambda root: {"branch": "master"})
+    monkeypatch.setattr(gate, "require_merged", lambda *args, **kwargs: checked.append(args), raising=False)
+    monkeypatch.setattr(sys, "argv", ["release_policy.py", "verify-run", "--source-sha", SHA,
+                                      "--run-info", "r.json", "--directory", str(tmp_path), "--workflow-id", "1"])
+    gate.main()
+    assert checked == [(SHA, "master")]
+
+
+def _pypi_serves(monkeypatch, files):
+    """Mock the PyPI JSON API so it lists exactly `files` ({name: sha256})."""
+    body = json.dumps({"urls": [{"filename": n, "digests": {"sha256": d}} for n, d in files.items()]}).encode()
+
+    class Response(io.BytesIO):
+        status = 200
+
+    monkeypatch.setattr(gate.urllib.request, "urlopen", lambda req, timeout=10: Response(body))
+
+
+ALL_DISTRIBUTIONS = (
+    "tamil_toolkit-0.5.0.tar.gz",
+    "tamil_toolkit-0.5.0-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+    "tamil_toolkit-0.5.0-cp311-abi3-win_amd64.whl",
+    "tamil_toolkit-0.5.0-cp311-abi3-macosx_11_0_arm64.whl",
+)
+
+
+@pytest.mark.parametrize("missing", ALL_DISTRIBUTIONS)
+def test_pypi_release_missing_any_file_is_not_published(monkeypatch, missing):
+    _pypi_serves(monkeypatch, {name: "0" for name in ALL_DISTRIBUTIONS if name != missing})
+    assert gate.is_published("pypi", "tamil-toolkit", "0.5.0") is False
+
+
+def test_retry_uploads_only_the_files_pypi_lacks(tmp_path, monkeypatch):
+    for name in ALL_DISTRIBUTIONS:
+        (tmp_path / name).write_bytes(name.encode())
+    done = ALL_DISTRIBUTIONS[:2]
+    _pypi_serves(monkeypatch, {name: hashlib.sha256(name.encode()).hexdigest() for name in done})
+    gate.drop_uploaded(tmp_path, "0.5.0")
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(ALL_DISTRIBUTIONS[2:])
+
+
+def test_retry_refuses_a_different_file_already_on_pypi(tmp_path, monkeypatch):
+    (tmp_path / ALL_DISTRIBUTIONS[0]).write_bytes(b"reviewed")
+    _pypi_serves(monkeypatch, {ALL_DISTRIBUTIONS[0]: "f" * 64})
+    with pytest.raises(ValueError, match="differs from the reviewed build"):
+        gate.drop_uploaded(tmp_path, "0.5.0")
+
+
+def test_pypi_verify_command_prunes_uploaded_files(tmp_path, monkeypatch):
+    pruned = []
+    monkeypatch.setattr(gate, "verify", lambda *args, **kwargs: {})
+    monkeypatch.setattr(gate, "load", lambda root: {"python_version": "0.5.0"})
+    monkeypatch.setattr(gate, "drop_uploaded", lambda *args: pruned.append(args), raising=False)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.setattr(sys, "argv", ["release_policy.py", "verify", "--registry", "pypi",
+                                      "--source-sha", SHA, "--dist", str(tmp_path)])
+    gate.main()
+    assert pruned == [(tmp_path, "0.5.0")]

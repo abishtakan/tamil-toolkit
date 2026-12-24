@@ -159,7 +159,9 @@ def test_expected_dictionary_mapping_count_and_no_dev_only_assets(
     ]
     # The 0.3.0 allowlist adds four release files each for punarchi, lexicon, and morph,
     # plus the two compiled Nannool source tables for punarchi and three morph TOML tables.
-    assert len(expected) == 110 + (20 * 3) + 4
+    # tamil-numerals stopped shipping eight unused calendar tables; llms.txt and the
+    # codec detection grammar table joined the synchronized set.
+    assert len(expected) == 110 + (20 * 3) + 4 - 8 + 2
 
     all_rel = [p.relative_to(ROOT).as_posix() for p in expected]
     assert all("cldf" not in rel for rel in all_rel)

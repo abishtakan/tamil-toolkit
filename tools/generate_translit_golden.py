@@ -8,9 +8,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "tests/golden/translit_v01.jsonl"
 SOURCE = "Phase 8 tamil-translit v0.1 contract; docs/specs/translit-v0.1.md"
+ISO_SOURCE = (
+    "ISO 15919 colon separator: A. P. Stone, How to use ISO 15919, Notes (2002); "
+    "https://web.archive.org/web/20110513235759id_/http://homepage.ntlworld.com/stone-catend/trinotes.htm"
+)
+ITRANS_SOURCE = (
+    "ITRANS 5.3 TRANS.TXT, use _ to break lexical scans; https://sources.debian.org/src/itrans/5.3-6/TRANS.TXT/"
+)
+T99_SOURCE = "TamilNet 99 Annexure II keystroke rules; http://www.tamilvu.org/Tamilnet99/annex2.htm"
+SURATHA_SOURCE = (
+    "Suratha Bamini keyboard, Keyman thamizha_bamini 2.2.2 (MIT); "
+    "https://github.com/keymanapp/keyboards/blob/master/release/t/thamizha_bamini/source/thamizha_bamini.kmn"
+)
+BAMINI_SOURCE = "Bamini key table lexicon/bamini.toml (bamini-v1); docs/specs/codec-v0.1.md"
 
 
-def row(identifier, op, inp, expected, tags, *, error=False):
+def row(identifier, op, inp, expected, tags, *, error=False, source=SOURCE):
     obj = {
         "id": identifier,
         "op": op,
@@ -18,7 +31,7 @@ def row(identifier, op, inp, expected, tags, *, error=False):
         "expected_error" if error else "expected": expected,
         "dialect": "COMMON",
         "tags": ["translit", *tags],
-        "source": SOURCE,
+        "source": source,
     }
     return json.dumps(obj, ensure_ascii=True, separators=(",", ":"))
 
@@ -70,6 +83,29 @@ def render() -> str:
         lines.append(row(f"tr_phrase_{tag}_to_lat", "transliterate", {"text": ta, "scheme": scheme_id, "direction": "to_latin"}, lat, ["phrase"]))
         lines.append(row(f"tr_phrase_{tag}_to_ta", "transliterate", {"text": lat, "scheme": scheme_id, "direction": "to_tamil"}, ta, ["phrase"]))
 
+    # Adjacent letters whose tokens would merge: separated where the scheme has a sourced
+    # separator, merged where it has none.
+    separator_cases = [
+        ("iso_a_i", "iso-15919", "\u0B85\u0B87\u0B85\u0BA4\u0BBF\u0BAE\u0BC1\u0B95", "a:iatimuka", ISO_SOURCE),
+        ("iso_a_u", "iso-15919", "\u0B95\u0B89", "ka:u", ISO_SOURCE),
+        ("iso_mei_vowel", "iso-15919", "\u0B8E\u0BAE\u0BCD\u0B8E\u0BB2\u0BCD\u0B8F", "em:el:\u0113", ISO_SOURCE),
+        ("iso_literal", "iso-15919", "\u0BAA\u0BC6\u0BAF\u0BB0\u0BCD:\u0B85\u0BB0\u0BC1\u0BA3\u0BCD", "peyar::aru\u1E47", ISO_SOURCE),
+        ("iso_plain_colon", "iso-15919", "\u0BAE\u0BA3\u0BBF: 10:30", "ma\u1E47i: 10:30", ISO_SOURCE),
+        ("itrans_a_ii", "itrans", "\u0B95\u0B88", "ka_ii", ITRANS_SOURCE),
+        ("itrans_i_i", "itrans", "\u0BAA\u0BBF\u0B87", "pi_i", ITRANS_SOURCE),
+        ("itrans_mei_vowel", "itrans", "\u0B8E\u0BAE\u0BCD\u0B8E\u0BB2\u0BCD\u0B8F", "em_el_E", ITRANS_SOURCE),
+        ("itrans_s_h", "itrans", "\u0B87\u0BB8\u0BCD\u0BB9\u0BBE\u0B95\u0BCD", "is_haak", ITRANS_SOURCE),
+        ("itrans_literal", "itrans", "\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD_\u0B85\u0B95\u0BB0\u0BBE\u0BA4\u0BBF", "tamizh__akaraati", ITRANS_SOURCE),
+        ("itrans_plain_underscore", "itrans", "\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD_\u0BAE\u0BCA\u0BB4\u0BBF", "tamizh_mozhi", ITRANS_SOURCE),
+    ]
+    for tag, scheme_id, ta, lat, source in separator_cases:
+        lines.append(row(f"tr_separator_{tag}_to_lat", "transliterate", {"text": ta, "scheme": scheme_id, "direction": "to_latin"}, lat, ["separator"], source=source))
+        lines.append(row(f"tr_separator_{tag}_to_ta", "transliterate", {"text": lat, "scheme": scheme_id, "direction": "to_tamil"}, ta, ["separator"], source=source))
+    for scheme_id in ("madras-lexicon", "harvard-kyoto"):
+        slug = scheme_id.replace("-", "_")
+        lines.append(row(f"tr_separator_none_{slug}_to_lat", "transliterate", {"text": "\u0BAE\u0B87", "scheme": scheme_id, "direction": "to_latin"}, "mai", ["separator"]))
+        lines.append(row(f"tr_separator_none_{slug}_to_ta", "transliterate", {"text": "mai", "scheme": scheme_id, "direction": "to_tamil"}, "\u0BAE\u0BC8", ["separator"]))
+
     # 2. Tamil99 keyboard layout (stateful: vowel signs, pulli, gemination, homorganic nasal+stop)
     t99_cases = [
         ("tamil", "lks/f", "\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD"),
@@ -96,6 +132,23 @@ def render() -> str:
     ]
     for tag, keys, expected in t99_cases:
         lines.append(row(f"tr_t99_{tag}", "transliterate", {"text": keys, "scheme": "tamil99", "direction": "to_tamil"}, expected, ["tamil99"]))
+    # Official keystroke rules: ksha is a consonant symbol (rule 1), and the automatic pulli
+    # rests for one stroke (rules 5 to 7).
+    t99_rule_cases = [
+        ("rule3_ksha_i", 3, "jTs", "\u0BAA\u0B95\u0BCD\u0BB7\u0BBF"),
+        ("rule3_ksha_aa", 3, "Tq", "\u0B95\u0BCD\u0BB7\u0BBE"),
+        ("rule4_ksha_twice", 4, "TT", "\u0B95\u0BCD\u0BB7\u0BCD\u0B95\u0BCD\u0BB7"),
+        ("rule5_three", 5, "hhh", "\u0B95\u0BCD\u0B95\u0B95"),
+        ("rule5_four", 5, "hhhh", "\u0B95\u0BCD\u0B95\u0B95\u0BCD\u0B95"),
+        ("rule6_ksha_a", 6, "Ta", "\u0B95\u0BCD\u0BB7"),
+        ("rule6_delink", 6, "hahh", "\u0B95\u0B95\u0BCD\u0B95"),
+        ("rule7_three", 7, ";ll", "\u0BA8\u0BCD\u0BA4\u0BA4"),
+        ("rule7_four", 7, ";lll", "\u0BA8\u0BCD\u0BA4\u0BA4\u0BCD\u0BA4"),
+        ("rule7_sangakaalam", 7, "[bhhqnkf", "\u0B9A\u0B99\u0BCD\u0B95\u0B95\u0BBE\u0BB2\u0BAE\u0BCD"),
+        ("rule8_sri_vowel", 8, "Ys", "\u0BB8\u0BCD\u0BB0\u0BC0\u0B87"),
+    ]
+    for tag, rule, keys, expected in t99_rule_cases:
+        lines.append(row(f"tr_t99_{tag}", "transliterate", {"text": keys, "scheme": "tamil99", "direction": "to_tamil"}, expected, ["tamil99"], source=f"{T99_SOURCE} (rule {rule})"))
 
     # 3. Anjal phonetic input
     anjal_cases = [
@@ -139,6 +192,23 @@ def render() -> str:
     ]
     for tag, keys, expected in bamini_cases:
         lines.append(row(f"tr_suratha_{tag}", "transliterate", {"text": keys, "scheme": "suratha-bamini", "direction": "to_tamil"}, expected, ["suratha_bamini"]))
+    suratha_layout_cases = [
+        ("uu_keys", "$ % & ^ #", "\u0B95\u0BC2 \u0BAE\u0BC2 \u0BB0\u0BC2 \u0B9F\u0BC2 \u0B9A\u0BC2", SURATHA_SOURCE),
+        ("tta_i_ii", "b B", "\u0B9F\u0BBF \u0B9F\u0BC0", SURATHA_SOURCE),
+        ("uu_suffixes", "G+ J} Sh", "\u0BAA\u0BC2 \u0BA4\u0BC2 \u0BB3\u0BC2", SURATHA_SOURCE),
+        ("aytham_and_ra", "/ H", "\u0B83 \u0BB0\u0BCD", SURATHA_SOURCE),
+        ("aa_as_ra", "mth; ghhp Fh;", "\u0B85\u0BB5\u0BB0\u0BCD \u0BAA\u0BBE\u0BB0\u0BBF \u0B95\u0BC1\u0BB0\u0BCD", SURATHA_SOURCE),
+        ("punctuation", "> @ |", ", ; '", SURATHA_SOURCE),
+        ("sri", "=", "\u0BB8\u0BCD\u0BB0\u0BC0", BAMINI_SOURCE),
+        ("grantha_u_uu", "[{ [_ `{ `_", "\u0B9C\u0BC1 \u0B9C\u0BC2 \u0BB9\u0BC1 \u0BB9\u0BC2", BAMINI_SOURCE),
+        ("au_vowel", "xsit", "\u0B94\u0BB5\u0BC8", SURATHA_SOURCE),
+        ("la_after_o", "xsp", "\u0B92\u0BB3\u0BBF", SURATHA_SOURCE),
+        ("la_veli", "ntsp", "\u0BB5\u0BC6\u0BB3\u0BBF", SURATHA_SOURCE),
+        ("la_velli", "nts;sp", "\u0BB5\u0BC6\u0BB3\u0BCD\u0BB3\u0BBF", SURATHA_SOURCE),
+        ("au_gauravu", "nfsuT", "\u0B95\u0BCC\u0BB0\u0BB5\u0BC1", SURATHA_SOURCE),
+    ]
+    for tag, keys, expected, source in suratha_layout_cases:
+        lines.append(row(f"tr_suratha_{tag}", "transliterate", {"text": keys, "scheme": "suratha-bamini", "direction": "to_tamil"}, expected, ["suratha_bamini"], source=source))
 
     # 5. Phonetic / Tanglish v1 (to_tamil + readable to_latin)
     phonetic_cases = [

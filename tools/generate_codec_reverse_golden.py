@@ -75,10 +75,15 @@ def generate():
             for dialect in ("TN", "SL"):
                 add(f"{entry['id']}_{dialect.lower()}", {"text": entry["text"]}, entry["encoded"],
                     dialect=dialect, tags=["independent_encoder"])
+    _, decoded, _ = mappings()
     for index, (left, right) in enumerate(boundary_collisions()):
+        # Both upstream encoders write one key after the other. The join is unreadable only when it
+        # spells another key exactly; a sign after the shared byte says which syllable owns it.
+        joined = canonical[left] + canonical[right]
+        lost = joined in decoded
         for dialect in ("TN", "SL"):
-            add(f"collision_{index:03}_{dialect.lower()}", {"text": left + right}, COLLISION_ERROR,
-                error=True, dialect=dialect, tags=["all_boundary_collisions"])
+            add(f"collision_{index:03}_{dialect.lower()}", {"text": left + right}, COLLISION_ERROR if lost else joined,
+                error=lost, dialect=dialect, tags=["all_boundary_collisions"])
             add(f"separated_{index:03}_{dialect.lower()}", {"text": left + " " + right}, canonical[left] + " " + canonical[right],
                 dialect=dialect, tags=["safe_boundary"])
     for prefix, codes in [("ascii", range(128)), ("tamil", range(0x0B80, 0x0C00))]:

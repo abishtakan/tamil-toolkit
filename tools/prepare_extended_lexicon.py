@@ -39,7 +39,28 @@ def shard_hex(word: str) -> str:
     return hashlib.sha256(word.encode("utf-8")).hexdigest()[:2]
 
 
+def refuse_reduced_index() -> None:
+    """Stop before a build without the Wiktionary entries replaces an index that has them."""
+    if TAWIKT_ENTRIES_PATH.exists():
+        return
+    rebuild = "`uv run --locked python tools/lexicon_tawiktionary_bulk.py`"
+    current = EXTENDED_DIR / "manifest.json"
+    if current.exists():
+        words = json.loads(current.read_text(encoding="utf-8")).get("tawiktionary_words", 0)
+        if words:
+            raise SystemExit(
+                f"Missing {TAWIKT_ENTRIES_PATH}: building now would drop {words:,} Wiktionary words from "
+                f"{EXTENDED_DIR}. Run {rebuild} first."
+            )
+    print(
+        f"WARNING: missing {TAWIKT_ENTRIES_PATH}; the extended index will hold only the embedded words. "
+        f"Run {rebuild} for the full index.",
+        file=sys.stderr,
+    )
+
+
 def prepare_extended() -> dict[str, Any]:
+    refuse_reduced_index()
     _catalog_data, embedded_browse = build_artifacts()
 
     merged: dict[str, dict[str, Any]] = {}
@@ -63,7 +84,7 @@ def prepare_extended() -> dict[str, Any]:
     source_id = "ta-wiktionary-dump-2026-11-01"
     dump_sha256 = ""
 
-    if TAWIKT_MANIFEST_PATH.exists():
+    if TAWIKT_ENTRIES_PATH.exists() and TAWIKT_MANIFEST_PATH.exists():
         m = json.loads(TAWIKT_MANIFEST_PATH.read_text(encoding="utf-8"))
         source_id = m.get("source_id", source_id)
         dump_sha256 = m.get("dump_sha256", "")

@@ -1,0 +1,7 @@
+# Every change is reviewed by the maintainer. Release and data paths are listed
+# explicitly so that a later, broader rule cannot silently take them over.
+*                      @abishtakan
+/.github/              @abishtakan
+/release-policy.toml   @abishtakan
+/tools/release*.py     @abishtakan
+/lexicon/              @abishtakan

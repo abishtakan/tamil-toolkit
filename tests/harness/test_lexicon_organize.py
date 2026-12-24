@@ -15,6 +15,7 @@ from tools.lexicon_organize import (
     DEFAULT_HISTORICAL_DIR,
     DEFAULT_HISTORICAL_PIN,
     DEFAULT_OUT_DIR,
+    DEFAULT_TAWIKT_ENTRIES,
     EXPECTED_HISTORICAL_TOTAL_ROWS,
     _apply_technical_spacing_reviews,
     _build_local_phrases,
@@ -708,6 +709,12 @@ def test_real_corpus_organized_outputs_and_determinism(tmp_path: Path) -> None:
     """Verify full real corpus outputs under target/lexicon/organized and byte-identical reproducibility."""
     if not DEFAULT_HISTORICAL_DIR.is_dir() or not DEFAULT_HISTORICAL_PIN.is_file():
         pytest.skip("Frozen historical corpus not present")
+    if not DEFAULT_TAWIKT_ENTRIES.is_file():
+        pytest.skip(
+            f"Missing {DEFAULT_TAWIKT_ENTRIES}; build it with "
+            "`uv run --locked python tools/lexicon_tawiktionary_bulk.py` "
+            "(needs the Wiktionary dump in data/sources/tawiktionary-tamil/)"
+        )
     if not (DEFAULT_OUT_DIR / "cleaning_audit.json").is_file():
         organize_lexicon(DEFAULT_OUT_DIR, track="all")
 
@@ -1080,3 +1087,18 @@ def test_phrase_source_spacing_rejects_stale_evidence(tmp_path: Path, defect: st
             writer.writerow(correction)
     with pytest.raises(ValueError, match="Phrase spacing correction"):
         _load_phrase_spacing_corrections(DEFAULT_HISTORICAL_DIR, pins, path)
+
+
+def test_real_corpus_test_skips_and_names_the_missing_wiktionary_input(tmp_path, monkeypatch) -> None:
+    import sys
+
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "DEFAULT_HISTORICAL_DIR", tmp_path)
+    monkeypatch.setattr(module, "DEFAULT_HISTORICAL_PIN", Path(__file__))
+    monkeypatch.setattr(module, "DEFAULT_OUT_DIR", tmp_path / "organized")
+    monkeypatch.setattr(module, "DEFAULT_TAWIKT_ENTRIES", tmp_path / "entries.jsonl.gz", raising=False)
+    monkeypatch.setattr(module, "organize_lexicon", lambda *args, **kwargs: pytest.fail("ran without its input"))
+    with pytest.raises(pytest.skip.Exception) as skipped:
+        test_real_corpus_organized_outputs_and_determinism(tmp_path)
+    assert "entries.jsonl.gz" in str(skipped.value)
+    assert "tools/lexicon_tawiktionary_bulk.py" in str(skipped.value)

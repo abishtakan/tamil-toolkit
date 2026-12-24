@@ -106,7 +106,8 @@ def build_and_verify(profile: str) -> dict:
             [dart, "run", "bin/archive_consumer.dart", str(package / "native" / library_name),
              str(fixture_path), spec.name, spec.manifest_sha256 or "none"],
         ]
-        consumer_env = {**os.environ, **profile_env(spec, include_planned=bool(spec.planned_suites))}
+        consumer_env = {**os.environ, **profile_env(spec, include_planned=bool(spec.planned_suites)),
+                        "TAMIL_MORPH_FIXTURE_PACK": str(ROOT / "tests/fixtures/morph-v0.1/morph_v01_fixture.tlpack")}
         transcripts = []
         for command in commands:
             result = subprocess.run(command, cwd=package, env=consumer_env, capture_output=True, text=True, encoding="utf-8")

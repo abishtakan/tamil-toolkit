@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,7 +16,14 @@ REPOSITORY = "abishtakan/tamil-toolkit"
 
 # Import release policy primitives
 sys.path.insert(0, str(ROOT / "tools"))
-from release_policy import check, load, parse_version, prepare, release_record
+from release_policy import check, is_published, load, parse_version, prepare, release_record
+
+PACKAGE = "tamil-toolkit"
+# Everything release_policy.prepare (including release_files.sync) may rewrite.
+PREPARED_PATHS = (
+    "release-policy.toml", "Cargo.toml", "Cargo.lock", "CHANGELOG.md", "README.md",
+    "THIRD_PARTY_NOTICES.md", "crates/", "bindings/", "docs/releases/",
+)
 
 cargo_bin = Path.home() / ".cargo" / "bin"
 if cargo_bin.exists() and str(cargo_bin) not in os.environ.get("PATH", "").split(os.pathsep):
@@ -72,15 +80,20 @@ def check_gh_authenticated():
         raise RuntimeError(f"GitHub CLI is not authenticated: {e}") from e
 
 
+def head_commit(root=ROOT) -> str:
+    return run_command("git", "rev-parse", "HEAD", cwd=root, capture=True).strip()
+
+
 def run_pre_release_tests(root=ROOT):
     """Executes the complete test matrix across all runtimes prior to release."""
+    if not shutil.which("dart"):
+        raise RuntimeError("The release gate requires 'dart' on PATH for the Dart binding tests")
     print("=== Executing Pre-Release Test Gate ===", flush=True)
     tasks_script = root / "tools" / "tasks.py"
     # 1. agent-pre-stop-gate (checks unicode, release policy, formatting, clippy, unit tests, golden parity)
     run_command(sys.executable, str(tasks_script), "agent-pre-stop-gate", cwd=root)
     # 2. test-dart
-    if shutil.which("dart"):
-        run_command(sys.executable, str(tasks_script), "test-dart", cwd=root)
+    run_command(sys.executable, str(tasks_script), "test-dart", cwd=root)
     # 3. release-check (smoke tests on actual repackaged archives)
     release_script = root / "tools" / "release.py"
     run_command(sys.executable, str(release_script), "all", "--lexicon-profile", "default", cwd=root)
@@ -88,207 +101,220 @@ def run_pre_release_tests(root=ROOT):
 
 
 def bump_version_and_push(version: str, root=ROOT) -> str:
-    """Prepares the version bump, updates changelog/lockfiles, commits, and pushes to remote."""
+    """Bumps versions in a clean tree, commits only those files, and pushes."""
     print(f"=== Bumping Version to {version} ===", flush=True)
     prepare(version, root=root, lockfile=True, changelog=True)
-    run_command("git", "add", "-A", cwd=root)
+    status = run_command("git", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all",
+                         cwd=root, capture=True)
+    changed = [entry[3:] for entry in status.split("\0") if entry]
+    unexpected = [path for path in changed if not path.startswith(PREPARED_PATHS)]
+    if unexpected:
+        raise RuntimeError("Files changed that version preparation does not own: " + ", ".join(unexpected))
+    run_command("git", "add", "--", *changed, cwd=root)
     commit_msg = f"release: {version}"
     run_command("git", "commit", "-m", commit_msg, cwd=root)
     run_command("git", "push", "origin", "master", cwd=root)
-    head_sha = run_command("git", "rev-parse", "HEAD", cwd=root, capture=True).strip()
+    head_sha = head_commit(root)
     print(f"Committed and pushed version bump: {head_sha} ({commit_msg})", flush=True)
     return head_sha
 
 
-def dispatch_artifact_matrix(head_sha: str, timeout_seconds=1200) -> int:
-    """Triggers alpha-artifacts.yml on GitHub Actions and streams execution until success."""
-    print(f"=== Dispatching Artifact Matrix Workflow for commit {head_sha[:10]} ===", flush=True)
-    # Dispatch workflow
-    run_command("gh", "workflow", "run", "alpha-artifacts.yml", "-f", "source_ref=master")
-    # Wait for run to appear
-    print("Waiting for artifact run to register on GitHub...", flush=True)
-    run_id = None
-    start_time = time.time()
-    while time.time() - start_time < 60:
+def latest_run_id(workflow_file: str) -> int:
+    """Newest existing run of a workflow. Listing errors propagate: guessing could reuse an old run."""
+    raw = run_command("gh", "run", "list", f"--workflow={workflow_file}", "--branch=master", "--limit=1",
+                      "--json", "databaseId", capture=True)
+    runs = json.loads(raw)
+    return int(runs[0]["databaseId"]) if runs else 0
+
+
+def wait_for_new_run(workflow_file: str, previous_id: int, head_sha: str | None = None) -> int:
+    print(f"Waiting for {workflow_file} run to register on GitHub...", flush=True)
+    for _ in range(12):
         time.sleep(5)
-        runs_raw = run_command(
-            "gh", "run", "list", "--workflow=alpha-artifacts.yml", "--branch=master", "--limit=3",
-            "--json", "databaseId,headSha,status,createdAt", capture=True
-        )
-        try:
-            runs = json.loads(runs_raw)
-            for r in runs:
-                if r.get("headSha") == head_sha:
-                    run_id = r["databaseId"]
-                    break
-        except Exception:
-            continue
-        if run_id:
-            break
+        raw = run_command("gh", "run", "list", f"--workflow={workflow_file}", "--branch=master", "--limit=5",
+                          "--json", "databaseId,headSha", capture=True)
+        for entry in json.loads(raw):
+            if int(entry["databaseId"]) > previous_id and (head_sha is None or entry.get("headSha") == head_sha):
+                return int(entry["databaseId"])
+    raise RuntimeError(f"Could not locate the new {workflow_file} run on GitHub Actions.")
 
-    if not run_id:
-        raise RuntimeError(f"Could not locate alpha-artifacts.yml run for commit {head_sha}")
 
-    print(f"Artifact run registered with ID: {run_id}. Watching execution...", flush=True)
-    # Watch run until completion
+def run_url(run_id) -> str:
+    return f"https://github.com/{REPOSITORY}/actions/runs/{run_id}"
+
+
+def watch_run(run_id: int, label: str) -> int:
+    print(f"{label} run {run_id}: {run_url(run_id)}", flush=True)
+    print("If it waits for environment approval, a required reviewer must approve it at that URL.", flush=True)
     try:
         run_command("gh", "run", "watch", str(run_id), "--exit-status")
     except subprocess.CalledProcessError as e:
-        raise RuntimeError(f"Artifact matrix build run {run_id} failed: https://github.com/{REPOSITORY}/actions/runs/{run_id}") from e
-
-    print(f"Artifact matrix build run {run_id} succeeded!", flush=True)
-    return run_id
-
-
-def dispatch_and_watch(workflow_file: str, inputs: dict, label: str, optional=False) -> int:
-    """Dispatches a workflow on GitHub Actions and streams execution until completion."""
-    print(f"\n=== Dispatching {label} ({workflow_file}) ===", flush=True)
-    prev_run_id = 0
-    try:
-        prev_raw = run_command(
-            "gh", "run", "list", f"--workflow={workflow_file}", "--branch=master", "--limit=1",
-            "--json", "databaseId", capture=True
-        )
-        prev_runs = json.loads(prev_raw)
-        if prev_runs:
-            prev_run_id = int(prev_runs[0]["databaseId"])
-    except Exception:
-        pass
-
-    args = ["gh", "workflow", "run", workflow_file]
-    for k, v in inputs.items():
-        args.extend(["-f", f"{k}={v}"])
-    dispatch_out = run_command(*args, capture=True)
-    if dispatch_out:
-        print(dispatch_out.strip(), flush=True)
-
-    run_id = None
-    match = re.search(r"/actions/runs/(\d+)", dispatch_out or "")
-    if match:
-        run_id = int(match.group(1))
-    else:
-        print(f"Waiting for {workflow_file} run to register on GitHub...", flush=True)
-        start_time = time.time()
-        while time.time() - start_time < 60:
-            time.sleep(5)
-            runs_raw = run_command(
-                "gh", "run", "list", f"--workflow={workflow_file}", "--branch=master", "--limit=5",
-                "--json", "databaseId,status,createdAt", capture=True
-            )
-            try:
-                runs = json.loads(runs_raw)
-                newer = [r for r in runs if int(r["databaseId"]) > prev_run_id]
-                if newer:
-                    run_id = int(newer[0]["databaseId"])
-                    break
-            except Exception:
-                continue
-
-    if not run_id:
-        raise RuntimeError(f"Could not locate {workflow_file} run on GitHub Actions.")
-
-    print(f"{label} run registered with ID: {run_id}. Watching execution...", flush=True)
-
-    # Auto-approve environment deployments if required (e.g., PyPI environment protection)
-    time.sleep(3)
-    for _ in range(5):
-        try:
-            pending_raw = run_command("gh", "api", f"repos/{REPOSITORY}/actions/runs/{run_id}/pending_deployments", capture=True)
-            pending = json.loads(pending_raw)
-            approved = False
-            for dep in pending:
-                if dep.get("current_user_can_approve"):
-                    env_id = dep["environment"]["id"]
-                    env_name = dep["environment"]["name"]
-                    print(f"Auto-approving deployment for '{env_name}'...", flush=True)
-                    run_command("gh", "api", "--method", "POST", f"repos/{REPOSITORY}/actions/runs/{run_id}/pending_deployments",
-                                "-F", f"environment_ids[]={env_id}", "-F", "state=approved", "-F", "comment=Auto-approved release deployment")
-                    approved = True
-            if approved or not pending:
-                break
-        except Exception:
-            pass
-        time.sleep(2)
-
-    try:
-        run_command("gh", "run", "watch", str(run_id), "--exit-status")
-    except subprocess.CalledProcessError as e:
-        if optional:
-            print(f"Warning: {label} run {run_id} did not finish cleanly (may require reviewer deployment approval): https://github.com/{REPOSITORY}/actions/runs/{run_id}", flush=True)
-            return run_id
-        raise RuntimeError(f"{label} workflow run {run_id} failed: https://github.com/{REPOSITORY}/actions/runs/{run_id}") from e
-
+        raise RuntimeError(f"{label} workflow run {run_id} failed: {run_url(run_id)}") from e
     print(f"{label} workflow run {run_id} succeeded!", flush=True)
     return run_id
 
 
-def dispatch_publish_workflow(artifact_run_id: int, source_sha: str) -> list[int]:
-    """Dispatches registry publisher workflows (crates.io, npm, PyPI) and monitors execution."""
-    common_inputs = {
-        "artifact_run_id": str(artifact_run_id),
-        "source_sha": source_sha,
-        "confirm_publish": "publish",
+def dispatch_artifact_matrix(source_sha: str) -> int:
+    """Triggers alpha-artifacts.yml for one pushed commit and watches it until success."""
+    print(f"=== Dispatching Artifact Matrix Workflow for commit {source_sha[:10]} ===", flush=True)
+    previous = latest_run_id("alpha-artifacts.yml")
+    run_command("gh", "workflow", "run", "alpha-artifacts.yml", "-f", f"source_ref={source_sha}")
+    run_id = wait_for_new_run("alpha-artifacts.yml", previous, head_sha=source_sha)
+    return watch_run(run_id, "Artifact matrix")
+
+
+def dispatch_and_watch(workflow_file: str, inputs: dict, label: str) -> int:
+    """Dispatches a publisher workflow and watches it until success."""
+    print(f"\n=== Dispatching {label} ({workflow_file}) ===", flush=True)
+    previous = latest_run_id(workflow_file)
+    args = ["gh", "workflow", "run", workflow_file]
+    for k, v in inputs.items():
+        args.extend(["-f", f"{k}={v}"])
+    dispatch_out = run_command(*args, capture=True)
+    match = re.search(r"/actions/runs/(\d+)", dispatch_out or "")
+    run_id = int(match.group(1)) if match else wait_for_new_run(workflow_file, previous)
+    return watch_run(run_id, label)
+
+
+def unpublished_registries(version: str, root=ROOT) -> list[str]:
+    missing = []
+    if not all(is_published("crates.io", name, version, root) for name in load(root)["public_crates"]):
+        missing.append("crates.io")
+    missing += [registry for registry in ("npm", "pypi") if not is_published(registry, PACKAGE, version, root)]
+    return missing
+
+
+def confirm_published(version: str, root=ROOT):
+    """A green workflow is not proof of upload; wait for every registry to serve the version."""
+    missing = ["crates.io", "npm", "pypi"]
+    for _ in range(12):
+        try:
+            missing = unpublished_registries(version, root)
+        except OSError as error:
+            print(f"Registry query failed, retrying: {error}", flush=True)
+        if not missing:
+            return
+        time.sleep(5)
+    raise RuntimeError(f"Version {version} is not visible on: {', '.join(missing)}")
+
+
+def dispatch_publish_workflows(artifact_run_id: int, source_sha: str, registries: list[str]) -> None:
+    """Runs the publisher of each listed registry, stopping at the first failure."""
+    common = {"artifact_run_id": str(artifact_run_id), "source_sha": source_sha, "confirm_publish": "publish"}
+    publishers = {
+        "crates.io": ("publish-crate.yml", {**common, "package": "all"}, "Publish Crates to crates.io"),
+        "npm": ("publish-npm.yml", common, "Publish npm package to npmjs.com"),
+        "pypi": ("publish-pypi.yml", common, "Publish Python package to PyPI"),
     }
-    # 1. Crates.io
-    crate_inputs = {**common_inputs, "package": "all"}
-    crate_run_id = dispatch_and_watch("publish-crate.yml", crate_inputs, "Publish Crates to crates.io")
-
-    # 2. npm (OIDC trusted publisher)
-    npm_run_id = dispatch_and_watch("publish-npm.yml", common_inputs, "Publish npm package to npmjs.com")
-
-    # 3. PyPI (OIDC trusted publisher)
-    pypi_run_id = dispatch_and_watch("publish-pypi.yml", common_inputs, "Publish Python package to PyPI", optional=True)
-
-    return [crate_run_id, npm_run_id, pypi_run_id]
+    for registry in registries:
+        dispatch_and_watch(*publishers[registry])
 
 
-def finalize_release(artifact_run_id: int, version: str, root=ROOT):
-    """Generates the permanent release record documentation, tags the commit, and pushes to remote."""
+def finalize_release(artifact_run_id: int, version: str, source_sha: str, root=ROOT):
+    """Commits the release record, tags the published source commit, and pushes both."""
     print(f"=== Finalizing Release Record for {version} ===", flush=True)
-    # Generate release documentation
+    record_path = root / f"docs/releases/{parse_version(version)['record_name']}.md"
+    original = record_path.read_bytes() if record_path.exists() else None
     target_record = release_record(run_id=str(artifact_run_id), root=root)
-    run_command("git", "add", str(target_record), cwd=root)
-    run_command("git", "commit", "-m", f"docs: record release {version}", cwd=root)
+    if "`pending`" in target_record.read_text(encoding="utf-8"):
+        if original is None:
+            target_record.unlink()
+        else:
+            target_record.write_bytes(original)
+        raise RuntimeError("Release record has unresolved 'pending' values; registry or GitHub queries failed")
+    if run_command("git", "status", "--porcelain", "--", str(target_record), cwd=root, capture=True).strip():
+        run_command("git", "add", "--", str(target_record), cwd=root)
+        run_command("git", "commit", "-m", f"docs: record release {version}", cwd=root)
     git_tag = f"v{version}"
-    run_command("git", "tag", "-a", git_tag, "-m", f"Release {version}", cwd=root)
-    run_command("git", "push", "origin", "master", "--tags", cwd=root)
-    print(f"Release {version} finalized, tagged as {git_tag}, and pushed successfully!", flush=True)
+    tagged = run_command("git", "rev-parse", "-q", "--verify", f"refs/tags/{git_tag}^{{commit}}",
+                         cwd=root, capture=True, check=False).strip()
+    if tagged and tagged != source_sha:
+        raise RuntimeError(f"Tag {git_tag} already points at {tagged}, not the published source {source_sha}")
+    if not tagged:
+        run_command("git", "tag", "-a", git_tag, source_sha, "-m", f"Release {version}", cwd=root)
+    run_command("git", "push", "origin", "master", cwd=root)
+    run_command("git", "push", "origin", git_tag, cwd=root)
+    print(f"Release {version} finalized, tagged as {git_tag} at {source_sha}, and pushed.", flush=True)
 
 
-def release(version: str, dry_run=False, skip_tests=False, root=ROOT):
-    """Executes the complete autonomous release pipeline."""
-    parsed = parse_version(version)
-    print(f"Initiating autonomous release for: {parsed['label']} ({version})", flush=True)
+def publish_and_finalize(artifact_run_id: int, source_sha: str, version: str, root=ROOT):
+    """Publishes whatever is missing, confirms all registries, then records and tags."""
+    try:
+        dispatch_publish_workflows(artifact_run_id, source_sha, unpublished_registries(version, root))
+        confirm_published(version, root)
+        finalize_release(artifact_run_id, version, source_sha, root)
+    except Exception as error:
+        raise RuntimeError(
+            f"{error}\nRelease {version} is incomplete. After fixing the cause, run: "
+            f"just release-resume {artifact_run_id} {source_sha}"
+        ) from error
+    print(f"\nSuccessfully published and recorded release {version}!", flush=True)
 
-    # 1. Pre-flight checks
+
+def preflight(root=ROOT):
     check_gh_authenticated()
     check_git_clean(root)
     check_git_branch("master", root)
     check_git_remote_synced("master", "origin", root)
     check(root)
 
-    # 2. Pre-release tests
+
+def release(version: str, dry_run=False, skip_tests=False, root=ROOT):
+    """Executes the release pipeline. A dry run never commits, tags, pushes, or publishes."""
+    parsed = parse_version(version)
+    print(f"Initiating autonomous release for: {parsed['label']} ({version})", flush=True)
+
+    # 1. Pre-flight checks
+    preflight(root)
+    if not dry_run and load(root)["version"] == version:
+        raise RuntimeError(
+            f"Cargo.toml is already {version}; use 'just release-resume <artifact_run_id> <source_sha>'"
+        )
+
+    # 2. Pre-release tests, on a tree and HEAD that must not move underneath them
+    tested_sha = head_commit(root)
     if not skip_tests:
         run_pre_release_tests(root)
-
-    # 3. Version bump and push
-    head_sha = bump_version_and_push(version, root)
-
-    # 4. Dispatch and monitor artifact matrix
-    artifact_run_id = dispatch_artifact_matrix(head_sha)
+        check_git_clean(root)
+        if head_commit(root) != tested_sha:
+            raise RuntimeError(f"HEAD moved away from the tested commit {tested_sha}")
+    else:
+        check_git_clean(root)
 
     if dry_run:
-        print(f"\n[DRY-RUN COMPLETE] Artifact run {artifact_run_id} verified at commit {head_sha}.", flush=True)
-        print(f"Review artifacts at: https://github.com/{REPOSITORY}/actions/runs/{artifact_run_id}", flush=True)
-        print("Publishing skipped as requested via --dry-run.", flush=True)
+        run_id = dispatch_artifact_matrix(tested_sha)
+        print(f"\n[DRY-RUN COMPLETE] Artifact run {run_id} verified the current commit {tested_sha}.", flush=True)
+        print(f"Review artifacts at: {run_url(run_id)}", flush=True)
+        print("Nothing was bumped, committed, pushed, or published.", flush=True)
         return
 
-    # 5. Dispatch and monitor publishing to crates.io, npm, and PyPI
-    dispatch_publish_workflow(artifact_run_id, head_sha)
+    # 3. Version bump and push
+    source_sha = bump_version_and_push(version, root)
 
-    # 6. Generate release record, tag, and push
-    finalize_release(artifact_run_id, version, root)
-    print(f"\n🎉 Successfully published and recorded release {version}!", flush=True)
+    # 4. Build artifacts for exactly that commit
+    artifact_run_id = dispatch_artifact_matrix(source_sha)
+
+    # 5. Publish, confirm, record, and tag
+    publish_and_finalize(artifact_run_id, source_sha, version, root)
+
+
+def resume(artifact_run_id: str, source_sha: str, root=ROOT):
+    """Completes a partial release from its reviewed artifact run without bumping versions."""
+    if not re.fullmatch(r"[0-9]+", str(artifact_run_id)):
+        raise RuntimeError("The artifact run ID must be numeric")
+    if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+        raise RuntimeError("Supply the full 40-character source SHA")
+    preflight(root)
+    run_command("git", "merge-base", "--is-ancestor", source_sha, "HEAD", cwd=root)
+    manifest = run_command("git", "show", f"{source_sha}:Cargo.toml", cwd=root, capture=True)
+    version = tomllib.loads(manifest)["workspace"]["package"]["version"]
+    if version != load(root)["version"]:
+        raise RuntimeError(f"Source commit is version {version}, but the checkout is {load(root)['version']}")
+    info = json.loads(run_command("gh", "api", f"repos/{REPOSITORY}/actions/runs/{artifact_run_id}", capture=True))
+    expected = ("Alpha distribution artifacts", "success", source_sha)
+    if (info.get("name"), info.get("conclusion"), info.get("head_sha")) != expected:
+        raise RuntimeError(f"Run {artifact_run_id} is not a successful artifact run of {source_sha}")
+    publish_and_finalize(int(artifact_run_id), source_sha, version, root)
 
 
 def main():
@@ -297,14 +323,21 @@ def main():
 
     rel_parser = subparsers.add_parser("release", help="Execute autonomous release")
     rel_parser.add_argument("version", help="Semantic version to release (e.g. 0.1.0-alpha.6)")
-    rel_parser.add_argument("--dry-run", action="store_true", help="Stop after building and verifying artifacts")
+    rel_parser.add_argument("--dry-run", action="store_true",
+                            help="Verify an artifact build of the pushed HEAD; no bump, commit, push, or publish")
     rel_parser.add_argument("--skip-tests", action="store_true", help="Skip pre-release test execution")
+
+    resume_parser = subparsers.add_parser("resume", help="Finish a partial release without bumping")
+    resume_parser.add_argument("artifact_run_id", help="Successful alpha-artifacts.yml run ID")
+    resume_parser.add_argument("source_sha", help="Full SHA that run built")
 
     check_parser = subparsers.add_parser("check-preflight", help="Verify pre-flight readiness for release")
 
     args = parser.parse_args()
     if args.subcommand == "release":
         release(args.version, dry_run=args.dry_run, skip_tests=args.skip_tests)
+    elif args.subcommand == "resume":
+        resume(args.artifact_run_id, args.source_sha)
     elif args.subcommand == "check-preflight":
         check_gh_authenticated()
         check_git_clean(ROOT)

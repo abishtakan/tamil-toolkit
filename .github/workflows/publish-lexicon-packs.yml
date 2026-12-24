@@ -14,50 +14,53 @@ on:
         type: choice
         options: ['open', 'full']
         default: 'open'
-      publish_r2:
-        description: Also upload release assets to Cloudflare R2 via cf CLI
-        required: true
-        type: boolean
-        default: false
   push:
     tags:
       - 'lexicon-packs-*'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: publish-lexicon-packs
   cancel-in-progress: false
 
 jobs:
-  build-and-publish:
+  build:
+    timeout-minutes: 90
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
         with:
           toolchain: 1.95.0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: '0.11.26'
-          enable-cache: true
+          enable-cache: false
 
       - name: Install Python dependencies
         run: uv sync --locked --python 3.13
 
-      - name: Fetch and extract pinned ta.wiktionary dump
+      - name: Fetch, verify, and extract the pinned ta.wiktionary dump
         run: |
-          mkdir -p data/sources/tawiktionary-tamil
+          set -euo pipefail
+          source_dir=data/sources/tawiktionary-tamil
+          dump="$source_dir/tawiktionary-latest-pages-articles.xml.bz2"
+          # Read the pin first: extraction rewrites this manifest from whatever it was given.
+          expected="$(python -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["dump_sha256"])' "$source_dir/snapshots_manifest.json")"
           curl -fSL \
             https://dumps.wikimedia.org/tawiktionary/20261101/tawiktionary-20261101-pages-articles.xml.bz2 \
-            -o data/sources/tawiktionary-tamil/tawiktionary-latest-pages-articles.xml.bz2
+            -o "$dump"
+          echo "$expected  $dump" | sha256sum --check --strict
           uv run --locked python tools/lexicon_tawiktionary_bulk.py
 
       - name: Organize lexicon datasets
@@ -107,7 +110,6 @@ jobs:
           cargo run --release --locked -p tamil-toolkit --bin tamil-toolkit -- \
             lexicon verify --dir dist/lexicon-packs
 
-          cp dist/lexicon-packs/MANIFEST.json dist/release-assets/MANIFEST.json
           find dist/lexicon-packs -name '*.tlpack' -exec cp {} dist/release-assets/ \;
 
           # Build profile tarballs
@@ -120,12 +122,45 @@ jobs:
               MANIFEST.json open local
           fi
 
+          # Release assets are flat, so this manifest names them without open/ or local/.
+          # flat-manifest
+          python - <<'PY'
+          import json
+          from pathlib import Path, PurePosixPath
+          manifest = json.loads(Path("dist/lexicon-packs/MANIFEST.json").read_text(encoding="utf-8"))
+          for pack in manifest["packs"]:
+              pack["file"] = PurePosixPath(pack["file"]).name
+              assert (Path("dist/release-assets") / pack["file"]).is_file(), pack["file"]
+          names = [pack["file"] for pack in manifest["packs"]]
+          assert len(names) == len(set(names)), names
+          Path("dist/release-assets/MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+
           (cd dist/release-assets && sha256sum ./* > SHA256SUMS.txt)
           ls -lh dist/release-assets
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lexicon-release-assets
+          path: dist/release-assets/
+          if-no-files-found: error
+
+  release:
+    timeout-minutes: 15
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: lexicon-release-assets
+          path: dist/release-assets
 
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG_NAME: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('lexicon-packs-{0}', inputs.dataset_version || '0.2.0') }}
           CHANNEL: ${{ inputs.channel || 'open' }}
         run: |
@@ -137,25 +172,3 @@ jobs:
               --title "Tamil Toolkit Lexicon Packs ($TAG_NAME, $CHANNEL)" \
               --notes "Compiled TMLPACK2 lexicon packs ($CHANNEL channel) with MANIFEST.json and SHA256SUMS.txt."
           fi
-
-      - name: Upload to Cloudflare R2 (optional)
-        if: ${{ inputs.publish_r2 == true }}
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_R2_BUCKET: ${{ vars.CLOUDFLARE_R2_BUCKET || 'tamil-toolkit-lexicon-packs' }}
-          DATASET_VERSION: ${{ inputs.dataset_version || '0.2.0' }}
-        run: |
-          set -euo pipefail
-          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
-            echo "CLOUDFLARE_API_TOKEN not set; skipping R2 upload."
-            exit 0
-          fi
-          if ! command -v cf >/dev/null 2>&1; then
-            echo "cf CLI not installed; skipping R2 upload." >&2
-            exit 1
-          fi
-          for asset in dist/release-assets/*; do
-            name="$(basename "$asset")"
-            cf r2 object put "${CLOUDFLARE_R2_BUCKET}/v${DATASET_VERSION}/${name}" --file "$asset"
-            cf r2 object put "${CLOUDFLARE_R2_BUCKET}/latest/${name}" --file "$asset"
-          done
