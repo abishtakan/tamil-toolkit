@@ -18,10 +18,10 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "@types/office-js": "^1.0.506",
+    "@types/office-js": "^1.0.618",
     "typescript": "^7.0.2",
-    "vite": "^8.3.7",
+    "vite": "^8.4.4",
     "vite-plugin-wasm": "^3.6.0",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }
