@@ -1,7 +1,13 @@
 import {
   hasOoxmlSoftHyphens,
   hasOoxmlZeroWidthWrap,
+  hasReviewMarkup,
   hyphenateOoxml,
+  mergeAdjacentRuns,
+  ooxmlTextSignature,
+  reorderOoxmlParagraphs,
+  replaceOoxmlSpans,
+  reorderOoxmlRows,
   removeOoxmlHyphens,
   transformOoxmlRunsWithFont,
   transformOoxmlTextNodes,
@@ -54,6 +60,52 @@ export interface PrepareDocumentOptions {
 }
 
 const BATCH_SIZE = 25;
+const CONFIRM_WINDOW_MS = 60_000;
+let pendingReviewConfirm = { key: "", at: 0 };
+
+export function describeResult(
+  message: string,
+  summary: { rangesFailed: number }
+): { message: string; kind: "success" | "error" } {
+  if (summary.rangesFailed === 0) return { message, kind: "success" };
+  return {
+    message: `${message} ${summary.rangesFailed} range(s) failed; the document may be partly changed (Ctrl+Z to undo).`,
+    kind: "error",
+  };
+}
+
+/**
+ * Stops the first attempt to rewrite paragraphs that carry comments or tracked changes,
+ * before anything is written. Repeating the same command confirms it.
+ */
+async function confirmReviewMarkup(
+  context: Word.RequestContext,
+  ranges: Word.Range[],
+  key: string,
+  wholeBodyOnly: boolean
+): Promise<void> {
+  if (wholeBodyOnly) {
+    const body = context.document.body.getOoxml();
+    await context.sync();
+    if (!hasReviewMarkup(body.value)) return;
+  }
+  let found = 0;
+  for (let i = 0; i < ranges.length; i += BATCH_SIZE) {
+    const reads = ranges.slice(i, i + BATCH_SIZE).map((r) => r.getOoxml());
+    await context.sync();
+    found += reads.filter((r) => hasReviewMarkup(r.value)).length;
+  }
+  if (found === 0) return;
+  if (pendingReviewConfirm.key === key && Date.now() - pendingReviewConfirm.at < CONFIRM_WINDOW_MS) {
+    pendingReviewConfirm = { key: "", at: 0 };
+    return;
+  }
+  pendingReviewConfirm = { key, at: Date.now() };
+  throw new Error(
+    `${found} paragraph(s) contain comments or tracked changes, which a rewrite may drop or mark as replaced. ` +
+      "Nothing was changed. Run the same command again within 60 seconds to continue."
+  );
+}
 
 export function isWordHost(): boolean {
   return typeof Word !== "undefined" && typeof Word.run === "function";
@@ -137,9 +189,10 @@ async function runBatchedOoxmlTransform(
   scope: TargetScope,
   ooxmlTransform: (xml: string) => string,
   options: {
+    operation: string;
     includeHeadersFooters?: boolean;
     onProgress?: (p: BatchProgress) => void;
-  } = {}
+  }
 ): Promise<TransformSummary> {
   let rangesProcessed = 0;
   let rangesModified = 0;
@@ -148,6 +201,14 @@ async function runBatchedOoxmlTransform(
   await Word.run(async (context) => {
     const ranges = await resolveRanges(context, scope, options.includeHeadersFooters ?? false);
     const total = ranges.length;
+    if (total > 0) {
+      await confirmReviewMarkup(
+        context,
+        ranges,
+        `${options.operation}|${scope}`,
+        scope === "document" && !options.includeHeadersFooters
+      );
+    }
 
     for (let i = 0; i < total; i += BATCH_SIZE) {
       const chunk = ranges.slice(i, i + BATCH_SIZE);
@@ -164,7 +225,7 @@ async function runBatchedOoxmlTransform(
           if (!originalXml) continue;
 
           const updatedXml = ooxmlTransform(originalXml);
-          if (updatedXml !== originalXml) {
+          if (ooxmlTextSignature(updatedXml) !== ooxmlTextSignature(originalXml)) {
             chunk[j].insertOoxml(updatedXml, Word.InsertLocation.replace);
             chunkWrites++;
           }
@@ -244,7 +305,8 @@ export async function runPrepareLegacyDocument(
   const summary = await runBatchedOoxmlTransform(
     opts.scope,
     (xml) => {
-      let current = xml;
+      // Words split across identically formatted runs must be converted whole.
+      let current = opts.convertLegacy || opts.repairUnicode ? mergeAdjacentRuns(xml) : xml;
 
       if (opts.convertLegacy) {
         const res = transformOoxmlRunsWithFont(
@@ -292,6 +354,7 @@ export async function runPrepareLegacyDocument(
       return current;
     },
     {
+      operation: `prepare:${!!opts.convertLegacy}:${!!opts.repairUnicode}:${!!opts.hyphenate}`,
       includeHeadersFooters: opts.includeHeadersFooters ?? false,
       onProgress,
     }
@@ -336,11 +399,11 @@ export async function runKeyboardToUnicode(
     scope,
     (xml) =>
       transformOoxmlRunsWithFont(
-        xml,
+        mergeAdjacentRuns(xml),
         (txt) => convertKeyboardToUnicode(txt, layout),
         unicodeFont
       ).xml,
-    { onProgress }
+    { operation: "keyboard", onProgress }
   );
 }
 
@@ -351,8 +414,9 @@ export async function runUnicodeToLegacy(
 ): Promise<TransformSummary> {
   return runBatchedOoxmlTransform(
     scope,
-    (xml) => transformOoxmlTextNodes(xml, (txt) => convertUnicodeToLegacy(txt, targetEncoding)),
-    { onProgress }
+    (xml) =>
+      transformOoxmlTextNodes(mergeAdjacentRuns(xml), (txt) => convertUnicodeToLegacy(txt, targetEncoding)),
+    { operation: "to-legacy", onProgress }
   );
 }
 
@@ -391,12 +455,16 @@ export async function runTamilFindAndReplace(
   const summary = await runBatchedOoxmlTransform(
     scope,
     (xml) =>
-      transformOoxmlTextNodes(xml, (txt) => {
-        const r = tamilAwareReplace(txt, query, replacement, { fuzzyMayangoli });
-        totalReplacements += r.count;
-        return r.text;
-      }),
-    { onProgress }
+      replaceOoxmlSpans(
+        xml,
+        (text) => {
+          const r = tamilAwareReplace(text, query, replacement, { fuzzyMayangoli });
+          totalReplacements += r.count;
+          return r.spans;
+        },
+        replacement
+      ),
+    { operation: "replace", onProgress }
   );
 
   return {
@@ -416,11 +484,15 @@ export async function runSortSelectionParagraphs(options: {
   await Word.run(async (context) => {
     const selection = context.document.getSelection();
     const paragraphs = selection.paragraphs;
-    paragraphs.load("items/text");
+    paragraphs.load("items/text,items/tableNestingLevel");
     await context.sync();
 
     if (paragraphs.items.length < 2) {
       return;
+    }
+
+    if (paragraphs.items.some((p) => p.tableNestingLevel > 0)) {
+      throw new Error("Sorting stopped, nothing was changed: the selection includes table cells. Use Sort Table.");
     }
 
     const originalTexts = paragraphs.items.map((p) => p.text);
@@ -430,13 +502,22 @@ export async function runSortSelectionParagraphs(options: {
       ignoreLeadingNumbers: options.ignoreLeadingNumbers,
       preserveEmptyPositions: true,
     });
+    const used = new Set<number>();
+    const order = sorted.map((text) => {
+      const index = originalTexts.findIndex((t, i) => t === text && !used.has(i));
+      used.add(index);
+      return index;
+    });
 
-    for (let i = 0; i < paragraphs.items.length; i++) {
-      if (sorted[i] !== originalTexts[i]) {
-        paragraphs.items[i].insertText(sorted[i], Word.InsertLocation.replace);
-      }
+    if (order.some((from, to) => from !== to)) {
+      const first = paragraphs.items[0].getRange(Word.RangeLocation.whole);
+      const last = paragraphs.items[paragraphs.items.length - 1].getRange(Word.RangeLocation.whole);
+      const range = first.expandTo(last);
+      const xml = range.getOoxml();
+      await context.sync();
+      range.insertOoxml(reorderOoxmlParagraphs(xml.value, order), Word.InsertLocation.replace);
+      await context.sync();
     }
-    await context.sync();
     sortedCount = paragraphs.items.length;
   });
 
@@ -465,14 +546,21 @@ export async function runSortSelectedTable(options: {
       return;
     }
 
-    const sorted = sortTableRows(table.values, options.columnIndex, {
+    const values = table.values;
+    const sorted = sortTableRows(values, options.columnIndex, {
       hasHeader: options.hasHeader,
       descending: options.descending,
       profile: options.profile,
     });
 
-    table.values = sorted;
-    await context.sync();
+    const order = sorted.map((row) => values.indexOf(row));
+    if (order.some((from, to) => from !== to)) {
+      const range = table.getRange(Word.RangeLocation.whole);
+      const xml = range.getOoxml();
+      await context.sync();
+      range.insertOoxml(reorderOoxmlRows(xml.value, order), Word.InsertLocation.replace);
+      await context.sync();
+    }
     sortedRows = options.hasHeader ? sorted.length - 1 : sorted.length;
   });
 
@@ -537,6 +625,7 @@ export async function runHyphenation(
 
   if (shouldRemove) {
     const removed = await runBatchedOoxmlTransform(scope, (xml) => removeOoxmlHyphens(xml), {
+      operation: "remove-breaks",
       includeHeadersFooters: options.includeHeadersFooters ?? false,
       onProgress,
     });
@@ -868,6 +957,25 @@ export function computeLiveKeystrokeReplacement(
   return { replaceTarget, unicodeText: repaired };
 }
 
+// Live Typing only rewrites what was typed after this anchor. `prefix` is the paragraph
+// text left of the anchor; `before`/`after` are both sides of the cursor at the last tick.
+interface LiveAnchor {
+  paragraph: Word.Paragraph;
+  prefix: string;
+  before: string;
+  after: string;
+}
+let liveAnchor: LiveAnchor | null = null;
+// More new characters than this in one poll is a paste or a jump, not typing.
+const MAX_TYPED_PER_TICK = 32;
+
+/** Text typed since the anchor, leaving out the tail of a word that was already there. */
+function typedSinceAnchor(before: string, prefix: string): string {
+  const typed = before.slice(prefix.length);
+  const attached = /[^\s\u0B80-\u0BFF]$/.test(prefix);
+  return attached ? typed.replace(/^[^\s\u0B80-\u0BFF]+/, "") : typed;
+}
+
 let lastObservedTextBefore = "";
 let lastObservedLayout = "";
 let pendingBurstText = "";
@@ -875,6 +983,7 @@ let pendingBurstLayout = "";
 let pendingBurstTicks = 0;
 
 export function resetLiveTypingCache(): void {
+  liveAnchor = null;
   lastObservedTextBefore = "";
   lastObservedLayout = "";
   pendingBurstText = "";
@@ -924,21 +1033,53 @@ export async function runDirectLiveTypingTick(
     converted: false,
   };
 
-  await Word.run(async (context) => {
+  const tracked = liveAnchor?.paragraph;
+  const tick = async (context: Word.RequestContext): Promise<void> => {
     const sel = context.document.getSelection();
     sel.load("text");
     const para = sel.paragraphs.getFirst();
+    para.load("text");
     const beforeCursor = para.getRange(Word.RangeLocation.start).expandTo(sel);
     beforeCursor.load("text");
+    const sameParagraph = liveAnchor?.paragraph
+      .getRange(Word.RangeLocation.whole)
+      .compareLocationWith(para.getRange(Word.RangeLocation.whole));
     await context.sync();
 
     if (!isStillActive()) return;
     if (sel.text && sel.text.length > 0) {
+      if (liveAnchor) context.trackedObjects.remove(liveAnchor.paragraph);
+      liveAnchor = null;
+      await context.sync();
       outcome = { converted: false, unchanged: true };
       return;
     }
 
     const textBefore = beforeCursor.text || "";
+    const textAfter = (para.text || "").slice(textBefore.length);
+    const anchor = liveAnchor;
+    const typing =
+      anchor !== null &&
+      sameParagraph?.value === "Equal" &&
+      textAfter === anchor.after &&
+      (textBefore.startsWith(anchor.before)
+        ? textBefore.length - anchor.before.length <= MAX_TYPED_PER_TICK
+        : anchor.before.startsWith(textBefore));
+    if (!typing) {
+      // Start, click, or cursor jump: anchor here and change nothing.
+      if (anchor) context.trackedObjects.remove(anchor.paragraph);
+      context.trackedObjects.add(para);
+      liveAnchor = { paragraph: para, prefix: textBefore, before: textBefore, after: textAfter };
+      pendingBurstText = "";
+      pendingBurstTicks = 0;
+      await context.sync();
+      outcome = { converted: false, unchanged: true };
+      return;
+    }
+    anchor.before = textBefore;
+    if (anchor.prefix.startsWith(textBefore)) anchor.prefix = textBefore;
+    const typed = typedSinceAnchor(textBefore, anchor.prefix);
+
     if (textBefore === lastObservedTextBefore && layout === lastObservedLayout) {
       outcome = { converted: false, unchanged: true };
       return;
@@ -953,9 +1094,9 @@ export async function runDirectLiveTypingTick(
       pendingBurstTicks++;
       // Wait briefly when typing mid-word without a space/delimiter so fast bursts convert in one pass
       if (!immediate && pendingBurstTicks < 3) {
-        const pendingWord = isPhonetic ? extractPendingPhoneticWord(textBefore) : "";
+        const pendingWord = isPhonetic ? extractPendingPhoneticWord(typed) : "";
         const activeTamilWord =
-          isPhonetic && !pendingWord ? extractActiveCanvasMayangoliWord(textBefore, layout) : "";
+          isPhonetic && !pendingWord ? extractActiveCanvasMayangoliWord(typed, layout) : "";
         outcome = {
           converted: false,
           activeInput: true,
@@ -967,13 +1108,13 @@ export async function runDirectLiveTypingTick(
     }
     pendingBurstTicks = 0;
 
-    const live = computeLiveKeystrokeReplacement(textBefore, layout);
+    const live = computeLiveKeystrokeReplacement(typed, layout);
     if (!live) {
       lastObservedTextBefore = textBefore;
       lastObservedLayout = layout;
-      const pendingWord = isPhonetic ? extractPendingPhoneticWord(textBefore) : "";
+      const pendingWord = isPhonetic ? extractPendingPhoneticWord(typed) : "";
       const activeTamilWord =
-        isPhonetic && !pendingWord ? extractActiveCanvasMayangoliWord(textBefore, layout) : "";
+        isPhonetic && !pendingWord ? extractActiveCanvasMayangoliWord(typed, layout) : "";
       outcome = {
         converted: false,
         activeInput: true,
@@ -1023,6 +1164,9 @@ export async function runDirectLiveTypingTick(
     }
     await context.sync();
 
+    if (textBefore.endsWith(live.replaceTarget)) {
+      anchor.before = textBefore.slice(0, textBefore.length - live.replaceTarget.length) + live.unicodeText;
+    }
     lastObservedTextBefore = "";
     lastObservedLayout = "";
     pendingBurstText = "";
@@ -1039,9 +1183,24 @@ export async function runDirectLiveTypingTick(
       pendingWord: "",
       activeTamilWord,
     };
-  });
+  };
 
+  try {
+    // Re-using the tracked paragraph lets this run compare it with the cursor's paragraph.
+    await (tracked ? Word.run(tracked, tick) : Word.run(tick));
+  } catch (error) {
+    liveAnchor = null; // e.g. the anchored paragraph was deleted
+    throw error;
+  }
   return outcome;
+}
+
+/** What auto-inspect reads: the selection, else only the cursor's paragraph. */
+export async function readAutoInspectTarget(): Promise<{ text: string; scope: "selection" | "paragraph" }> {
+  const selected = await readTargetText("selection");
+  return selected.trim().length > 0
+    ? { text: selected, scope: "selection" }
+    : { text: await readTargetText("paragraph"), scope: "paragraph" };
 }
 
 export async function readWordAtCursorOrSelection(): Promise<string> {
@@ -1119,5 +1278,8 @@ export async function runRemoveHyphens(
   scope: TargetScope,
   onProgress?: (p: BatchProgress) => void
 ): Promise<TransformSummary> {
-  return runBatchedOoxmlTransform(scope, (xml) => removeOoxmlHyphens(xml), { onProgress });
+  return runBatchedOoxmlTransform(scope, (xml) => removeOoxmlHyphens(xml), {
+    operation: "remove-breaks",
+    onProgress,
+  });
 }

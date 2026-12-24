@@ -22,7 +22,6 @@ export default defineConfig({
         }
       : undefined,
     headers: {
-      "Access-Control-Allow-Origin": "*",
       "Cache-Control": "no-store",
     },
   },

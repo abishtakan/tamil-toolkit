@@ -19,7 +19,7 @@ if (!fs.existsSync(DIST_DIR)) {
 
 if (!fs.existsSync(certFile) || !fs.existsSync(keyFile)) {
   console.error("SSL Certificates not found in " + CERT_DIR);
-  console.error("Run `powershell -File create_cert.ps1` or `npx office-addin-dev-certs install`.");
+  console.error("Run `npx office-addin-dev-certs install`.");
   process.exit(1);
 }
 
@@ -41,8 +41,6 @@ const server = https.createServer(
     cert: fs.readFileSync(certFile),
   },
   (req, res) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
     res.setHeader("Cache-Control", "no-store");
 
     const reqPath = (req.url || "/").split("?")[0];
@@ -70,7 +68,7 @@ const server = https.createServer(
   }
 );
 
-server.listen(PORT, () => {
+server.listen(PORT, "127.0.0.1", () => {
   console.log(`Tamil Toolkit Word Add-in HTTPS Server running at https://localhost:${PORT}/`);
   console.log(`Taskpane: https://localhost:${PORT}/index.html`);
   console.log(`Commands: https://localhost:${PORT}/commands.html`);

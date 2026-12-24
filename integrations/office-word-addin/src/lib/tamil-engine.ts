@@ -1,3 +1,4 @@
+import { removeTamilBreaks } from "./ooxml.js";
 import {
   calendarDefinitions,
   createApi,
@@ -8,6 +9,8 @@ import {
   type RepairDiagnostics,
 } from "../../../../bindings/js-wasm/src/api.js";
 import init, { initSync, execute as nativeExecute } from "../wasm/tamil_toolkit.js";
+import { detectShownText, legacyEncodingOf } from "../../../shared/legacy-detection.js";
+import { windows1252Bytes, windows1252Text } from "../../../shared/windows-1252.js";
 
 export type { CollationProfile, DetectionResult, RepairDiagnostics };
 
@@ -125,32 +128,13 @@ function ensureReady(): void {
   }
 }
 
-export function stringToLatin1Bytes(text: string): number[] {
-  const bytes: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    bytes.push(text.charCodeAt(i) & 0xff);
-  }
-  return bytes;
-}
-
-export function latin1BytesToString(bytes: number[]): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i++) {
-    out += String.fromCharCode(bytes[i] & 0xff);
-  }
-  return out;
-}
-
 // ---------------------------------------------------------------------------
 // 1. Legacy Font Detection & Bidirectional Conversion
 // ---------------------------------------------------------------------------
 
 export function detectEncoding(text: string): DetectionResult {
   ensureReady();
-  const isPureLatin1 = Array.from(text).every((ch) => (ch.codePointAt(0) ?? 0) <= 0xff);
-  return isPureLatin1
-    ? api.detect_encoding(stringToLatin1Bytes(text))
-    : api.detect_encoding(text);
+  return detectShownText((input) => api.detect_encoding(input), text);
 }
 
 export function convertLegacyToUnicode(
@@ -165,24 +149,31 @@ export function convertLegacyToUnicode(
 
   if (encoding === "auto") {
     const det = detectEncoding(text);
-    chosen = (det.encoding || "unicode").toLowerCase();
-    confidence = det.confidence ?? 0;
-    if (chosen === "unicode" || chosen === "utf-8" || chosen === "utf8" || chosen === "ascii") {
-      return { text: api.normalize_nfc(text), detectedEncoding: chosen, confidence };
-    }
+    const legacy = legacyEncodingOf(det);
+    confidence = det.confidence;
+    if (!legacy) return { text: api.normalize_nfc(text), detectedEncoding: "unicode", confidence };
+    chosen = legacy;
   }
+
+  // Byte encodings cannot hold text with other scalars (already Unicode): leave it unchanged.
+  const decodeBytes = (decode: (bytes: number[]) => string) => {
+    const bytes = windows1252Bytes(text);
+    return bytes
+      ? { text: decode(bytes), detectedEncoding: chosen, confidence }
+      : { text, detectedEncoding: "unicode", confidence: 0 };
+  };
 
   switch (chosen) {
     case "bamini":
       return { text: api.bamini_to_unicode(text, "preserve"), detectedEncoding: "bamini", confidence };
     case "tscii":
-      return { text: api.tscii_bytes_to_unicode(stringToLatin1Bytes(text)), detectedEncoding: "tscii", confidence };
+      return decodeBytes((bytes) => api.tscii_bytes_to_unicode(bytes));
     case "tab":
-      return { text: api.tab_bytes_to_unicode(stringToLatin1Bytes(text)), detectedEncoding: "tab", confidence };
+      return decodeBytes((bytes) => api.tab_bytes_to_unicode(bytes));
     case "tam":
-      return { text: api.tam_bytes_to_unicode(stringToLatin1Bytes(text)), detectedEncoding: "tam", confidence };
+      return decodeBytes((bytes) => api.tam_bytes_to_unicode(bytes));
     case "anjal":
-      return { text: api.anjal_bytes_to_unicode(stringToLatin1Bytes(text)), detectedEncoding: "anjal", confidence };
+      return decodeBytes((bytes) => api.anjal_bytes_to_unicode(bytes));
     case "vanavil":
       return { text: api.vanavil_text_to_unicode(text, "preserve"), detectedEncoding: "vanavil", confidence };
     case "lt_tm":
@@ -217,13 +208,13 @@ export function convertUnicodeToLegacy(text: string, target: TargetLegacyEncodin
     case "bamini":
       return api.unicode_to_bamini(text);
     case "tscii":
-      return latin1BytesToString(api.unicode_to_tscii_bytes(text));
+      return windows1252Text(api.unicode_to_tscii_bytes(text));
     case "tab":
-      return latin1BytesToString(api.unicode_to_tab_bytes(text));
+      return windows1252Text(api.unicode_to_tab_bytes(text));
     case "tam":
-      return latin1BytesToString(api.unicode_to_tam_bytes(text));
+      return windows1252Text(api.unicode_to_tam_bytes(text));
     case "anjal":
-      return latin1BytesToString(api.unicode_to_anjal_bytes(text));
+      return windows1252Text(api.unicode_to_anjal_bytes(text));
     case "vanavil":
       return api.unicode_to_vanavil_text(text);
     case "lt_tm":
@@ -352,9 +343,10 @@ export function tamilAwareReplace(
   query: string,
   replacement: string,
   options: { fuzzyMayangoli?: boolean } = {}
-): { text: string; count: number } {
+): { text: string; count: number; spans: Array<[number, number]> } {
   ensureReady();
-  if (!query) return { text: source, count: 0 };
+  const spans: Array<[number, number]> = [];
+  if (!query) return { text: source, count: 0, spans };
 
   const normalizeForCompare = (s: string): string => {
     const repaired = api.repair_tamil_text(s, {
@@ -375,15 +367,17 @@ export function tamilAwareReplace(
     .map((l) => normalizeForCompare(l))
     .filter((l) => l.length > 0);
 
-  if (queryLetters.length === 0) return { text: source, count: 0 };
+  if (queryLetters.length === 0) return { text: source, count: 0, spans };
 
   let out = "";
   let count = 0;
   let i = 0;
+  let offset = 0; // position of tokens[i] in `source`
 
   while (i < tokens.length) {
     if (tokens[i].norm.length === 0) {
       out += tokens[i].raw;
+      offset += tokens[i].raw.length;
       i++;
       continue;
     }
@@ -404,16 +398,24 @@ export function tamilAwareReplace(
     }
 
     if (q === queryLetters.length) {
-      out += replacement;
+      let end = offset;
+      for (let k = i; k < j; k++) end += tokens[k].raw.length;
+      // A break attached to the last matched letter stays in the document.
+      let matchEnd = end;
+      while (/[\u00AD\u200B]/.test(source[matchEnd - 1] ?? "")) matchEnd--;
+      spans.push([offset, matchEnd]);
+      out += replacement + source.slice(matchEnd, end);
+      offset = end;
       count++;
       i = j;
     } else {
       out += tokens[i].raw;
+      offset += tokens[i].raw.length;
       i++;
     }
   }
 
-  return { text: out, count };
+  return { text: out, count, spans };
 }
 
 // ---------------------------------------------------------------------------
@@ -737,8 +739,9 @@ export function hyphenateText(
   );
 }
 
+/** Removes hyphenation breaks inside Tamil words only. */
 export function removeHyphens(text: string): string {
-  return text.replace(/[\u00AD\u200B]/g, "");
+  return removeTamilBreaks(text);
 }
 
 // ---------------------------------------------------------------------------

@@ -5,7 +5,7 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>9c2e4f11-88a3-4d9c-b244-1f7a30650283</Id>
-  <Version>2.3.0.0</Version>
+  <Version>2.5.0.0</Version>
   <ProviderName>Tamil Toolkit</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Tamil Toolkit">
@@ -313,8 +313,8 @@
         <bt:String id="OpenTaskpane.Label" DefaultValue="Tamil Toolkit">
           <bt:Override Locale="ta-IN" Value="தமிழ் கருவி" />
         </bt:String>
-        <bt:String id="LiveTyping.Label" DefaultValue="Live Bamini ON/OFF">
-          <bt:Override Locale="ta-IN" Value="நேரடி பாமினி" />
+        <bt:String id="LiveTyping.Label" DefaultValue="Live Typing ON/OFF">
+          <bt:Override Locale="ta-IN" Value="நேரடி தட்டச்சு" />
         </bt:String>
         <bt:String id="AutoConvert.Label" DefaultValue="Convert to Unicode">
           <bt:Override Locale="ta-IN" Value="Unicode மாற்று" />
@@ -340,7 +340,7 @@
         <bt:String id="WrapNoHyphen.Label" DefaultValue="Wrap Without Hyphen">
           <bt:Override Locale="ta-IN" Value="குறியின்றி மடி" />
         </bt:String>
-        <bt:String id="RemoveHyphens.Label" DefaultValue="Remove Hyphenation">
+        <bt:String id="RemoveHyphens.Label" DefaultValue="Remove Tamil Breaks">
           <bt:Override Locale="ta-IN" Value="சொல் பிரிப்பு நீக்கு" />
         </bt:String>
         <bt:String id="InsertDate.Label" DefaultValue="Insert Tamil Date">
@@ -353,7 +353,7 @@
       <bt:LongStrings>
         <bt:String id="GetStarted.Description" DefaultValue="Open the Tamil tab in the ribbon to convert legacy fonts, repair Unicode, sort Akara Varisai, insert Tamil dates or numerals, and hyphenate." />
         <bt:String id="OpenTaskpane.Tooltip" DefaultValue="Open the Tamil Toolkit utility pane (Type, Prepare, and Insert)." />
-        <bt:String id="LiveTyping.Tooltip" DefaultValue="Toggle Live Bamini-to-Unicode typing ON or OFF directly on the Word page." />
+        <bt:String id="LiveTyping.Tooltip" DefaultValue="Toggle Live Tamil typing (Phonetic, Anjal, Tamil99, Bamini) ON or OFF directly on the Word page." />
         <bt:String id="AutoConvert.Tooltip" DefaultValue="Auto-detect legacy Tamil fonts (Bamini, TSCII, TAB, TAM, Anjal, Vanavil, LT-TM) and convert selection or active paragraph to Unicode." />
         <bt:String id="RepairText.Tooltip" DefaultValue="Normalize to NFC, fix duplicate pullis, and reorder visual vowel signs while preserving ZWJ/ZWNJ." />
         <bt:String id="SortAkara.Tooltip" DefaultValue="Sort selected Tamil paragraphs in authentic Akara Varisai dictionary order (Mei before Uyirmei)." />
@@ -362,7 +362,7 @@
         <bt:String id="HyphenSelection.Tooltip" DefaultValue="Soft-hyphenate the selected text or active paragraph at valid Tamil syllable boundaries." />
         <bt:String id="HyphenDoc.Tooltip" DefaultValue="Soft-hyphenate all body and table paragraphs in the document." />
         <bt:String id="WrapNoHyphen.Tooltip" DefaultValue="Insert zero-width syllable wrap points without showing any visible hyphen." />
-        <bt:String id="RemoveHyphens.Tooltip" DefaultValue="Removes only automatic Tamil soft-hyphenation breaks (preserves manual '-' hyphens)." />
+        <bt:String id="RemoveHyphens.Tooltip" DefaultValue="Removes soft hyphens and zero-width breaks inside Tamil words, including hand-typed ones. Other words are not touched." />
         <bt:String id="InsertDate.Tooltip" DefaultValue="Insert today's formatted Tamil solar date and Thiruvalluvar year at the cursor." />
         <bt:String id="NumToWords.Tooltip" DefaultValue="Convert the selected number into formal Tamil words." />
       </bt:LongStrings>

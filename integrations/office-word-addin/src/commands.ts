@@ -5,6 +5,7 @@ import {
   numberToTamilWords,
 } from "./lib/tamil-engine.js";
 import {
+  describeResult,
   insertAtCursor,
   readTargetText,
   runHyphenation,
@@ -29,6 +30,13 @@ export function registerRibbonCommands(onStatus?: RibbonStatusSink): void {
     } else if (kind === "error") {
       console.error("[Tamil Toolkit Ribbon]", msg);
     }
+    // A ribbon click has no visible status of its own, so open the pane for errors.
+    if (kind === "error") void Office.addin?.showAsTaskpane?.();
+  };
+
+  const report = (message: string, summary: { rangesFailed: number }): void => {
+    const result = describeResult(message, summary);
+    notify(result.message, result.kind);
   };
 
   async function withEngine(
@@ -65,10 +73,7 @@ export function registerRibbonCommands(onStatus?: RibbonStatusSink): void {
       const sel = await readTargetText("selection");
       const scope = sel.trim().length > 0 ? "selection" : "paragraph";
       const summary = await runLegacyToUnicode(scope, "auto", "Nirmala UI");
-      notify(
-        `Converted ${summary.rangesModified} ${scope} [${summary.detectedEncoding}] → Unicode.`,
-        summary.rangesFailed > 0 ? "error" : "success"
-      );
+      report(`Converted ${summary.rangesModified} ${scope} [${summary.detectedEncoding}] → Unicode.`, summary);
     });
   });
 
@@ -77,10 +82,7 @@ export function registerRibbonCommands(onStatus?: RibbonStatusSink): void {
       const sel = await readTargetText("selection");
       const scope = sel.trim().length > 0 ? "selection" : "paragraph";
       const summary = await runLegacyToUnicode(scope, "bamini", "Nirmala UI");
-      notify(
-        `Converted Bamini ${scope} → Unicode (${summary.rangesModified} updated).`,
-        summary.rangesFailed > 0 ? "error" : "success"
-      );
+      report(`Converted Bamini ${scope} → Unicode (${summary.rangesModified} updated).`, summary);
     });
   });
 
@@ -94,10 +96,7 @@ export function registerRibbonCommands(onStatus?: RibbonStatusSink): void {
         stripZeroWidth: false,
         stripSoftHyphens: false,
       });
-      notify(
-        `Repaired ${summary.rangesModified} ${scope} (${summary.details || "NFC clean"}).`,
-        summary.rangesFailed > 0 ? "error" : "success"
-      );
+      report(`Repaired ${summary.rangesModified} ${scope} (${summary.details || "NFC clean"}).`, summary);
     });
   });
 
@@ -165,7 +164,7 @@ export function registerRibbonCommands(onStatus?: RibbonStatusSink): void {
         useNativeSoftHyphen: true,
         toggle: false,
       });
-      notify(`Soft-hyphenated ${summary.rangesModified}/${summary.rangesProcessed} range(s).`, "success");
+      report(`Soft-hyphenated ${summary.rangesModified}/${summary.rangesProcessed} range(s).`, summary);
     });
   });
 
@@ -177,10 +176,7 @@ export function registerRibbonCommands(onStatus?: RibbonStatusSink): void {
         useNativeSoftHyphen: true,
         toggle: false,
       });
-      notify(
-        `Soft-hyphenated ${summary.rangesModified}/${summary.rangesProcessed} paragraph(s).`,
-        summary.rangesFailed > 0 ? "error" : "success"
-      );
+      report(`Soft-hyphenated ${summary.rangesModified}/${summary.rangesProcessed} paragraph(s).`, summary);
     });
   });
 
@@ -194,7 +190,7 @@ export function registerRibbonCommands(onStatus?: RibbonStatusSink): void {
         useNativeSoftHyphen: false,
         toggle: false,
       });
-      notify(`Applied invisible syllable wrap to ${summary.rangesModified} range(s) (no '-' shown).`, "success");
+      report(`Applied invisible syllable wrap to ${summary.rangesModified} range(s) (no '-' shown).`, summary);
     });
   });
 
@@ -203,9 +199,9 @@ export function registerRibbonCommands(onStatus?: RibbonStatusSink): void {
       const sel = await readTargetText("selection");
       const scope = sel.trim().length > 0 ? "selection" : "document";
       const summary = await runRemoveHyphens(scope);
-      notify(
-        `Removed Tamil hyphenation from ${summary.rangesModified} ${scope === "selection" ? "selection" : "paragraph(s)"} (manual '-' preserved).`,
-        "success"
+      report(
+        `Removed Tamil word breaks from ${summary.rangesModified} ${scope === "selection" ? "selection" : "paragraph(s)"}.`,
+        summary
       );
     });
   });

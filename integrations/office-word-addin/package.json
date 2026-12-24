@@ -20,7 +20,7 @@
     "@types/node": "^24.0.0",
     "@types/office-js": "^1.0.506",
     "typescript": "^7.0.2",
-    "vite": "^8.3.6",
+    "vite": "^8.3.7",
     "vite-plugin-wasm": "^3.6.0",
     "vitest": "^5.0.5"
   }
