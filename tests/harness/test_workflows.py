@@ -125,3 +125,34 @@ def test_repository_security_files_exist_without_personal_addresses():
     updates = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
     for ecosystem in ("github-actions", "cargo", "npm", "uv", "pub"):
         assert f"package-ecosystem: {ecosystem}\n" in updates
+
+
+def test_ci_triggers_are_lean_and_skip_docs_only_changes():
+    ci = WORKFLOWS["ci.yml"]
+    header = ci.split("\npermissions:\n", 1)[0]
+    push_block = re.search(r"(?ms)^  push:\n(.*?)(?=^  \w+:|\Z)", header)
+    pr_block = re.search(r"(?ms)^  pull_request:\n(.*?)(?=^  \w+:|\Z)", header)
+    assert push_block and pr_block
+    for block in (push_block[1], pr_block[1]):
+        assert "    branches: [master]\n" in block
+        assert "    paths-ignore:\n" in block
+        assert "      - 'docs/**'\n" in block
+    ci_jobs = jobs(ci)
+    assert "changes" in ci_jobs
+    for name in ("core", "msrv", "harness", "parity", "dart", "integrations", "playground"):
+        body = ci_jobs[name]
+        assert "    needs: changes\n" in body, name
+        assert f"    if: needs.changes.outputs.{name} == 'true'\n" in body, name
+
+
+def test_dependabot_schedule_and_limits_are_lean():
+    text = (ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
+    assert "interval: weekly" not in text
+    entries = re.split(r"(?m)^  - package-ecosystem: ", text)[1:]
+    assert len(entries) == 6
+    for entry in entries:
+        assert "      interval: monthly\n" in entry, entry
+        assert "    open-pull-requests-limit: 1\n" in entry, entry
+        assert '        update-types: ["version-update:semver-major"]\n' in entry, entry
+        if entry.startswith("cargo\n"):
+            assert '      - dependency-name: "unicode-segmentation"\n' in entry, entry
