@@ -17,7 +17,7 @@
     "tamil-toolkit": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "@types/office-js": "^1.0.506",
     "typescript": "^7.0.2",
     "vite": "^8.3.7",
