@@ -2,7 +2,18 @@ name: Core Rust CI
 
 on:
   push:
+    branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'llms.txt'
   pull_request:
+    branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'llms.txt'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +24,138 @@ concurrency:
 
 # Publishing never restores these caches; see the release workflows.
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.filter.outputs.core }}
+      msrv: ${{ steps.filter.outputs.msrv }}
+      harness: ${{ steps.filter.outputs.harness }}
+      parity: ${{ steps.filter.outputs.parity }}
+      dart: ${{ steps.filter.outputs.dart }}
+      integrations: ${{ steps.filter.outputs.integrations }}
+      playground: ${{ steps.filter.outputs.playground }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: filter
+        name: Detect changed paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+
+          emit_outputs() {
+            {
+              echo "core=$1"
+              echo "msrv=$2"
+              echo "harness=$3"
+              echo "parity=$4"
+              echo "dart=$5"
+              echo "integrations=$6"
+              echo "playground=$7"
+            } >> "$GITHUB_OUTPUT"
+          }
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            emit_outputs true true true true true true true
+            exit 0
+          fi
+
+          diff_failed=0
+          changed_files=""
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            if [[ -n "$PR_BASE_SHA" ]] && git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
+              if ! changed_files="$(git -c core.quotepath=false diff --name-only "${PR_BASE_SHA}...HEAD")"; then
+                diff_failed=1
+              fi
+            else
+              diff_failed=1
+            fi
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]] \
+              && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              if ! changed_files="$(git -c core.quotepath=false diff --name-only "${BEFORE_SHA}..${HEAD_SHA}")"; then
+                diff_failed=1
+              fi
+            else
+              diff_failed=1
+            fi
+          else
+            diff_failed=1
+          fi
+
+          if [[ "$diff_failed" -ne 0 ]]; then
+            emit_outputs true true true true true true true
+            exit 0
+          fi
+
+          core=false
+          msrv=false
+          harness=false
+          parity=false
+          dart=false
+          integrations=false
+          playground=false
+
+          while IFS= read -r path; do
+            if [[ -z "$path" ]]; then
+              continue
+            fi
+
+            case "$path" in
+              crates/*|lexicon/*|tests/*|tools/*|bindings/python/*|extensions/pg_tamil/*|.github/*|Cargo.toml|Cargo.lock|rust-toolchain.toml|pyproject.toml|uv.lock|justfile|release-policy.toml)
+                core=true
+                ;;
+            esac
+
+            case "$path" in
+              crates/*|lexicon/*|Cargo.toml|Cargo.lock)
+                msrv=true
+                ;;
+            esac
+
+            case "$path" in
+              crates/*|bindings/*|lexicon/*|tests/*|tools/*|.github/*|Cargo.toml|Cargo.lock|rust-toolchain.toml|pyproject.toml|uv.lock|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|justfile|release-policy.toml|SECURITY.md)
+                harness=true
+                ;;
+            esac
+
+            case "$path" in
+              crates/*|bindings/python/*|bindings/js-wasm/*|lexicon/*|tests/golden/*|Cargo.toml|Cargo.lock|rust-toolchain.toml|pyproject.toml|uv.lock|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|justfile)
+                parity=true
+                ;;
+            esac
+
+            case "$path" in
+              crates/*|bindings/dart-flutter/*|lexicon/*|tests/golden/*|Cargo.toml|Cargo.lock|rust-toolchain.toml|justfile)
+                dart=true
+                ;;
+            esac
+
+            case "$path" in
+              crates/*|bindings/js-wasm/*|extensions/browser-extension/*|extensions/word-addin/*|lexicon/*|Cargo.toml|Cargo.lock|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|justfile)
+                integrations=true
+                ;;
+            esac
+
+            case "$path" in
+              playground/*|crates/*|bindings/js-wasm/*|lexicon/*|data/*|tools/lexicon*|Cargo.toml|Cargo.lock|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|justfile)
+                playground=true
+                ;;
+            esac
+          done <<< "$changed_files"
+
+          emit_outputs "$core" "$msrv" "$harness" "$parity" "$dart" "$integrations" "$playground"
+
   core:
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -59,6 +201,8 @@ jobs:
       - run: just test-rust
 
   msrv:
+    needs: changes
+    if: needs.changes.outputs.msrv == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -73,6 +217,8 @@ jobs:
       - run: cargo +1.85.0 check --locked -p tamil-toolkit --lib
 
   harness:
+    needs: changes
+    if: needs.changes.outputs.harness == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -109,6 +255,8 @@ jobs:
       - run: just test-harness
 
   parity:
+    needs: changes
+    if: needs.changes.outputs.parity == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -142,6 +290,8 @@ jobs:
       - run: just test-parity
 
   dart:
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -180,6 +330,8 @@ jobs:
       - run: just test-dart
 
   integrations:
+    needs: changes
+    if: needs.changes.outputs.integrations == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -217,6 +369,8 @@ jobs:
       - run: pnpm --filter tamil-word-addin build
 
   playground:
+    needs: changes
+    if: needs.changes.outputs.playground == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
