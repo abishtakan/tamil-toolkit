@@ -92,7 +92,10 @@
 - Pull requests run Rust, Python, WASM, Dart, Playground, extension and Word checks. Actions are pinned to commits.
 - `--dry-run` never commits or pushes. Environment approval is left to a human reviewer. Only commits already on
   `master` can be built or published. A failed publish stops the release, and `just release-resume` finishes it.
-- The gate no longer fails on a clean checkout, and it prints every skipped test with its reason.
+- A clean checkout now restores the original line endings of ten raw dictionary tables and one Wiktionary manifest.
+  They were committed with converted line endings, so their recorded checksums only matched on the machine that made
+  them, and pilot, candidate and pack builds failed elsewhere.
+- After `just bootstrap`, the gate passes on a clean checkout, and it prints every skipped test with its reason.
 - `just release-check` works again. Its Dart check had failed since 0.4.0 activated morphology, and its `core` and
   `full` Rust checks expected dictionaries that published crates have not carried since 0.1.0.
 

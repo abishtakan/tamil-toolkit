@@ -1598,7 +1598,9 @@ def bootstrap():
     run("uv", "sync", "--locked")
     run("pnpm", "install", "--frozen-lockfile")
     run("rustup", "target", "add", "wasm32-unknown-unknown")
-    # Gitignored crate-local copies that check-unicode requires on a fresh clone.
+    # The gitignored crate-local copies are validated by the native module, and the bindings embed them,
+    # so a fresh clone needs a plain module first, then the copies, then the real bindings.
+    run("maturin", "develop", "--manifest-path", "bindings/python/Cargo.toml", "--locked")
     run(sys.executable, "tools/release_files.py")
     sync_bindings()
 

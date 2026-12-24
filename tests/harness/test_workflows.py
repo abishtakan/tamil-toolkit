@@ -68,6 +68,21 @@ def test_ci_runs_every_runtime_and_front_end():
         assert command in ci, command
 
 
+@pytest.mark.parametrize("job, prepare, first_use", [
+    ("harness", "just bootstrap", "just test-harness"),
+    ("parity", "just bootstrap", "just test-parity"),
+    ("dart", "just sync-release-files", "just test-dart"),
+    ("integrations", "just bootstrap", "pnpm --filter"),
+    ("playground", "just bootstrap", "just lexicon-build"),
+])
+def test_ci_jobs_create_gitignored_inputs_before_using_them(job, prepare, first_use):
+    """Without them a clean checkout has no native module or licence texts, and builds without its dictionary."""
+    steps = jobs(WORKFLOWS["ci.yml"])[job]
+    assert steps.index(f"- run: {prepare}\n") < steps.index(first_use)
+    if prepare == "just sync-release-files":
+        assert steps.index("maturin develop") < steps.index(prepare)
+
+
 @pytest.mark.parametrize("name", ["ci.yml", "alpha-artifacts.yml"])
 def test_msrv_check_is_not_overridden_by_the_toolchain_file(name):
     cargo = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))

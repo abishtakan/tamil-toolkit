@@ -8,6 +8,10 @@ tests/reference/codec-tscii/* -text
 tests/reference/lexicon/structural/sample_source/* -text
 /data/sources/tamil-lexicon/* -text
 /data/sources/tamil-lexicon.sha256.json -text
+# These were committed with LF, but their recorded digests cover the original CRLF bytes.
+/data/sources/tamil-lexicon/primary_*.csv text eol=crlf
+/data/sources/tamil-lexicon/secondary_*.csv text eol=crlf
+/data/curation/wiktionary-candidate/snapshots/snapshots_manifest.json text eol=crlf
 
 # Lexicon table codecs require identical UTF-8 bytes and LF across platforms.
 /data/curation/tamil-lexicon/*.csv text eol=lf

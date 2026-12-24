@@ -127,11 +127,13 @@ def test_harness_and_parity_report_skip_reasons(monkeypatch):
 
 
 def test_bootstrap_creates_the_ignored_release_copies(monkeypatch):
+    """The native module validates the copies, and the final bindings embed them."""
     calls = []
     monkeypatch.setattr(tasks, "run", lambda *args, **kwargs: calls.append(args[1:]))
-    monkeypatch.setattr(tasks, "sync_bindings", lambda: None)
+    monkeypatch.setattr(tasks, "sync_bindings", lambda: calls.append("bindings"))
     tasks.bootstrap()
-    assert ("tools/release_files.py",) in calls
+    native = next(i for i, call in enumerate(calls) if call[0] == "develop")
+    assert native < calls.index(("tools/release_files.py",)) < calls.index("bindings")
 
 
 def test_binding_cache_key_covers_cargo_home_config_without_keeping_it(tmp_path, monkeypatch):

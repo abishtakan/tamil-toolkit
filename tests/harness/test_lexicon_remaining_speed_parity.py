@@ -276,15 +276,17 @@ def test_verify_source_payloads_and_iter_csv_columns_edge_cases(tmp_path):
 def test_uuid5_uses_nonsecurity_sha1(monkeypatch):
     import hashlib
     from tools import lexicon
+    ns = uuid.UUID("516a4194-9252-4fc4-9b15-d0d26abf0617")
+    # Some supported Python versions call plain sha1() inside uuid5, so take the reference value first.
+    expected = "ent_" + str(uuid.uuid5(ns, "key"))
     original = hashlib.sha1
     def restricted(data=b"", *, usedforsecurity=True):
         if usedforsecurity:
             raise ValueError("FIPS rejects security SHA1")
         return original(data, usedforsecurity=False)
     monkeypatch.setattr(hashlib, "sha1", restricted)
-    ns = uuid.UUID("516a4194-9252-4fc4-9b15-d0d26abf0617")
     lexicon._namespace_sha1.cache_clear()
-    assert allocate_id("ent", ns, "key") == "ent_" + str(uuid.uuid5(ns, "key"))
+    assert allocate_id("ent", ns, "key") == expected
 
 
 def test_dict_subclass_uses_reference_validation(tmp_path):

@@ -12,8 +12,12 @@
   browser extension 47 unit and 28 real-Chrome tests, and the Word add-in 67 tests. All three apps build.
   Every step of `just release-check` passed for the `default`, `core` and `full` profiles, after two older faults in
   that check were repaired.
-- **Not verified:** Microsoft Word itself, a PostgreSQL build of `pg_tamil`, the extension in Firefox, the new
-  CI jobs, and any live release or deployment.
+- **Clean checkout:** the first CI run on pull request #1 failed four jobs. Eleven files lost the line endings their
+  checksums cover, and `just bootstrap` needed the native module before building it. Both are fixed. In a clean clone on
+  Windows with Python 3.13, bootstrap, parity, Dart and the Playground (90,169 words) pass. The harness passes except one
+  test that exceeds the Windows path limit in that folder, and passes with a shorter temporary path.
+- **Not verified:** Microsoft Word itself, a PostgreSQL build of `pg_tamil`, the extension in Firefox, and any live
+  release or deployment. See pull request #1 for the current CI result.
 - **Owner decisions:**
   - Review the channel and rights metadata of the `local_*` packs before the next pack release.
   - Review the repository, environment and registry publishing settings before the next release.
