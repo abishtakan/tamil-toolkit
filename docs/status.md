@@ -1,5 +1,26 @@
 # Project handoff
 
+## Audit repairs, unreleased (2026-12-23)
+
+- **State:** a full audit (bugs, practice, security) was followed by repairs on branch `fix/audit-repairs`, on top of
+  `cb249bb`. Nothing is published or deployed, so registry and Playground users still run 0.4.0.
+- **Scope:** every crate, the CLI and bindings, `pg_tamil`, the Playground, the browser extension, the Word add-in,
+  release tooling, CI and documentation. `CHANGELOG.md` lists the changes, with output changes marked.
+- **Verification:** on the merged tree, 541 Rust tests plus doctests (2 manual exporters skipped), clippy with warnings denied,
+  the MSRV check for `tamil-toolkit`, the harness suite, 41,217 active golden vectors in Rust, Python, Node and browser
+  WASM, and Dart (41,255 tests) passed. The Playground passed 221 tests on its production (`full`) WASM build, the
+  browser extension 47 unit and 28 real-Chrome tests, and the Word add-in 67 tests. All three apps build.
+  Every step of `just release-check` passed for the `default`, `core` and `full` profiles, after two older faults in
+  that check were repaired.
+- **Not verified:** Microsoft Word itself, a PostgreSQL build of `pg_tamil`, the extension in Firefox, the new
+  CI jobs, and any live release or deployment.
+- **Owner decisions:**
+  - Review the channel and rights metadata of the `local_*` packs before the next pack release.
+  - Review the repository, environment and registry publishing settings before the next release.
+  - Specification questions: whether `தி.மு.க.` is one token, whether two adjacent kombus fold or repair, and which
+    day a Vakya ingress at exactly 30 nāḍi opens (now the same day).
+- **Next:** review and merge the branch, then run a reviewed manual release and Playground deployment.
+
 ## Release `0.4.0` Published (2026-12-13)
 
 - **Published registries (`0.4.0`, source commit `786fd77e4db8af91fa94581f55b2cd01105c06c0`, artifact run [`49098467444`](https://github.com/abishtakan/tamil-toolkit/actions/runs/49098467444) — 14/14 jobs green, Core Rust CI [`49098465068`](https://github.com/abishtakan/tamil-toolkit/actions/runs/49098465068)):**
@@ -458,7 +479,7 @@
   - Exposed shared dispatcher ops (`lexicon_init`, `lexicon_load_pack`, `lexicon_unload_pack`, `lexicon_stats`, `lexicon_define`, `lexicon_query`, `lexicon_search`, `lexicon_fuzzy_search`, `lexicon_longest_prefix`, `lexicon_relations`), CLI subcommands (`define`, `doctor`, `query`, `search`, `fuzzy`, `stems`, `relations`, `stats`, `inspect`, `compile`, `compile-all`, `source-records`), direct binary pack loaders across Python (`_native.load_lexicon_pack_bytes`), Node/Web WASM (`load_lexicon_pack_bytes`), and Dart C ABI (`tamil_toolkit_load_lexicon_pack`), and `just lexicon-build` / `just lexicon-doctor` recipes.
   - Added intuitive UX, DX, and Rank 3–4 foundation across Rust, CLI, Python, JS/WASM, Dart, and Playground:
     - **Named Profiles & Conceptual Categories**: `open-lite`, `open`, `local`, `full`; 7 categories (`dictionary`, `terminology`, `phrases`, `regional`, `names_taxa`, `heritage`, `relations`); zero-config `auto_discover_pack_dir()` + `lexicon_init` + `tamil-toolkit lexicon doctor`.
-    - **Search, Pagination & Rank 3–4 Primitives**: Bounded LRU block cache (`32` blocks/pack) in `CompactPackView`, adaptive post-filtered FST streaming (`max_scan = 30,000` so selective `--domain` queries never starve), cursor pagination (`after_key` / `next_cursor` / `has_more`), `அ`-first default `""` browse with dedicated `"#"` bucket, bounded Damerau-Levenshtein `fuzzy_search` (distance 1–2), `longest_prefix_matches`, `lookup_many`, and exact-headword preference + `matched_headwords` + category-safe relation provenance in `define()`.
+    - **Search, Pagination & Rank 3–4 Primitives**: Bounded LRU block cache (32 blocks or 2 MiB per pack) in `CompactPackView`, post-filtered FST streaming with per-query work limits (a stopped page returns `next_cursor`), cursor pagination (`after_key` / `next_cursor` / `has_more`), `அ`-first default `""` browse with dedicated `"#"` bucket, bounded Damerau-Levenshtein `fuzzy_search` (distance 1–2), `longest_prefix_matches`, `lookup_many`, and exact-headword preference + `matched_headwords` + category-safe relation provenance in `define()`.
     - **Modular Playground (`LexiconExplorer.tsx`, `lexicon/MergedWordDefinitionCard.tsx`, `lexicon/LexiconPackDrawer.tsx`, `lexicon-v2.ts`, `App.tsx`, `vite.config.ts`)**: Progressive background auto-load (`open-lite` -> `open` -> `full` in local mode; `IS_PUBLIC_BETA` strictly excludes `local/` packs and strips `local/` from `dist/lexicon-packs/MANIFEST.json`), Cache API with stale-SHA pruning, automatic `unloadLocalPacks()` when switching to `Verified Open (90k)`, `?q=` shareable URLs, cursor "Load more" pagination, "Did you mean?" fuzzy suggestions + longest-prefix chips, IPA & morphology/etymology display, clickable *Mayangoli* homophone pills, and Tamil *Agara Varisai* (`tamil-collate`) ascending browse order.
 - **Verification (2026-11-27):**
   - Rust: `cargo fmt`, `cargo test -p tamil-lexicon --locked` (`3/3`), `cargo test -p tamil-toolkit --locked --test lexicon_v2_runtime --test lexicon --test golden_suite` (`16/16`), `cargo clippy -p tamil-lexicon -p tamil-toolkit -p tamil-wasm -p tamil-dart --all-targets --locked -- -D warnings` (clean).
@@ -1949,7 +1970,7 @@ The 1962 Vakiya profile now maps Gregorian dates to its Ujjain
 mean-sunrise-based Tamil solar calendar and back, returns actual source-model
 month bounds, and computes all five limbs at an instant or mean-sunrise day.
 The p. 251 / Bag epoch correspondence independently verifies Kali day 1,844,004
-as 1947-10-11, Purattasi 24. At its Ujjain mean sunrise the printed Sun/Moon
+as 1947-10-11, Purattasi 25. At its Ujjain mean sunrise the printed Sun/Moon
 examples reproduce 173°28′33″ and 4 rāśi 11°17′32″, and the five-limb result is
 explicitly labelled to that source model. The only exposed station is Ujjain;
 true local sunrise/sunset and other-station corrections remain unavailable
@@ -2126,7 +2147,7 @@ The original review probes were also rerun directly as described above.
 - The historical kernels and the civil profile have Python, Node/browser-WASM,
   Dart and workbench adapters through the shared Rust dispatcher. Numeric v0.3
   activation does not activate calendar work. The six Vakiya kernel suites
-  have 97 rows and the civil suite has 9, for 106 planned Vakiya rows.
+  have 97 rows and the civil suite has 19, for 116 planned Vakiya rows.
   Thirukanitham adds an 18-row planned calendar suite and a five-row planned
   phase suite:
   solar 14, Moon 22, local sunrise 8, Cara 24, Deśāntara 8 and Bhujaantara 21.
@@ -2427,7 +2448,7 @@ test was run. All calendar suite statuses remain planned pending owner review.
   explicit Tamil/Romanized script, Tamil/Latin digits, and one of two fixed
   templates. Tamil month, weekday, limb, and year-cycle labels are escaped in
   canonical source data; source/license metadata records TVA and CLDR terms,
-  MSU weekday transliteration CC BY-NC 4.0, and the independent 1889 cycle
+  phonetic-v1 weekday romanization of the CLDR names, and the independent 1889 cycle
   sequence. Existing Romanized month/limb names are returned unchanged. No
   inflection or holiday-name translation is generated.
 - `compare_calendar_profiles` evaluates both named models for one Gregorian

@@ -1,6 +1,6 @@
 # Microsoft Word Office.js Web Add-in Guide (AppSource-Ready)
 
-The **Tamil Toolkit Word Utility Suite (`v2.0.0.0`)** integrates directly into **Microsoft Word** (Word 2019+, Microsoft 365 on Windows, macOS, and Word on the Web) using **native Top-Bar Ribbon buttons** and a **6-tab Utility Taskpane**, powered 100% client-side by the slim MIT Rust/WASM `tamil-toolkit` engine.
+The **Tamil Toolkit Word Utility Suite (`v2.5.0.0`)** integrates directly into **Microsoft Word** (Word 2019+, Microsoft 365 on Windows, macOS, and Word on the Web) using **native Top-Bar Ribbon buttons** and a **6-tab Utility Taskpane**, powered 100% client-side by the slim MIT Rust/WASM `tamil-toolkit` engine.
 
 ---
 
@@ -9,7 +9,7 @@ The **Tamil Toolkit Word Utility Suite (`v2.0.0.0`)** integrates directly into *
 - **Top-Bar `தமிழ்` Ribbon Tab (1-Click Execution):**
   - **Utilities Group:** Open Tamil Toolkit Taskpane, Auto-Convert Legacy Font → Unicode, Normalize NFC & Repair Tamil.
   - **Sort & Date Group:** Sort Selection (*Akara Varisai*), Insert Today's Tamil Date Header.
-  - **Hyphenation Group:** Hyphenate Selection, Hyphenate Document, Wrap Without Hyphen (`\u200B`), Remove All Hyphens.
+  - **Hyphenation Group:** Hyphenate Selection, Hyphenate Document, Wrap Without Hyphen (`\u200B`), Remove Tamil Breaks (soft hyphens and zero-width spaces inside Tamil words only).
 - **6-Tab Utility Taskpane (`index.html`):**
   1. **Convert & Repair:** Auto-detect & bidirectional conversion (Bamini, TSCII, TAB, TAM, Anjal, Vanavil Avvaiyar, LT-TM) with automatic Unicode font assignment (`Nirmala UI` / `Noto Sans Tamil` / `Latha`), orthographic repair (`repair_tamil_text`), and Tamil-aware Find & Replace (NFC/NFD, zero-width, and optional *Mayangoli* fuzzy matching).
   2. **Sort:** Authentic *Akara Varisai* (`agara-v1`) and school dictionary (`uyirmei-first-v1`) sorting for paragraphs, numbered/bulleted lists, and multi-column Word tables (with header-row preservation).
@@ -38,7 +38,7 @@ pnpm --filter tamil-word-addin build
 This produces `integrations/office-word-addin/dist/` containing:
 - `index.html`, `commands.html`, `privacy.html`, `support.html`
 - `assets/*.js`, `assets/*.css`, `assets/*.wasm` (slim MIT ~1.37 MB gzipped), `assets/*.png`
-- `vercel.json` and `_headers` (with `application/wasm` MIME type and CORS headers)
+- `vercel.json` and `_headers` (with `application/wasm` MIME type, CORS and Content-Security-Policy headers)
 - `manifest.prod.xml` (zero `localhost` URLs, HTTPS-only, `WordApi 1.3`, `ReadWriteDocument`, validated `ShortStrings <= 32` & `LongStrings <= 250`)
 
 ### Step 2: Deploy `dist/` to HTTPS Hosting
@@ -72,15 +72,41 @@ npx office-addin-manifest validate integrations/office-word-addin/dist/manifest.
 
 ## 3. Local Development & Testing on Your PC
 
+The build writes `manifest.xml` (and `release/tamil-toolkit-word-manifest.xml`) for the
+**production** origin, so sideloading it runs the deployed code. For local testing,
+build with the local origin, and rebuild without `ADDIN_BASE_URL` afterwards so a
+localhost manifest is not committed.
+
 ```powershell
-# 1. Build slim WASM + production bundle + local manifest.xml
+# 1. Trusted localhost certificate (writes localhost.crt/.key to ~/.office-addin-dev-certs)
+npx office-addin-dev-certs install
+
+# 2. Build the slim WASM, the bundle and a localhost manifest.xml
+$env:ADDIN_BASE_URL = "https://localhost:3000"
 pnpm --filter tamil-word-addin build
 
-# 2. Run automated tests (real slim Rust/WASM + OOXML + AppSource manifest checks)
+# 3. Run automated tests (real slim Rust/WASM, a fake Word host, manifest checks).
+#    Unset ADDIN_BASE_URL and rebuild first if the manifest check fails.
 pnpm --filter tamil-word-addin test
 
-# 3. Serve locally over HTTPS (https://localhost:3000)
+# 4. Serve on https://localhost:3000 (loopback only)
 pnpm --filter tamil-word-addin serve:local
 ```
 
-To sideload locally in Desktop Word (Windows), add `\\localhost\office-word-addin` under **File → Options → Trust Center → Trusted Add-in Catalogs**, clear `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\` when updating ribbon buttons, and insert **Tamil Toolkit — Word Utility** from **Insert → My Add-ins → Shared Folder**.
+To sideload locally in Desktop Word (Windows), add `\\localhost\office-word-addin` under **File → Options → Trust Center → Trusted Add-in Catalogs**, clear `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\` when updating ribbon buttons, and insert **Tamil Toolkit** from **Insert → My Add-ins → Shared Folder**.
+
+---
+
+## 4. How the Add-in Changes Documents
+
+- **Live Typing** converts only what is typed after the cursor position where it
+  started; clicking or moving the cursor changes nothing. A paste is not converted.
+- **Sorting** moves whole paragraphs and table rows with their formatting. It refuses,
+  changing nothing, for comments, tracked changes, footnotes, endnotes, content
+  controls, section breaks, vertically merged cells, or fields and bookmarks that span
+  several items.
+- **Other rewrites** of paragraphs with comments or tracked changes warn first; run the
+  same command again within 60 seconds to continue.
+
+The comment/tracked-change detection and the OOXML reordering are covered by tests
+against a fake Word host only; they have **not** been verified in Microsoft Word.

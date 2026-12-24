@@ -113,8 +113,8 @@ On macOS, the corresponding paths are:
    - In the **Paragraph** panel flyout menu, choose **Hyphenation...**.
    - Check **Hyphenate**.
    - Set **Words with at least**: `5` letters.
-   - Set **After first**: `2` letters (matches `LEFTHYPHENMIN 2` to prevent 1-letter breaks like `அ-ம்மா`).
-   - Set **Before last**: `2` letters (matches `RIGHTHYPHENMIN 2`).
+   - Set **After first**: `3` letters (matches `LEFTHYPHENMIN 3`).
+   - Set **Before last**: `3` letters (matches `RIGHTHYPHENMIN 3`).
    - Set **Hyphen Limit**: `2` hyphens.
 4. Click **OK**.
 

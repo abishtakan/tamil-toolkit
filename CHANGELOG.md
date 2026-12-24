@@ -3,6 +3,99 @@
 
 ## Unreleased
 
+### Audit repairs (2026-12-23)
+
+**Output changes 0.4.0 users will notice**
+
+- Vakya solar dates: a daytime ingress now opens the month on the same civil date, as the 1962 edition states
+  (pp. 250-251). 0.4.0 started such months one day late; for example, 2026-04-14 is now Chithirai 1. The first
+  supported date is 0001-03-12.
+- Vakya tithi, nakshatra, yoga and karana no longer step backwards at sunrise.
+- Romanized weekday names are now derived from CLDR's Tamil names with `phonetic-v1` (`Thingkal`, `Chevvaay`). The
+  earlier names were licensed CC BY-NC 4.0, which the packages did not say.
+- Hyphenation defaults to at least 3 letters on each side of a break in every runtime. The bindings used 2. It keeps
+  soft hyphens the author typed, and leaves links and email addresses whole.
+- Encoding detection reports text that is not Tamil as `uncertain`, always reads valid multibyte UTF-8 as UTF-8, and
+  tells LT-TM from Vanavil by the words each produces. Short strings are `uncertain` more often.
+- Bamini reads and writes words such as `வெளி` and `ஒளி`, which 0.4.0 refused.
+- Bharati Braille separates a consonant from a following vowel letter with dot 1, so strict encoding round-trips.
+- `iso-15919` and `itrans` separate letters that would otherwise merge with `:` and `_`. Hand-typed text that has
+  those marks between two such letters now reads them as separators.
+- `suratha-bamini` and `tamil99` cover the keys and rest rules of their published layouts.
+- Search folding gives the same key for canonically equivalent text and is no longer switched off by ZWJ/ZWNJ.
+- Text repair keeps VT and FF as line breaks, and removes DEL and the C1 controls except NEL.
+- Fuzzy search finds edits to the first letter, and orders by distance and then spelling. English searches made only of
+  common words such as "to be" no longer match unrelated entries.
+- Punarchi offers the natural numeral beside its 189-193 change (Sutra 188), as in `ஏழுகடல்`. `அது`, `இது` and `உது`
+  no longer double a following stop (179), only the attested trees take a nasal (166), and `வேய்`, `ஆர்` and `பாழ்`
+  offer their attested nasal form (224). Split positions now index the submitted text.
+- Unknown, mistyped or out-of-range options are errors in the dispatcher, the bindings and the CLI, which ignored them.
+- `words_to_number` rejects text over 512 bytes; no number in range spells that long.
+- Thirukanitham display transitions carry `day_offset`, so an end time after midnight is no longer ambiguous.
+- Without a dictionary pack, the stemmer no longer treats a final `-ஐ` as an accusative on spelling alone. It now
+  changes 94 of 1,080 nouns such as `மலை` wrongly (was 997), but leaves 2,267 of 7,051 true accusatives whole (was
+  15). Mount a pack for search. With the core pack, no noun headword changes.
+- Morphology ranks classical readings after ordinary ones, keeps attested words such as `மிக` whole, and inflects
+  `கதவு`, `செலவு` and `அறிவு` correctly.
+- `StemResult` and `GenerateResult` gain a `truncated` field, which breaks Rust code that builds them literally.
+
+**Speed**
+
+- In WASM, a year of observances takes 0.7 s (was 14 s), a month 0.19 s (was 3 s), and a date conversion 25 ms
+  (was 293 ms), with unchanged results for 2024-2027.
+- Text repair, syllable and sentence segmentation, and number-word parsing no longer slow down out of proportion to
+  their input. Repairing 1 MB of visual-order text takes 26 ms (was 22 s).
+
+**Security and robustness**
+
+- Lexicon packs are validated in full when loaded. A malformed pack could crash 0.4.0 or exhaust memory; 720,000
+  corrupted packs now cause neither. Loading all 12 published packs natively takes 113 ms (was 25 ms).
+- Each lexicon query has a work limit. Cut English and fuzzy results carry `truncated`, and a short prefix page
+  carries `next_cursor`. A directory of packs mounts completely or not at all.
+- Pack downloads are limited to the manifest's size, never leave HTTPS, and cannot write outside the target folder.
+  Published packs download again: the default manifest is pinned, and flat release assets are found.
+- `pg_tamil`: only the extension owner can call or grant `tamil_lexicon_init`.
+- Word documents that unpack to more than 256 MiB per entry or 1 GiB in total are refused, and output files are
+  replaced only once complete.
+- Tamil hyphenation patterns now carry the MIT notice of the SMC patterns they revise; the old files named the wrong
+  licence.
+- Build tools: `vite` 8.3.7, `cross-spawn` 7.1.2 and `terser` 5.51.4 close their advisories.
+- The crates build again on Rust 1.85, the oldest version they support.
+
+**Browser extension**
+
+- Live typing converts only the letters just typed, keeps key order, and leaves Ctrl+Z, IME input and password fields
+  alone. 0.4.0 could convert text already on the page.
+- Pages can no longer drive the typing pill, reach other tabs or find the extension by its ID, and typed text is no
+  longer broadcast.
+- Replace, Repair and Insert refuse an uncertain target and say why. Repair keeps links, images and formatting.
+- Auto-convert recognises TSCII, Vanavil and LT-TM, and the font fix takes effect.
+
+**Word add-in**
+
+- Live Typing converts only text typed after its anchor. Sorting moves whole paragraphs and rows, or refuses.
+- Break removal and Find & Replace leave unrelated words' soft hyphens alone. Partial failures are shown.
+- Auto-detect converts all seven encodings it offers; in 0.4.0 it converted none. Not yet tested in Microsoft Word.
+
+**Playground**
+
+- Batch conversion reads raw bytes and refuses a file it can't convert without loss.
+- The Codec Converter reads pasted Windows-1252 text and leaves text alone when it detects no encoding.
+- Pasted markup is no longer rendered as HTML. A content security policy and hardening headers are set, so other
+  sites can no longer frame the Playground.
+- Building the Playground without the generated Wiktionary entries now stops instead of replacing the 90,169-word
+  extended index with the 9,412 embedded words. A first build without them prints a warning.
+- A new version asks before reloading a tab. Controls have names, and results are announced to screen readers.
+
+**CI and releases**
+
+- Pull requests run Rust, Python, WASM, Dart, Playground, extension and Word checks. Actions are pinned to commits.
+- `--dry-run` never commits or pushes. Environment approval is left to a human reviewer. Only commits already on
+  `master` can be built or published. A failed publish stops the release, and `just release-resume` finishes it.
+- The gate no longer fails on a clean checkout, and it prints every skipped test with its reason.
+- `just release-check` works again. Its Dart check had failed since 0.4.0 activated morphology, and its `core` and
+  `full` Rust checks expected dictionaries that published crates have not carried since 0.1.0.
+
 ## [0.4.0] - 2026-12-13
 
 - Activated `tamil-morph` (`senthamizh-v1`, 457 golden vectors -> 41,008 active

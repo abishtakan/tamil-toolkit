@@ -26,7 +26,7 @@ tamil-toolkit hyphen process-docx --input manuscript.docx --output manuscript_ju
 ```
 
 ### In-Place Atomic Replacement
-Update the document directly in-place:
+Update the document directly in-place. The new version is written to a temporary file in the same folder and then renamed over the original, so an interrupted run leaves the original intact. The same applies when `--output` names an existing file. A read-only output is refused.
 ```bash
 tamil-toolkit hyphen process-docx --input manuscript.docx --inplace --verbose
 ```
@@ -37,9 +37,14 @@ tamil-toolkit hyphen process-docx --input manuscript.docx --inplace --verbose
 | `--input <PATH>` | `-i` | (Required) | Source `.docx` file |
 | `--output <PATH>` | `-o` | None | Destination `.docx` path (required unless `--inplace` is used) |
 | `--inplace` | | `false` | Overwrite the input file atomically |
-| `--left-min <N>` | `-l` | `2` | Minimum Tamil letters before first hyphen |
-| `--right-min <N>` | `-r` | `2` | Minimum Tamil letters after last hyphen |
+| `--left-min <N>` | `-l` | `3` | Minimum Tamil letters before first hyphen |
+| `--right-min <N>` | `-r` | `3` | Minimum Tamil letters after last hyphen |
 | `-v, --verbose` | `-v` | `false` | Print detailed processing statistics |
+
+### What Stays Unchanged
+- Soft hyphens already in the document keep their place, and no second one is added beside them.
+- Links and email addresses (any word containing `://`, `www.`, or `@`) are not hyphenated.
+- A document with a part larger than 256 MiB uncompressed, or 1 GiB in total, is refused with an error.
 
 ### Example CLI Output
 ```text
@@ -61,29 +66,29 @@ import tamil_toolkit as tamil
 stats = tamil.process_docx(
     input_path="manuscript.docx",
     output_path="manuscript_justified.docx",
-    left_min=2,
-    right_min=2,
+    left_min=3,
+    right_min=3,
 )
 
 print(f"Injected {stats['soft_hyphens_inserted']} soft hyphens across {stats['paragraphs_processed']} paragraphs.")
 ```
 
 ### Integration with `python-docx`
-If your publishing pipeline already manipulates `.docx` files using `python-docx`:
+If your publishing pipeline already manipulates `.docx` files using `python-docx`, change the text nodes rather than `run.text`. Assigning `run.text` rebuilds the run and drops any picture, footnote reference, or field inside it.
 ```python
 import docx
 import tamil_toolkit as tamil
+from docx.oxml.ns import qn
 
 doc = docx.Document("input.docx")
 
-for para in doc.paragraphs:
-    for run in para.runs:
-        # Check if run contains Tamil
-        if any('\u0b80' <= c <= '\u0bff' for c in run.text):
-            run.text = tamil.hyphenate_text(run.text)
+for node in doc.element.body.iter(qn("w:t")):
+    if node.text:
+        node.text = tamil.hyphenate_text(node.text)
 
 doc.save("output_justified.docx")
 ```
+This covers the document body, including tables. Headers, footers, and notes are separate parts; `process_docx` above handles those as well.
 
 ---
 
