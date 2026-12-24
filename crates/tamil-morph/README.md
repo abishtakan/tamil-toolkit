@@ -6,7 +6,7 @@
 
 [![crates.io version](https://img.shields.io/crates/v/tamil-morph?style=flat-square)](https://crates.io/crates/tamil-morph)
 [![crates.io downloads](https://img.shields.io/crates/d/tamil-morph?style=flat-square&label=downloads)](https://crates.io/crates/tamil-morph)
-[![docs.rs](https://docs.rs/tamil-morph/badge.svg)](https://docs.rs/tamil-morph/0.4.0)
+[![docs.rs](https://docs.rs/tamil-morph/badge.svg)](https://docs.rs/tamil-morph/0.5.0)
 [![CI](https://img.shields.io/github/actions/workflow/status/abishtakan/tamil-toolkit/ci.yml?branch=master&style=flat-square&label=CI)](https://github.com/abishtakan/tamil-toolkit/actions/workflows/ci.yml)
 [![Apache-2.0 license](https://img.shields.io/github/license/abishtakan/tamil-toolkit?style=flat-square)](https://github.com/abishtakan/tamil-toolkit/blob/master/LICENSE)
 
@@ -23,20 +23,20 @@
 | **Compounds (`morph_split_compound`)** | Lexicon-validated recursive compound splitting with original-surface hyphenation break projection (`projectable_break`, `break_byte`, `break_unit`). |
 | **Generation (`morph_generate`)** | Optional (`generate` feature) forward inflection synthesis for nouns, pronouns, and verbs with aligned segments and attested alternatives. |
 
-Release `0.4.0`. Public APIs follow semantic versioning. This package provides bounded APIs and does not
+Release `0.5.0`. Public APIs follow semantic versioning. This package provides bounded APIs and does not
 attempt complete Tamil linguistic coverage.
 
 ## Install
 
 ```sh
-cargo add tamil-morph@=0.4.0
+cargo add tamil-morph@=0.5.0
 ```
 
 Or add the exact dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]
-tamil-morph = "=0.4.0"
+tamil-morph = "=0.5.0"
 ```
 
 ## Example
@@ -54,10 +54,10 @@ fn main() -> Result<(), tamil_morph::MorphError> {
 
 ## Documentation
 
-- [API reference on docs.rs](https://docs.rs/tamil-morph/0.4.0)
+- [API reference on docs.rs](https://docs.rs/tamil-morph/0.5.0)
 - [Feature contract and examples](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/specs/morph-v0.1.md)
 - [Project overview](https://github.com/abishtakan/tamil-toolkit#capability-contracts)
-- [Stable release record](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/releases/v0.4.0.md)
+- [Stable release record](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/releases/v0.5.0.md)
 
 ## License
 

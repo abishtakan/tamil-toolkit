@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+## 0.5.0 / Python 0.5.0 - 2026-12-24
+
 ### Audit repairs (2026-12-23)
 
 **Output changes 0.4.0 users will notice**
