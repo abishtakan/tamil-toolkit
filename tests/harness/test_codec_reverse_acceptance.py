@@ -11,7 +11,7 @@ def test_encoder_corpus_matches_independent_evidence():
     cases = generate()
     assert OUTPUT.read_text(encoding="utf-8") == render()
     assert len(cases) == 1838
-    assert sum("expected_error" in case for case in cases) == 664
+    assert sum("expected_error" in case for case in cases) == 480
     _, canonical, _ = canonical_mappings()
     for dialect in ("TN", "SL"):
         entries = [case for case in cases if case["id"].startswith("encode_mapping_") and case["dialect"] == dialect]

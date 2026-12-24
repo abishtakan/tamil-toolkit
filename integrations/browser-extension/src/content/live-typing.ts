@@ -111,10 +111,18 @@ export class HybridTypingEngine {
       return this.state;
     }
     const word = match[1];
+    if (word === this.state.rawBuffer && this.state.candidates.length > 0) {
+      return this.state;
+    }
+    // Candidates belong to exactly one word: drop the old ones before asking for new ones.
     this.state.rawBuffer = word;
+    this.state.previewText = "";
+    this.state.candidates = [];
+    this.state.selectedIndex = 0;
     const gen = this.generation;
+    const isStale = (): boolean => gen !== this.generation || this.state.rawBuffer !== word;
     const candidates = await this.suggest(word, this.state.layout);
-    if (gen !== this.generation) {
+    if (isStale()) {
       return this.state;
     }
     if (this.state.escapedCurrentWord) {
@@ -129,7 +137,7 @@ export class HybridTypingEngine {
       this.state.previewText = candidates[0];
     } else {
       const primary = await this.transliterate(word, this.state.layout);
-      if (gen !== this.generation) {
+      if (isStale()) {
         return this.state;
       }
       this.state.candidates = primary ? [primary] : [];
@@ -155,11 +163,12 @@ export class HybridTypingEngine {
       };
     }
 
-    const matchWord = textBeforeCaret?.match(LATIN_WORD_RE)?.[1] ?? "";
-    const word = matchWord || this.state.rawBuffer;
+    const word = this.state.rawBuffer;
+    const isAtCaret =
+      textBeforeCaret === undefined || textBeforeCaret.match(LATIN_WORD_RE)?.[1] === word;
     const chosen = this.state.candidates[index];
     this.resetWord();
-    if (!word || !chosen || chosen === word) {
+    if (!word || !isAtCaret || !chosen || chosen === word) {
       return { handled: false, previewText: "", candidates: [], selectedIndex: 0, rawBuffer: "" };
     }
     return {

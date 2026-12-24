@@ -31,7 +31,7 @@ attempt complete Tamil linguistic coverage.
 cargo add tamil-punarchi@=0.4.0
 ```
 
-Or add the exact alpha dependency to `Cargo.toml`:
+Or add the exact dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]
@@ -41,10 +41,10 @@ tamil-punarchi = "=0.4.0"
 ## Example
 
 ```rust
-use tamil_punarchi::{join, JoinOptions};
+use tamil_punarchi::{punarchi_join, PunarchiContext, PunarchiError, PunarchiProfile};
 
-fn main() -> Result<(), String> {
-    let result = join("மரம்", "அடி", &JoinOptions::default())?;
+fn main() -> Result<(), PunarchiError> {
+    let result = punarchi_join("மரம்", "அடி", &PunarchiContext::default(), PunarchiProfile::NannoolV1)?;
     println!("{} ({:?})", result.surface, result.transform);
     Ok(())
 }

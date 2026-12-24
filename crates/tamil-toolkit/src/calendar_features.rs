@@ -104,7 +104,7 @@ fn solar_display_date(request: &DisplayRequest) -> Result<SolarDisplayDate, Stri
                 day: converted.tamil_date.day,
                 definition_id: converted.definition_id,
                 model_sources: profile.sources,
-                solar_month_basis: "1962 source-model ingress assigned at the first Ujjain mean sunrise at or after crossing",
+                solar_month_basis: "1962 source-model ingress; a daytime ingress opens the same civil date and a nighttime ingress the next",
                 day_boundary: converted.day_boundary,
                 position_basis: "ujjain_mean_solar_time",
             })
@@ -275,7 +275,7 @@ pub(crate) fn calendar_display_info(input: &Value) -> Result<Value, String> {
             });
             (
                 json!({"vara":day.vara,"display_vara":request.names.weekdays[vara_index],"limbs_at_sunrise":displayed}),
-                json!({"sunrise_minute_of_day":day.sunrise_minute_of_day,"sunset_minute_of_day":day.sunset_minute_of_day,"transitions":day.transitions.iter().map(|item|json!({"limb":item.limb,"from_index":item.from_index,"to_index":item.to_index,"minute_of_day":item.minute_of_day})).collect::<Vec<_>>()}),
+                json!({"sunrise_minute_of_day":day.sunrise_minute_of_day,"sunset_minute_of_day":day.sunset_minute_of_day,"transitions":day.transitions.iter().map(|item|json!({"limb":item.limb,"from_index":item.from_index,"to_index":item.to_index,"day_offset":item.day_offset,"minute_of_day":item.minute_of_day})).collect::<Vec<_>>()}),
                 "thirukanitham",
             )
         }

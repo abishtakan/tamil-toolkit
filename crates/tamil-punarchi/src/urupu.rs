@@ -78,7 +78,7 @@ pub fn apply_stage_2(state: BoundaryState, context: &PunarchiContext) -> Vec<Sta
     }
 
     // 2. Sutra 246 (`எல்லாரும்`, `எல்லீரும்`) + Sutra 238 delegation.
-    if matches!(l, "எல்லாரும்" | "எல்லீரும்") && is_vetrumai {
+    if tables::in_closed_class("quantifier_ellam_stems", l) && is_vetrumai {
         return stage_246_ellaarum(state, is_case);
     }
 
@@ -144,8 +144,31 @@ pub fn apply_stage_2(state: BoundaryState, context: &PunarchiContext) -> Vec<Sta
     }
 
     // 7. Sutra 251 (`அஃது, இஃது, உஃது, அது, இது, உது` + case / Vetrumai -> `[அது, அன் (+ உ), second]`).
-    if tables::in_closed_class("demonstrative_u_stems", l) && is_vetrumai {
+    // Sutra 179 attests `அது கண்டான்` for the elided 2nd case, so that relation keeps `அது/இது/உது`.
+    let is_179_demonstrative = matches!(l, "அது" | "இது" | "உது");
+    let is_case2_thogai = context.subtype == Some(ContextSubtype::Case2) && !is_case;
+    if tables::in_closed_class("demonstrative_u_stems", l)
+        && is_vetrumai
+        && !(is_179_demonstrative && is_case2_thogai)
+    {
         return stage_251_ahdu_an(state, is_case);
+    }
+    // Without a declared relation `அது/இது/உது` stays natural before Vallinam (179); Vetrumai (238) is labelled.
+    if is_179_demonstrative
+        && rel == GrammaticalRelation::Unspecified
+        && fast_first_unit_nfc(r).is_some_and(is_vallinam_initial_unit)
+    {
+        let mut chains = vec![StagedChain::from_state(state.clone())];
+        chains.extend(
+            stage_251_ahdu_an(state, false)
+                .into_iter()
+                .map(|mut chain| {
+                    chain.required_context = Some("vetrumai".to_owned());
+                    chain.priority_rank = 50;
+                    chain
+                }),
+        );
+        return chains;
     }
 
     // 8. `பல` / `சில` + overt case suffix (`பல + ஐ -> பலவற்றை`, Sutra 244 `அற்று`).
@@ -410,8 +433,7 @@ pub(crate) fn stage_2_might_apply_and_track(
         return true;
     }
 
-    if matches!(first, "எல்லாம்" | "எல்லாரும்" | "எல்லீரும்")
-    {
+    if tables::in_closed_class("quantifier_ellam_stems", first) {
         track.needs_vetrumai = true;
         if is_case_suffix {
             track.needs_alvazhi = true;
@@ -1641,6 +1663,8 @@ fn try_stem_increments(
             let l = state.left.clone();
             let r = state.right.clone();
             let mut out = Vec::new();
+            // The imperative stays natural after `உ` (`உரிஞு கொற்றா`); only the verbal noun doubles (`உரிஞுக் கடிது`).
+            let is_imperative = context.subtype == Some(crate::context::ContextSubtype::Imperative);
             let mut s_u = state.clone();
             s_u.steps.push(DerivationStep {
                 sutra: 207,
@@ -1651,7 +1675,8 @@ fn try_stem_increments(
                 after: format!("{l} + உ + {r}"),
             });
             let fu = BoundaryFlags {
-                force_165: r_is_vallinam,
+                force_165: r_is_vallinam && !is_imperative,
+                block_165: is_imperative,
                 ..Default::default()
             };
             out.push(StagedChain {
@@ -1696,9 +1721,7 @@ fn try_stem_increments(
                     priority_rank: 35,
                 });
             }
-            if context.subtype == Some(crate::context::ContextSubtype::Imperative)
-                && matches!(last_u, "ண்" | "ன்" | "ல்" | "ள்")
-            {
+            if is_imperative && matches!(last_u, "ண்" | "ன்" | "ல்" | "ள்") {
                 let mut nat = StagedChain::from_state(state);
                 nat.optional_variant = true;
                 nat.priority_rank = 40;
@@ -1854,6 +1877,8 @@ fn try_stem_increments(
 
             // Sutra 236: `தெவ்` + `ம` also allows `வ் -> ம்` (`தெம்மன்னர்`).
             if l == "தெவ்" && r_mei == Some("ம்") {
+                // One finished segment: 219 would delete this `ம்` again before `ம`.
+                let surface = format!("தெம்{r}");
                 let mut s_m = state;
                 s_m.steps.push(DerivationStep {
                     sutra: 236,
@@ -1861,10 +1886,10 @@ fn try_stem_increments(
                     stage: 2,
                     transform: AlterationKind::Thirithal,
                     before: format!("தெவ் + {r}"),
-                    after: format!("தெம் + {r}"),
+                    after: surface.clone(),
                 });
                 out.push(StagedChain {
-                    segments: vec![FoldSegment::plain("தெம்"), FoldSegment::plain(r)],
+                    segments: vec![FoldSegment::plain(surface)],
                     steps: s_m.steps,
                     required_context: None,
                     optional_variant: true,

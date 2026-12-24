@@ -180,9 +180,19 @@ fn unwrap_or_pg_error(res: Result<String, String>) -> String {
 /// Initializes or reloads the backend-local `.tlpack` registry from `dir` (or auto-discovered
 /// `TAMIL_LEXICON_DIR`) for `profile` (`open-lite`, `open`, `local`, or `full`).
 #[pg_extern]
-fn tamil_lexicon_init(dir: Option<&str>, profile: Option<&str>) -> String {
+fn tamil_lexicon_init(
+    dir: default!(Option<&str>, NULL),
+    profile: default!(Option<&str>, NULL),
+) -> String {
     unwrap_or_pg_error(init_impl(dir, profile))
 }
+
+// `dir` is read with the server's file access, so only the extension owner may grant this.
+extension_sql!(
+    "REVOKE EXECUTE ON FUNCTION tamil_lexicon_init(TEXT, TEXT) FROM PUBLIC;",
+    name = "restrict_tamil_lexicon_init",
+    requires = [tamil_lexicon_init],
+);
 
 /// Returns JSON `LexiconStoreStats` for all mounted `.tlpack` packs in the backend session.
 #[pg_extern]
@@ -192,19 +202,23 @@ fn tamil_lexicon_stats() -> String {
 
 /// Returns unified JSON `WordDefinition` for `word`, optionally with Mayangoli `folded` matching.
 #[pg_extern]
-fn tamil_define(word: &str, folded: Option<bool>) -> String {
+fn tamil_define(word: &str, folded: default!(Option<bool>, false)) -> String {
     unwrap_or_pg_error(define_impl(word, folded))
 }
 
 /// Runs FST prefix search (exact NFC or Mayangoli `folded`) and returns JSON `LexiconPrefixSearchResult`.
 #[pg_extern]
-fn tamil_lexicon_search(prefix: &str, limit: Option<i32>, folded: Option<bool>) -> String {
+fn tamil_lexicon_search(
+    prefix: &str,
+    limit: default!(Option<i32>, 25),
+    folded: default!(Option<bool>, false),
+) -> String {
     unwrap_or_pg_error(search_impl(prefix, limit, folded, None))
 }
 
 /// Runs reverse English-to-Tamil gloss/definition search and returns JSON `LexiconPrefixSearchResult`.
 #[pg_extern]
-fn tamil_lexicon_search_english(query: &str, limit: Option<i32>) -> String {
+fn tamil_lexicon_search_english(query: &str, limit: default!(Option<i32>, 25)) -> String {
     unwrap_or_pg_error(search_english_impl(query, limit, None))
 }
 

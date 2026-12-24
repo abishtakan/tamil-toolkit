@@ -7,6 +7,7 @@ import {
   lazy,
   Suspense,
 } from "react";
+import { createLatestGuard } from "../../lib/latest";
 import * as tt from "tamil-toolkit/web";
 import {
   defineLexiconV2,
@@ -484,6 +485,7 @@ export function LexiconExplorer({
   const letterCacheRef = useRef<Map<string, BrowseWordItem[]>>(new Map());
   const shardCacheRef = useRef<Map<string, Record<string, ExtendedEntryDetail>>>(new Map());
   const shardRequestSeqRef = useRef<number>(0);
+  const letterRequestRef = useRef(createLatestGuard());
   const defineRequestSeqRef = useRef<number>(0);
   const lastConsumedNonceRef = useRef<number | undefined>(undefined);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -630,9 +632,11 @@ export function LexiconExplorer({
   }, [browseIndex, selectedLetter, query]);
 
   const loadLetterBucket = useCallback(async (letterId: string, file: string) => {
+    const isLatest = letterRequestRef.current();
     const cached = letterCacheRef.current.get(letterId);
     if (cached) {
       setActiveLetterItems(cached);
+      setLetterLoading(false);
       return cached;
     }
     setLetterLoading(true);
@@ -642,13 +646,13 @@ export function LexiconExplorer({
       const rawRows = (await res.json()) as RawExtendedLetterRow[];
       const parsed = parseExtendedLetterRows(rawRows, letterId);
       letterCacheRef.current.set(letterId, parsed);
-      setActiveLetterItems(parsed);
+      if (isLatest()) setActiveLetterItems(parsed);
       return parsed;
     } catch {
-      setActiveLetterItems(null);
+      if (isLatest()) setActiveLetterItems(null);
       return null;
     } finally {
-      setLetterLoading(false);
+      if (isLatest()) setLetterLoading(false);
     }
   }, []);
 
@@ -699,7 +703,9 @@ export function LexiconExplorer({
         return;
       }
     }
+    letterRequestRef.current();
     setActiveLetterItems(null);
+    setLetterLoading(false);
   }, [extendedManifest, selectedLetter, query, loadLetterBucket]);
 
   const activeWordPool = useMemo(() => {
@@ -2099,7 +2105,7 @@ export function LexiconExplorer({
                     }}
                     className={`px-2.5 py-1 min-h-[32px] rounded-md text-xs font-medium transition-colors cursor-pointer ${
                       datasetScope === "open"
-                        ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                         : "text-[var(--color-muted)] hover:text-[var(--color-mai)]"
                     }`}
                   >
@@ -2113,7 +2119,7 @@ export function LexiconExplorer({
                     onClick={() => setDatasetScope("full")}
                     className={`px-2.5 py-1 min-h-[32px] rounded-md text-xs font-medium transition-colors cursor-pointer ${
                       datasetScope === "full"
-                        ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                         : "text-[var(--color-muted)] hover:text-[var(--color-mai)]"
                     }`}
                   >
@@ -2224,7 +2230,7 @@ export function LexiconExplorer({
                     onClick={() => setSelectedCategory("all")}
                     className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                       selectedCategory === "all"
-                        ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                         : "bg-[var(--bg-raised)] text-[var(--color-mai)] hover:bg-[var(--color-semman-light)] hover:text-[var(--color-semman)]"
                     }`}
                   >
@@ -2247,7 +2253,7 @@ export function LexiconExplorer({
                     onClick={() => setSelectedCategory(cat.id)}
                     className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                       isActive
-                        ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                         : "bg-[var(--bg-raised)] text-[var(--color-mai)] hover:bg-[var(--color-semman-light)] hover:text-[var(--color-semman)]"
                     }`}
                   >
@@ -2262,11 +2268,12 @@ export function LexiconExplorer({
               <div className="pt-2.5 border-t border-[var(--border-line)]/70">
                 <div className="flex items-center sm:flex-wrap gap-1 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
                   <button
+                    aria-pressed={selectedLetter === "ALL"}
                     type="button"
                     onClick={() => setSelectedLetter("ALL")}
                     className={`px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
                       selectedLetter === "ALL"
-                        ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                         : "bg-[var(--bg-canvas)] border border-[var(--border-line)] text-[var(--color-mai)] hover:border-[var(--color-semman)]"
                     }`}
                   >
@@ -2276,6 +2283,7 @@ export function LexiconExplorer({
                     const active = selectedLetter === bucket.id;
                     return (
                       <button
+                        aria-pressed={active}
                         key={bucket.id}
                         type="button"
                         onClick={() => {
@@ -2286,7 +2294,7 @@ export function LexiconExplorer({
                         title={`${bucket.id} (${bucket.count.toLocaleString()} words)`}
                         className={`min-w-[30px] px-2 py-1 rounded-lg text-xs sm:text-sm font-tamil font-medium shrink-0 transition-colors cursor-pointer ${
                           active
-                            ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                            ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                             : "bg-[var(--bg-canvas)] border border-[var(--border-line)] text-[var(--color-mai)] hover:border-[var(--color-semman)] hover:text-[var(--color-semman)]"
                         }`}
                       >
@@ -2492,6 +2500,7 @@ export function LexiconExplorer({
                 <div className="flex flex-wrap gap-1.5">
                   {CANONICAL_LEXICON_EXAMPLES.slice(0, 8).map((ex) => (
                     <button
+                      aria-pressed={activeWord === ex.query}
                       key={ex.id}
                       type="button"
                       onClick={() => handleExampleClick(ex)}
@@ -2529,22 +2538,24 @@ export function LexiconExplorer({
                   {v2Stats.pack_count > 0 && !isNonTamilNonAsciiQuery && (
                     <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-[var(--border-line)] bg-[var(--bg-canvas)] text-[10px]">
                       <button
+                        aria-pressed={showV2PrefixHits}
                         type="button"
                         onClick={() => setLeftPaneMode("v2")}
                         className={`px-2 py-0.5 rounded cursor-pointer ${
                           showV2PrefixHits
-                            ? "bg-[var(--color-semman)] text-[#faf7f2] font-semibold"
+                            ? "bg-[var(--color-semman-fill)] text-[#faf7f2] font-semibold"
                             : "text-[var(--color-muted)]"
                         }`}
                       >
                         FST
                       </button>
                       <button
+                        aria-pressed={!showV2PrefixHits}
                         type="button"
                         onClick={() => setLeftPaneMode("browse")}
                         className={`px-2 py-0.5 rounded cursor-pointer ${
                           !showV2PrefixHits
-                            ? "bg-[var(--color-semman)] text-[#faf7f2] font-semibold"
+                            ? "bg-[var(--color-semman-fill)] text-[#faf7f2] font-semibold"
                             : "text-[var(--color-muted)]"
                         }`}
                       >
@@ -2635,6 +2646,7 @@ export function LexiconExplorer({
                       return (
                         <li key={`${hit.headword}:${hit.packs.join(",")}`}>
                           <button
+                            aria-pressed={isSelected}
                             type="button"
                             onClick={() => selectWord(hit.headword, !isAsciiQuery && query.trim().length > 0)}
                             className={`w-full text-left px-4 py-2.5 transition-colors cursor-pointer flex flex-col gap-1 ${
@@ -2754,6 +2766,7 @@ export function LexiconExplorer({
                     return (
                       <li key={item.word}>
                         <button
+                          aria-pressed={isSelected}
                           type="button"
                           onClick={() => selectWord(item.word, selectedLetter === "ALL")}
                           className={`w-full text-left px-4 py-2.5 transition-colors cursor-pointer flex flex-col gap-0.5 ${

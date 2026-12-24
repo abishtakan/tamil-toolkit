@@ -28,6 +28,7 @@ concurrency:
 
 jobs:
   publish:
+    timeout-minutes: 15
     if: ${{ inputs.confirm_publish == 'publish' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     environment: pypi
@@ -36,33 +37,35 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: alpha-rust
           path: ${{ runner.temp }}/release-artifacts/rust
           run-id: ${{ inputs.artifact_run_id }}
           github-token: ${{ github.token }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: alpha-python-x86_64-unknown-linux-gnu
           path: ${{ runner.temp }}/release-artifacts/python-linux
           run-id: ${{ inputs.artifact_run_id }}
           github-token: ${{ github.token }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: alpha-python-x86_64-pc-windows-msvc
           path: ${{ runner.temp }}/release-artifacts/python-windows
           run-id: ${{ inputs.artifact_run_id }}
           github-token: ${{ github.token }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: alpha-python-aarch64-apple-darwin
           path: ${{ runner.temp }}/release-artifacts/python-macos
@@ -81,8 +84,9 @@ jobs:
           workflow_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/alpha-artifacts.yml" --jq '.id')"
           python tools/release_policy.py verify-run --directory "$ARTIFACTS" --source-sha "$SOURCE_SHA" --run-info "$RUNNER_TEMP/artifact-run.json" --workflow-id "$workflow_id"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           ref: ${{ inputs.source_sha }}
 
       - name: Verify source, versions, scope, and artifact hashes
@@ -93,7 +97,7 @@ jobs:
         run: python tools/release_policy.py verify --registry pypi --directory "$ARTIFACTS" --source-sha "$SOURCE_SHA" --dist "$RUNNER_TEMP/pypi-dist"
 
       - name: Publish reviewed distributions using OIDC
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: ${{ runner.temp }}/pypi-dist/
           skip-existing: false

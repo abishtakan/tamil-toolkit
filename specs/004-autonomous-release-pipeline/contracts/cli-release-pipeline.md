@@ -31,11 +31,18 @@ uv run --locked python tools/release_pipeline.py release <version> [--dry-run]
 
 ### Arguments
 - `<version>`: Required semantic version string adhering to release policy (e.g. `0.1.0-alpha.6`).
-- `--dry-run`: Optional flag. When passed, the pipeline runs all pre-flight checks, bumps version, pushes commit, and verifies the remote artifact build (`alpha-artifacts.yml`), but halts before triggering `publish-release.yml`.
+- `--dry-run`: Optional flag. Runs the pre-flight checks and test gate, verifies a remote artifact build (`alpha-artifacts.yml`) of the current pushed `HEAD`, then stops. It never bumps, commits, tags, pushes, or publishes, so the artifacts carry the current version, not `<version>`.
+- A real release refuses a `<version>` equal to the one already in `Cargo.toml`.
+
+### Resume a partial release
+```bash
+just release-resume <artifact_run_id> <source_sha>
+```
+Skips the version bump, publishes only the registries that do not yet serve the version, then records and tags `<source_sha>`. The run must be a successful artifact build of that SHA. If the artifact build itself failed, rebuild the same SHA first (or dry-run at that `HEAD`) and resume with the new run ID.
 
 ### Exit Codes
-- `0`: Release completed successfully across crates.io, npm, and PyPI, and release documentation recorded.
-- `1`: Failure at any stage (dirty git tree, unauthenticated `gh`, matrix build failure, registry publishing rejection).
+- `0`: All three registries confirm the version, the release record is committed, and the tag points at the published source SHA; or a dry run finished.
+- `1`: Failure at any stage (dirty git tree, moved `HEAD`, missing `dart`, unauthenticated `gh`, matrix build failure, failed or unapproved publish). No release record or tag is written for an incomplete publish.
 
 ---
 

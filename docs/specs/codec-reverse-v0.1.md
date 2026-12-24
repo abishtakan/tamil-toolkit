@@ -1,7 +1,7 @@
 # Unicode to Bamini: plan and acceptance contract
 
-Status: engineering acceptance passed locally. Uses the existing `bamini-v1` profile; decoder behavior
-and its 1,920 existing fixtures remain unchanged.
+Status: engineering acceptance passed locally. Uses the existing `bamini-v1` profile; the decoder's
+1,920 existing fixtures remain unchanged.
 
 ## Plan and scope
 
@@ -51,9 +51,10 @@ NFC input normalization is canonical only; no compatibility/spelling folding.
 
 Individually valid keys can combine into a different longer decoder key. For
 example, KA+E followed by LLA would encode as `nf` + `s`, but `nfs` decodes as
-KA+AU. Reject that input rather than return changed text. Suffix forms beginning
-with `s` can also leave an invalid trailing vowel marker after longest decoding.
-The strict round-trip check covers both changed and invalid decoded output.
+KA+AU. Reject that input rather than return changed text. When the second key
+carries a sign, as in `nfsp` for KA+E, LLA+I, the decoder reads it back correctly
+(see the matching rule in `codec-v0.1.md`), so it is encoded. Of the 115 source
+collision pairs, 92 are encoded and the 23 that end in bare LLA are rejected.
 
 Do not insert spaces or invent alternate glyph spellings to avoid collisions.
 The encoder is deliberately conservative and does not search for alternate
@@ -80,7 +81,8 @@ returned before both stages succeed.
   disagreements, and all independently encoded word/matrix samples.
 - Structural fixture generation enumerates every canonical-key pair whose join
   crosses into a longer decoder key, without implementing a second decoder.
-  All such collisions fail; safe adjacent and space-separated controls pass.
+  Joins that spell another key exactly fail; the rest, and the adjacent and
+  space-separated controls, pass.
 - Cover all ASCII and Tamil-block scalar inputs, all KSHA vowel forms, both
   Shri conventions, unsupported/ambiguous forms, malformed request shapes,
   joiners, NFC-relative error offsets, empty input, and a bulk sample.
@@ -98,7 +100,8 @@ returned before both stages succeed.
 
 ## Acceptance results
 
-The extension adds **1,838 golden vectors**, including **664 exact errors**,
+The extension adds **1,838 golden vectors**, including **664 exact errors** (480
+since joins that carry a sign became readable),
 bringing the active shared corpus to **16,831 vectors** and **1,088 errors**.
 The existing 1,920 decoder fixtures regenerate unchanged.
 

@@ -2,17 +2,15 @@
 #![forbid(unsafe_code)]
 
 use super::{
-    signatures::tamil_orthographic_quality, DetectionResult, EncodingCandidate, MAX_SAMPLE_BYTES,
+    signatures::{tamil_orthographic_quality, whole_words, TamilEvidence, COMMON_TAMIL_WORDS},
+    DetectionResult, EncodingCandidate, MAX_SAMPLE_BYTES, NO_TAMIL,
 };
-use crate::{cid_fallback, lt_tm_codes_to_unicode, vanavil_codes_to_unicode, ErrorPolicy};
+use crate::{lt_tm_codes_to_unicode, vanavil_codes_to_unicode, ErrorPolicy};
+use std::cmp::Ordering;
 
 /// Detects 16-bit CID font profiles from code units.
 pub fn detect_cid_encoding(input: &[u16]) -> DetectionResult {
-    let sample = if input.len() > MAX_SAMPLE_BYTES {
-        &input[..MAX_SAMPLE_BYTES]
-    } else {
-        input
-    };
+    let sample = whole_words(input, MAX_SAMPLE_BYTES, 0x0020);
 
     if sample.is_empty() {
         return DetectionResult::uncertain("empty input", Vec::new());
@@ -26,48 +24,42 @@ pub fn detect_cid_encoding(input: &[u16]) -> DetectionResult {
         return DetectionResult::uncertain("insufficient input length", Vec::new());
     }
 
-    let non_fallback = sample.iter().filter(|&&c| !cid_fallback(c)).count();
-
-    let mut lt_tm_score = match lt_tm_codes_to_unicode(sample, ErrorPolicy::Strict) {
-        Ok(decoded) => tamil_orthographic_quality(&decoded),
-        Err(_) => 0.0,
-    };
-
-    let mut vanavil_score = match vanavil_codes_to_unicode(sample, ErrorPolicy::Strict) {
-        Ok(decoded) => tamil_orthographic_quality(&decoded),
-        Err(_) => 0.0,
-    };
+    let lt_tm = lt_tm_codes_to_unicode(sample, ErrorPolicy::Strict).unwrap_or_default();
+    let vanavil = vanavil_codes_to_unicode(sample, ErrorPolicy::Strict).unwrap_or_default();
+    let lt_tm_evidence = TamilEvidence::of(&lt_tm);
+    let vanavil_evidence = TamilEvidence::of(&vanavil);
+    let (mut lt_tm_score, mut vanavil_score) =
+        if lt_tm_evidence.is_tamil() || vanavil_evidence.is_tamil() {
+            (
+                tamil_orthographic_quality(&lt_tm),
+                tamil_orthographic_quality(&vanavil),
+            )
+        } else {
+            (0.0, 0.0)
+        };
 
     if lt_tm_score > 0.60 && vanavil_score > 0.60 {
-        // Disambiguate LT-TM vs Vanavil on distinctive CIDs:
-        // LT-TM uses 0x00C0..=0x00CF for short 'i' uyirmei (e.g. 0x00C4 for 'mi')
-        // Vanavil uses 0x00E0..=0x00EF for short 'i' uyirmei (e.g. 0x00E4 for 'mi')
-        let has_lt_tm_short_i = sample.iter().any(|&c| (0x00C0..=0x00CF).contains(&c));
-        let has_vanavil_short_i = sample.iter().any(|&c| (0x00E0..=0x00EF).contains(&c));
-
-        if has_lt_tm_short_i && !has_vanavil_short_i {
-            vanavil_score *= 0.70;
-        } else if has_vanavil_short_i && !has_lt_tm_short_i {
-            lt_tm_score *= 0.70;
-        } else {
-            // Check dictionary word match delta
-            let lt_decoded =
-                lt_tm_codes_to_unicode(sample, ErrorPolicy::Strict).unwrap_or_default();
-            let va_decoded =
-                vanavil_codes_to_unicode(sample, ErrorPolicy::Strict).unwrap_or_default();
-            let lt_hits = crate::detection::signatures::COMMON_TAMIL_WORDS
+        // The tables differ only in short- and long-i syllables, and every differing code
+        // is valid in both, so the wrong table shows up in the words it produces: clusters
+        // Tamil does not have (த்ணி for த்தி) or syllables it hardly uses (மொழீ for மொழி).
+        let common_words = |text: &str| {
+            COMMON_TAMIL_WORDS
                 .iter()
-                .filter(|&&w| lt_decoded.contains(w))
-                .count();
-            let va_hits = crate::detection::signatures::COMMON_TAMIL_WORDS
-                .iter()
-                .filter(|&&w| va_decoded.contains(w))
-                .count();
-            if lt_hits > va_hits {
-                vanavil_score *= 0.70;
-            } else if va_hits > lt_hits {
-                lt_tm_score *= 0.70;
-            }
+                .filter(|&&word| text.contains(word))
+                .count()
+        };
+        let preference = lt_tm_evidence
+            .compare(&vanavil_evidence)
+            .then_with(|| common_words(&lt_tm).cmp(&common_words(&vanavil)));
+        let loser = match preference {
+            Ordering::Greater => Some(&mut vanavil_score),
+            Ordering::Less => Some(&mut lt_tm_score),
+            Ordering::Equal => None,
+        };
+        // At 0.65 or less it already trails a clean reading (0.90) by more than the
+        // decision margin.
+        if let Some(score) = loser.filter(|score| **score > 0.65) {
+            *score *= 0.70;
         }
     }
 
@@ -85,9 +77,9 @@ pub fn detect_cid_encoding(input: &[u16]) -> DetectionResult {
     let result = DetectionResult::from_scored_candidates(candidates);
     if result.status == crate::detection::DetectionStatus::Uncertain
         && result.reason == Some("low confidence".into())
-        && non_fallback == 0
+        && result.confidence == 0.0
     {
-        return DetectionResult::uncertain("no legacy tamil patterns detected", result.candidates);
+        return DetectionResult::uncertain(NO_TAMIL, result.candidates);
     }
     result
 }

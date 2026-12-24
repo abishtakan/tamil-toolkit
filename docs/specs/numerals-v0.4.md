@@ -79,6 +79,10 @@ Operation: `words_to_number { text, locale? } -> i64`.
   (`எதிர்ம பூஜ்யம்`), cross-locale stems (`இலட்சம்` under `TN` or `லட்சம்` under
   `SL`), cardinal-only forms (`ஒரு`, `பதினொரு`), out-of-order place values,
   and out-of-range words fail with `"invalid Tamil number words"`.
+- Text longer than 512 bytes after NFC fails with
+  `"Tamil number words exceed 512 bytes"` without being parsed. The longest number in
+  range spells to 326 bytes (`-999,999,999`, `SL`). Up to 0.4.0 parsing time grew
+  exponentially with repeated place values, so 546 bytes took about 30 seconds.
 - Canonical round-trip invariant: `words_to_number(text, locale)` returns `Ok(n)`
   if and only if `n` is in `-999,999,999..=999,999,999` and
   `to_words(n, locale) == Ok(normalize_nfc(text))`.

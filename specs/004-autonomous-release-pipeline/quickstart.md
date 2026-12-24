@@ -60,17 +60,24 @@ To release a new version (e.g. `0.1.0-alpha.6`) completely unattended:
 just release 0.1.0-alpha.6
 ```
 
+The `pypi` environment waits for a required reviewer; approve it at the URL the command prints.
+
 ### Dry-Run Mode (Safe Test):
-To test the pipeline without uploading to registries:
+To verify an artifact build of the current pushed `HEAD` without changing or publishing anything:
 ```bash
 just release 0.1.0-alpha.6 --dry-run
 ```
 
-**Expected Result**:
-1. Verifies git cleanliness and runs pre-flight checks.
-2. Updates `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `package.json`, and scaffolds release doc.
-3. Commits and pushes `release: 0.1.0-alpha.6` to `master`.
-4. Triggers `alpha-artifacts.yml` and streams progress until completion.
-5. In dry-run mode, exits with artifact run URL. In normal mode, triggers `publish-release.yml`.
-6. Confirms successful upload to crates.io, npm (with dual-tag), and PyPI.
-7. Generates `docs/releases/alpha-6.md`, creates tag `v0.1.0-alpha.6`, and pushes tag and documentation to GitHub.
+**Expected Result (dry run)**:
+1. Verifies git cleanliness, sync with `origin/master`, and the test gate.
+2. Triggers `alpha-artifacts.yml` for the current `HEAD`, streams it, prints the run URL, and stops.
+3. Makes no version bump, commit, tag, push, or publish.
+
+**Expected Result (real release)**:
+1. Runs the same checks, then confirms the tree and `HEAD` did not change during tests.
+2. Bumps versions, commits only the files that step changed, and pushes `master`.
+3. Builds artifacts for that commit and publishes crates.io, npm, then PyPI, stopping at the first failure.
+4. Confirms all three registries serve the version.
+5. Generates `docs/releases/alpha-6.md`, tags the published source commit `v0.1.0-alpha.6`, and pushes both.
+
+If it stops after the bump, run `just release-resume <artifact_run_id> <source_sha>` as printed.

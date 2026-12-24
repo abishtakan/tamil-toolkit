@@ -7,9 +7,13 @@ use serde::{Deserialize, Serialize};
 pub mod bytes;
 pub mod cids;
 pub mod signatures;
+pub mod text;
 
 /// Maximum number of bytes or code units to sample during detection.
 pub const MAX_SAMPLE_BYTES: usize = 4096;
+
+/// Reason given when no profile decodes the input to Tamil words.
+pub(crate) const NO_TAMIL: &str = "no legacy tamil patterns detected";
 
 /// High-level status of an encoding detection attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -32,7 +32,15 @@ pub(super) struct VerbReading {
     pub(super) specificity: u8,
 }
 
+impl VerbReading {
+    /// True for endings the tables recognize only as classical forms.
+    pub(super) fn is_analysis_only(&self) -> bool {
+        self.specificity == SPEC_ANALYSIS_ONLY
+    }
+}
+
 const SPEC_BARE: u8 = 0;
+const SPEC_WEAK_OPTATIVE: u8 = 1;
 const SPEC_ANALYSIS_ONLY: u8 = 2;
 const SPEC_FUTURE_NEUT_UM: u8 = 3;
 const SPEC_NONFINITE: u8 = 4;
@@ -204,6 +212,8 @@ pub(crate) struct VerbIndex {
     pub(crate) irreg_neg_stem: BTreeMap<&'static str, Vec<&'static str>>,
     pub(crate) irreg_imp_pl: BTreeMap<&'static str, Vec<(&'static str, &'static str)>>,
     pub(crate) irreg_neut_past_3sg: BTreeMap<&'static str, Vec<&'static str>>,
+    /// Irregular optatives and `தல்` verbal nouns by surface (`வருக`, `காணுதல்`, `நிற்றல்`).
+    pub(crate) irreg_optative_or_noun: BTreeMap<String, Vec<(&'static str, &'static str)>>,
     pub(crate) auxiliaries: Vec<AuxEntry>,
     pub(crate) constructions: ConstructionSet,
     pub(crate) present_kiry_form: &'static str,
@@ -343,6 +353,8 @@ fn build_verb_index() -> VerbIndex {
     let mut irreg_imp_pl: BTreeMap<&'static str, Vec<(&'static str, &'static str)>> =
         BTreeMap::new();
     let mut irreg_neut_past_3sg: BTreeMap<&'static str, Vec<&'static str>> = BTreeMap::new();
+    let mut irreg_optative_or_noun: BTreeMap<String, Vec<(&'static str, &'static str)>> =
+        BTreeMap::new();
 
     for row in tables::CORE_VERB {
         if !row.flag("irregular").unwrap_or(false) {
@@ -394,6 +406,12 @@ fn build_verb_index() -> VerbIndex {
                 .entry(neut)
                 .or_default()
                 .push(entry.lemma);
+        }
+        for (surface, suffix) in irregular_optative_and_noun(&entry, present_kiry_form) {
+            irreg_optative_or_noun
+                .entry(surface)
+                .or_default()
+                .push((entry.lemma, suffix));
         }
         irregulars.push(entry);
     }
@@ -462,11 +480,52 @@ fn build_verb_index() -> VerbIndex {
         irreg_neg_stem,
         irreg_imp_pl,
         irreg_neut_past_3sg,
+        irreg_optative_or_noun,
         auxiliaries,
         constructions,
         present_kiry_form,
         present_kinru_form,
     }
+}
+
+/// The `க` optative and the `தல்` verbal noun of an irregular verb, paired with the suffix.
+fn irregular_optative_and_noun(
+    entry: &IrregularEntry,
+    present_kiry_form: &str,
+) -> Vec<(String, &'static str)> {
+    const KA: &str = "\u{0B95}";
+    const TAL: &str = "\u{0BA4}\u{0BB2}\u{0BCD}";
+    let base = entry
+        .present_stem
+        .strip_suffix(present_kiry_form)
+        .filter(|base| !base.is_empty());
+    let mut out: Vec<_> = base
+        .map(|base| (format!("{base}{KA}"), KA))
+        .into_iter()
+        .collect();
+    out.extend(match entry.lemma {
+        "\u{0BA8}\u{0BBF}\u{0BB2}\u{0BCD}" => {
+            vec![(
+                "\u{0BA8}\u{0BBF}\u{0BB1}\u{0BCD}\u{0BB1}\u{0BB2}\u{0BCD}".to_owned(),
+                TAL,
+            )]
+        }
+        "\u{0B9A}\u{0BCA}\u{0BB2}\u{0BCD}" => {
+            vec![(format!("{}\u{0BB2}\u{0BC1}{TAL}", entry.lemma), TAL)]
+        }
+        "\u{0B95}\u{0BBE}\u{0BA3}\u{0BCD}" => {
+            vec![(format!("\u{0B95}\u{0BBE}\u{0BA3}\u{0BC1}{TAL}"), TAL)]
+        }
+        lemma => {
+            let mut nouns = vec![(format!("{lemma}{TAL}"), TAL)];
+            nouns.extend(
+                base.filter(|base| *base != lemma)
+                    .map(|base| (format!("{base}{TAL}"), TAL)),
+            );
+            nouns
+        }
+    });
+    out
 }
 
 fn derive_kinru_from_neut_pl(neut_pl: &'static str) -> Option<&'static str> {
@@ -1161,13 +1220,15 @@ fn collect_modal_optative_imperative_outer(
     if index.constructions.has_optative_attum {
         const ATTUM: &str = "\u{0B85}\u{0B9F}\u{0BCD}\u{0B9F}\u{0BC1}\u{0BAE}\u{0BCD}";
         if let Some(pre_attum) = fast_strip_suffix_nfc(surface, ATTUM) {
+            // `-ம் + அட்டும்` is spelt like the clitic `மட்டும்`, so it proves no unknown verb.
+            let allow_rule_inferred = !pre_attum.ends_with("\u{0BAE}\u{0BCD}");
             if let Some(inf_surface) = compose_trailing_vowel(pre_attum.as_ref(), "\u{0B85}") {
                 collect_from_infinitive(
                     &inf_surface,
                     &[ATTUM],
                     index,
                     SPEC_FINITE_OR_MODAL,
-                    true,
+                    allow_rule_inferred,
                     out,
                 );
             }
@@ -1191,10 +1252,24 @@ fn collect_modal_optative_imperative_outer(
                     required_class: Some(p.sub_class),
                     pre_peeled_aux: None,
                     suffixes: vec![KA],
-                    specificity: SPEC_ANALYSIS_ONLY,
+                    specificity: SPEC_WEAK_OPTATIVE,
                     allow_rule_inferred: false,
                 });
             }
+        }
+    }
+
+    if let Some(entries) = index.irreg_optative_or_noun.get(surface) {
+        for &(lemma, sfx) in entries {
+            out.push(OuterCandidate {
+                stem: String::new(),
+                exact_irregular_lemma: Some(lemma),
+                required_class: None,
+                pre_peeled_aux: None,
+                suffixes: vec![sfx],
+                specificity: SPEC_IRREGULAR,
+                allow_rule_inferred: false,
+            });
         }
     }
 
@@ -1263,6 +1338,7 @@ fn collect_conditional_outer(surface: &str, index: &VerbIndex, out: &mut Vec<Out
     if index.constructions.has_conditional_aal {
         const AAL: &str = "\u{0B86}\u{0BB2}\u{0BCD}";
         if let Some(past_stem) = fast_strip_suffix_nfc(surface, AAL) {
+            let first = out.len();
             collect_past_candidates(
                 past_stem.as_ref(),
                 AAL,
@@ -1272,6 +1348,11 @@ fn collect_conditional_outer(surface: &str, index: &VerbIndex, out: &mut Vec<Out
                 true,
                 out,
             );
+            for candidate in &mut out[first..] {
+                if candidate.required_class.is_some_and(is_stop_mutating_class) {
+                    candidate.allow_rule_inferred = false;
+                }
+            }
         }
     }
 
@@ -1325,7 +1406,8 @@ fn collect_nonfinite_outer(surface: &str, index: &VerbIndex, out: &mut Vec<Outer
                             pre_peeled_aux: None,
                             suffixes: vec![sfx],
                             specificity: SPEC_NONFINITE,
-                            allow_rule_inferred: true,
+                            // Many nouns end in `-க்கை` (`கோரிக்கை`, `வாழ்க்கை`).
+                            allow_rule_inferred: !sfx.ends_with('\u{0BC8}'),
                         });
                     }
                 }
@@ -1776,9 +1858,10 @@ fn collect_future_neut_um_candidates(
             }
         }
     }
+    collect_stop_mutated_k_stem(pre_um, UM, index, specificity, out);
     for lemma in invert_vowel_boundary_stems(pre_um) {
         for p in &index.paradigms {
-            if !p.strong && !matches!(p.sub_class, VerbSubClass::Class5b | VerbSubClass::Class5c) {
+            if !p.strong && !is_stop_mutating_class(p.sub_class) {
                 out.push(OuterCandidate {
                     stem: lemma.clone(),
                     exact_irregular_lemma: None,
@@ -1789,6 +1872,42 @@ fn collect_future_neut_um_candidates(
                     allow_rule_inferred: false,
                 });
             }
+        }
+    }
+}
+
+/// Classes 5b and 5c mutate a final `ல்`/`ள்` to `ற்`/`ட்`, which leaves the past stem of
+/// `கேள்` (`கேட்ட்`) identical in shape to the oblique of a noun such as `வீடு` (`வீட்ட்`).
+/// A conditional in `-ஆல்` therefore needs lexical or curated evidence for the verb.
+pub(crate) fn is_stop_mutating_class(sub: VerbSubClass) -> bool {
+    matches!(sub, VerbSubClass::Class5b | VerbSubClass::Class5c)
+}
+
+/// Recover attested `கேள்`/`கல்` from the `கேட்க்`/`கற்க்` base of `கேட்கும்` and `கற்காமல்`.
+fn collect_stop_mutated_k_stem(
+    pre: &str,
+    sfx: &'static str,
+    index: &VerbIndex,
+    specificity: u8,
+    out: &mut Vec<OuterCandidate>,
+) {
+    let Some(base) = pre.strip_suffix("\u{0B95}\u{0BCD}") else {
+        return;
+    };
+    for p in &index.paradigms {
+        if !is_stop_mutating_class(p.sub_class) {
+            continue;
+        }
+        for stem in invert_before_k_suffix(base, p.sub_class) {
+            out.push(OuterCandidate {
+                stem,
+                exact_irregular_lemma: None,
+                required_class: Some(p.sub_class),
+                pre_peeled_aux: None,
+                suffixes: vec![sfx],
+                specificity,
+                allow_rule_inferred: false,
+            });
         }
     }
 }
@@ -1854,6 +1973,7 @@ fn collect_neg_stem_suffix(
             }
         }
     } else {
+        collect_stop_mutated_k_stem(pre, sfx, index, specificity, out);
         for lemma in invert_vowel_boundary_stems(pre) {
             for p in &index.paradigms {
                 if !p.strong {

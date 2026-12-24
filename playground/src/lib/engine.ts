@@ -985,8 +985,8 @@ export function fallbackHyphenateWord(
 ): HyphenationResult {
   const cleanWord = word.replace(/[\u00AD\u001F\u200B]/g, "");
   const delimiter = options?.delimiter ?? "\u00AD";
-  const leftMin = options?.left_min ?? 2;
-  const rightMin = options?.right_min ?? 2;
+  const leftMin = options?.left_min ?? 3;
+  const rightMin = options?.right_min ?? 3;
   const minWordLetters = Math.max(2, leftMin + rightMin);
 
   const totalLetters = getLetters(cleanWord).length;
@@ -1019,8 +1019,8 @@ export function hyphenateWord(
       const res = fn(
         word,
         options?.delimiter ?? "\u00AD",
-        options?.left_min ?? 2,
-        options?.right_min ?? 2
+        options?.left_min ?? 3,
+        options?.right_min ?? 3
       );
       if (res && (Array.isArray(res.syllables) || Array.isArray(res.segments))) {
         return {
@@ -1035,8 +1035,8 @@ export function hyphenateWord(
       input: {
         word,
         delimiter: options?.delimiter ?? "\u00AD",
-        left_min: options?.left_min ?? 2,
-        right_min: options?.right_min ?? 2,
+        left_min: options?.left_min ?? 3,
+        right_min: options?.right_min ?? 3,
       },
     }) as any;
     if (res && res.hyphenated) {
@@ -1057,8 +1057,8 @@ export function getHyphenationPoints(
   options?: { left_min?: number; right_min?: number }
 ): HyphenationPoint[] {
   if (!word) return [];
-  const leftMin = options?.left_min ?? 2;
-  const rightMin = options?.right_min ?? 2;
+  const leftMin = options?.left_min ?? 3;
+  const rightMin = options?.right_min ?? 3;
   try {
     const fn = (tt as any).hyphenation_points;
     if (typeof fn === "function") {
@@ -1512,20 +1512,31 @@ export function getThiruvalluvarYearInfo(
   }) as ThiruvalluvarYearInfo;
 }
 
-export function stringToLatin1Bytes(text: string): Uint8Array {
-  const bytes = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i++) {
-    bytes[i] = text.charCodeAt(i) & 0xff;
+// Programs show a legacy font's bytes as Windows-1252 characters, which is also what they copy.
+// Spelled out because Node 23's TextDecoder leaves 0x80-0x9F undecoded, which would hide errors in tests.
+const ANSI_HIGH_CONTROLS =
+  "\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u008D\u017D\u008F" +
+  "\u0090\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u009D\u017E\u0178";
+const ANSI_CHARACTERS = Array.from({ length: 256 }, (_, byte) =>
+  byte >= 0x80 && byte <= 0x9f ? ANSI_HIGH_CONTROLS[byte - 0x80] : String.fromCharCode(byte)
+);
+const BYTE_BY_ANSI_CHARACTER = new Map(ANSI_CHARACTERS.map((ch, byte) => [ch, byte]));
+
+/** The bytes behind pasted legacy text, or null when a character stands for no byte. */
+export function ansiTextToBytes(text: string): Uint8Array | null {
+  const bytes: number[] = [];
+  for (const ch of text) {
+    // 0x80-0x9F also appear unchanged in text that was decoded as ISO 8859-1.
+    const code = ch.codePointAt(0)!;
+    const byte = BYTE_BY_ANSI_CHARACTER.get(ch) ?? (code <= 0xff ? code : undefined);
+    if (byte === undefined) return null;
+    bytes.push(byte);
   }
-  return bytes;
+  return Uint8Array.from(bytes);
 }
 
-export function latin1BytesToString(bytes: Uint8Array | readonly number[]): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i++) {
-    out += String.fromCharCode(bytes[i] & 0xff);
-  }
-  return out;
+export function bytesToAnsiText(bytes: Uint8Array | readonly number[]): string {
+  return Array.from(bytes, (byte) => ANSI_CHARACTERS[byte & 0xff]).join("");
 }
 
 export function bytesToHex(bytes: Uint8Array | readonly number[]): string {

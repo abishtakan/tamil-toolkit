@@ -11,3 +11,13 @@ export function formatExecutionTime(ms: number): string {
   }
   return `${ms.toFixed(1)} ms`;
 }
+
+/** Escapes user text for the `text/html` clipboard payload. */
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}

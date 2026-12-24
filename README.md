@@ -25,7 +25,7 @@
 
 **tamil-toolkit** is an all-in-one, memory-safe Tamil linguistic engine written in Rust (`#![forbid(unsafe_code)]`) and compiled to native libraries and WebAssembly for **Rust (crates.io)**, **Python (PyPI abi3 wheels)**, **JavaScript / TypeScript (npm ESM/WASM for Node.js & Browsers)**, **Dart/Flutter**, and **Microsoft Word**.
 
-One canonical Rust core powers every runtime with verified golden-vector parity (**40,550 active vectors** across Rust, Python, Node/Browser WASM, and Dart). Try it immediately in the [live WebAssembly Playground](https://tamil-toolkit-playground.vercel.app/) or read the machine-readable index in [llms.txt](llms.txt).
+One canonical Rust core powers every runtime with golden-vector parity checks across Rust, Python, Node/Browser WASM, and Dart. Try it immediately in the [live WebAssembly Playground](https://tamil-toolkit-playground.vercel.app/) or read the machine-readable index in [llms.txt](llms.txt).
 
 ---
 
@@ -38,7 +38,7 @@ One canonical Rust core powers every runtime with verified golden-vector parity 
 | 🎵 **Phonology & Mora Metrics** | Tholkappiyam-grounded phonological analysis: exact mora (*Maathirai*) duration (`KURIL = 1.0`, `NEDIL = 2.0`, `MEI = 0.5`, `AYTHAM = 0.5`), quantity classification (`is_kuril`, `is_nedil`, `is_mei`, `is_aytham`), homorganic cognates (*Ina Ezhuthu*), and borrowed syllable nuclei (*Olippasai*). |
 | 🔠 **Agara Varisai Sorting** | Lexicographical Tamil alphabetical collation following traditional Mei-first dictionary order (`agara-v1`) and school Uyirmei-first order (`uyirmei-first-v1`), with versioned sort keys and canonical search keys. |
 | 📐 **DTP Syllabic Hyphenation** | Coda-binding syllabic hyphenation (`\u{00AD}`) that never strands a pulli consonant (ஒற்று), responsive line wrapping, Hunspell `.dic` export, LibreOffice `.oxt`, and a [Microsoft Word Add-in](https://tamil-toolkit-word.vercel.app/support.html). |
-| ⌨️ **Transliteration & Offline Input** | Lossless bidirectional scholarly romanization (`iso-15919`, `madras-lexicon`, `itrans`, `harvard-kyoto`), bidirectional Tanglish (`phonetic-v1`), deterministic keyboard input (`tamil99`, `anjal-phonetic`, `suratha-bamini`), and phonotactically constrained Mayangoli suggestions (`transliterate_suggest`). |
+| ⌨️ **Transliteration & Offline Input** | Bidirectional scholarly romanization (`iso-15919` and `itrans`, both lossless, plus `madras-lexicon` and `harvard-kyoto`), bidirectional Tanglish (`phonetic-v1`), deterministic keyboard input (`tamil99`, `anjal-phonetic`, `suratha-bamini`), and phonotactically constrained Mayangoli suggestions (`transliterate_suggest`). |
 | 🔀 **Sandhi / Punarchi (`tamil-punarchi`)** | Deterministic *Nannool* (Sutras 151–257) sandhi joining (*Thonral*, *Thirithal*, *Keduthal*, *Iyalbu*) with *Vetrumai*/*Alvazhi* context and sutra-by-sutra derivations, plus dictionary-free inverse split candidate generation. |
 | 📖 **Lexicon & Reverse English Search** | Compact `TMLPACK2` `.tlpack` runtime reader (`tamil-lexicon`), exact/prefix/fuzzy/*Mayangoli*-folded FST lookup, reverse English-to-Tamil gloss search (`lexicon_search_english`), atomic domain/register/region facets, and SHA-256-verified pack managers across CLI, Python, JS/WASM, and Dart. |
 | 🔢 **Numerals, Currencies & ITN** | Bounded Tamil Nadu (`TN`) and Sri Lanka (`SL`) number-to-words (`-999,999,999..=999,999,999`), exact currency formatting (`INR`, `LKR`, `SGD`, `MYR`, `USD`, `EUR`, `GBP`, `CAD`), colloquial mixed fractions, formal `words_to_number` ITN, traditional numerals (`௰`, `௱`, `௲`), and 72 Unicode Tamil symbols. |
@@ -83,9 +83,9 @@ Choose the SDK for your technology stack:
 
 Download badges track the umbrella package in each registry: total downloads on crates.io and monthly downloads on PyPI and npm.
 
-All twelve Rust crates are published at `0.3.0`: [`tamil-core`](https://crates.io/crates/tamil-core), [`tamil-norm`](https://crates.io/crates/tamil-norm), [`tamil-collate`](https://crates.io/crates/tamil-collate), [`tamil-numerals`](https://crates.io/crates/tamil-numerals), [`tamil-calendar`](https://crates.io/crates/tamil-calendar), [`tamil-codec`](https://crates.io/crates/tamil-codec), [`tamil-hyphen`](https://crates.io/crates/tamil-hyphen), [`tamil-punarchi`](https://crates.io/crates/tamil-punarchi), [`tamil-translit`](https://crates.io/crates/tamil-translit), [`tamil-tokenize`](https://crates.io/crates/tamil-tokenize), [`tamil-lexicon`](https://crates.io/crates/tamil-lexicon), and [`tamil-toolkit`](https://crates.io/crates/tamil-toolkit).
+All 13 Rust crates are published at `0.4.0`: [`tamil-core`](https://crates.io/crates/tamil-core), [`tamil-norm`](https://crates.io/crates/tamil-norm), [`tamil-collate`](https://crates.io/crates/tamil-collate), [`tamil-numerals`](https://crates.io/crates/tamil-numerals), [`tamil-calendar`](https://crates.io/crates/tamil-calendar), [`tamil-codec`](https://crates.io/crates/tamil-codec), [`tamil-hyphen`](https://crates.io/crates/tamil-hyphen), [`tamil-punarchi`](https://crates.io/crates/tamil-punarchi), [`tamil-translit`](https://crates.io/crates/tamil-translit), [`tamil-tokenize`](https://crates.io/crates/tamil-tokenize), [`tamil-lexicon`](https://crates.io/crates/tamil-lexicon), [`tamil-morph`](https://crates.io/crates/tamil-morph), and [`tamil-toolkit`](https://crates.io/crates/tamil-toolkit).
 
-**Contract boundaries:** Legacy font profiles (Bamini, TSCII, TAB, TAM, Anjal, LT-TM, Vanavil, Senthamil, Shree-Tam, Softview, TBO) and Bharathi Braille use declared bounded profiles; they do not claim complete historical-font coverage. Four civil calendar suites are active while 13 Thirukanitham/Vakya ephemeris and observance suites remain experimental (`planned` pending independent witness review). Planned NLP modules (Phases 11–17: `tamil-morph`, `tamil-yaappu`, `tamil-phonetics`, `tamil-dialect`, `tamil-spell`) and Dart/Pub or PostgreSQL distributions remain outside the public release. See the [LT-TM contract](docs/specs/codec-lt-tm.md), [Vanavil contract](docs/specs/codec-vanavil.md), [tokenizer contract](docs/specs/tokenize-v0.1.md), [punarchi contract](docs/specs/punarchi-v0.1.md), [lexicon contract](docs/specs/lexicon-v0.2.md), [calendar scope](docs/releases/numerals-calendar-candidate.md), and [0.4.0 compatibility details](docs/releases/v0.4.0.md#compatibility-and-scope).
+**Contract boundaries:** Legacy font profiles (Bamini, TSCII, TAB, TAM, Anjal, LT-TM, Vanavil, Senthamil, Shree-Tam, Softview, TBO) and Bharathi Braille use declared bounded profiles; they do not claim complete historical-font coverage. Four civil calendar suites are active while 13 Thirukanitham/Vakya ephemeris and observance suites remain experimental (`planned` pending independent witness review). Planned NLP modules (`tamil-yaappu`, `tamil-phonetics`, `tamil-dialect`, `tamil-spell`) and Dart/Pub or PostgreSQL distributions remain outside the public release. See the [LT-TM contract](docs/specs/codec-lt-tm.md), [Vanavil contract](docs/specs/codec-vanavil.md), [tokenizer contract](docs/specs/tokenize-v0.1.md), [punarchi contract](docs/specs/punarchi-v0.1.md), [lexicon contract](docs/specs/lexicon-v0.2.md), [calendar scope](docs/releases/numerals-calendar-candidate.md), and [0.4.0 compatibility details](docs/releases/v0.4.0.md#compatibility-and-scope).
 
 ---
 
@@ -93,7 +93,7 @@ All twelve Rust crates are published at `0.3.0`: [`tamil-core`](https://crates.i
 
 ### Python (3.11+)
 
-Pre-built CPython abi3 binary wheels are available for Windows, macOS (Intel & Apple Silicon), and Linux.
+Pre-built CPython abi3 wheels are published for Windows x86-64, macOS on Apple silicon, and Linux x86-64 (manylinux2014). Other platforms, including Intel Macs, ARM Linux and musl, build from the source distribution and need a Rust toolchain.
 
 ```python
 import tamil_toolkit as tamil
@@ -116,16 +116,16 @@ print("Currency:", amount)  # LKR 1,025.50
 words = ["ஆப்பிள்", "அணில்", "இலை", "ஈட்டி"]
 print("Sorted:", tamil.sort_words(words))  # ['அணில்', 'ஆப்பிள்', 'இலை', 'ஈட்டி']
 
-# 5. Phonology: Mora Calculation (Maathirai) & Syllable Nuclei (Olippasai)
-mora = tamil.baseline_maathirai("தமிழ்")
-print("Total Maathirai:", mora)  # 2.5 (த=1.0 + மி=1.0 + ழ்=0.5)
+# 5. Phonology: Maathirai (mora) is measured one letter at a time
+mora = sum(tamil.baseline_maathirai(letter) for letter in tamil.get_letters("தமிழ்"))
+assert mora == 2.5  # த=1.0 + மி=1.0 + ழ்=0.5
 ```
 
 ---
 
 ### JavaScript & TypeScript (Node.js & Web)
 
-Native ESM and CommonJS support for Node.js 22+, Next.js, Vite, and modern browsers via WebAssembly.
+Native ESM for Node.js 22+ (`require()` from Node.js 22.12), Next.js, Vite, and modern browsers via WebAssembly.
 
 #### Node.js / Server-side:
 
@@ -146,7 +146,7 @@ console.log(tamil.format_currency(102550, "INR", "TN")); // "INR 1,025.50"
 
 // 4. Tamil Alphabetical Sorting
 const sorted = tamil.sort_words(["கனி", "கவிதை", "அறம்", "ஈகை"]);
-console.log(sorted); // [ 'அறம்', 'ஈகை', 'கனி', 'கவிதை' ]
+console.log(sorted); // [ 'அறம்', 'ஈகை', 'கவிதை', 'கனி' ]  (வ sorts before ன)
 ```
 
 #### Browser / Client-side (Zero-latency WebAssembly):
@@ -167,7 +167,7 @@ console.log(encoded); // "tzf;fk;"
 
 ### Rust (1.85+)
 
-Direct zero-cost abstractions with zero unsafe code in core modules.
+The umbrella crate re-exports each module; no `unsafe` code.
 
 ```rust
 use tamil_toolkit::{codec, core, numerals, collate};
@@ -175,13 +175,13 @@ use tamil_toolkit::{codec, core, numerals, collate};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let word = "தமிழ்";
 
-    // 1. Zero-allocation tailored letter segmentation
+    // 1. Tailored letter segmentation
     let letters = core::get_letters(word);
     assert_eq!(letters, vec!["த", "மி", "ழ்"]);
 
     // 2. Phonological Mora (Maathirai) & Cognates (Ina Ezhuthu)
-    let mora = core::baseline_maathirai(word);
-    assert_eq!(mora.as_fraction(), (5, 2)); // 2.5 mora
+    let mora: f32 = letters.iter().map(|letter| core::baseline_maathirai(letter).value()).sum();
+    assert_eq!(mora, 2.5); // one letter at a time: 1.0 + 1.0 + 0.5
     assert!(core::are_cognates("க்", "ங்"));
 
     // 3. Bidirectional Legacy Font Conversion
@@ -192,7 +192,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // 4. Agara Varisai Dictionary Sorting
     let mut dictionary = vec!["ஆடு", "அம்மா", "இலை"];
-    collate::sort_words_slice(&mut dictionary);
+    dictionary.sort_by(|a, b| collate::compare(a, b));
     assert_eq!(dictionary, vec!["அம்மா", "ஆடு", "இலை"]);
 
     // 5. Exact Currency and Bounded Numerals
@@ -215,7 +215,7 @@ Convert legacy news archives, government gazettes, and university documents enco
 import tamil_toolkit as tamil
 
 # Bamini font to Unicode
-unicode_text = tamil.bamini_to_unicode(bamini_string)
+assert tamil.bamini_to_unicode("jkpo;") == "தமிழ்"
 
 # TSCII byte stream to Unicode
 unicode_text = tamil.execute({
@@ -226,7 +226,7 @@ unicode_text = tamil.execute({
 # Vanavil Avvaiyar font to Unicode
 unicode_from_vanavil = tamil.execute({
     "op": "vanavil_text_to_unicode",
-    "input": {"text": vanavil_string}
+    "input": {"text": "jkpo;"}  # your Vanavil-encoded text
 })
 ```
 
@@ -240,7 +240,8 @@ import tamil_toolkit as tamil
 assert tamil.is_kuril("அ") == True
 assert tamil.is_nedil("ஆ") == True
 assert tamil.is_otru("க்") == True
-assert tamil.baseline_maathirai("பாடல்") == 4.0 # பா(2) + ட(1) + ல்(0.5) + ...
+letters = tamil.get_letters("பாடல்")
+assert sum(map(tamil.baseline_maathirai, letters)) == 3.5  # பா(2) + ட(1) + ல்(0.5)
 
 # Homorganic Stop-Nasal Cognates (Ina Ezhuthu)
 assert tamil.get_cognate("க்") == "ங்"
@@ -283,15 +284,15 @@ sentences = tamil.segment_sentences(text)
 | Feature / Metric | `tamil-toolkit` (Rust/WASM/Python) | Legacy Python (`open-tamil`) | Ad-hoc Regex / JS Scripts |
 |---|---|---|---|
 | **Runtime Implementation** | Native Rust core + CPython abi3 + WASM | Pure Python (interpreted) | JavaScript / Regex |
-| **Grapheme Segmentation Speed** | **< 120 ns** / word (Zero-allocation) | ~2,500 ns / word | Variable, often breaks ligatures |
+| **Grapheme Segmentation Speed** | **< 120 ns** / word (borrowed iteration) | ~2,500 ns / word | Variable, often breaks ligatures |
 | **UAX #29 Ligature Precision** | ✅ Full support (`க்ஷ`, `ஸ்ரீ`, Grantha) | ⚠️ Partial / breaks on ligatures | ❌ Missing |
 | **Phonological Mora (*Maathirai*)** | ✅ Fractional exact math (`KURIL = 1.0`, `MEI = 0.5`) | ⚠️ Integer approximations | ❌ None |
-| **Zero-Allocation Syllable Nucleus** | ✅ `Olippasai` iterator (0 bytes allocated) | ❌ Allocates strings | ❌ None |
+| **Borrowed Syllable Nucleus** | ✅ `Olippasai` iterator (borrows its text) | ❌ Allocates strings | ❌ None |
 | **Legacy Transcoding Coverage** | ✅ 7 codecs (Bamini, TSCII, TAB, TAM, Anjal, Vanavil, LT-TM) | ⚠️ 3 codecs (TSCII, Bamini, TAB) | ⚠️ Single codec only |
 | **Client-Side Web (Browser / WASM)** | ✅ Native WASM package (100% offline) | ❌ Requires server/Pyodide | ⚠️ Fragile regex rules |
 | **Currency & Legal Cheque Spellout** | ✅ Exact decimal (INR & LKR) without float drift | ⚠️ Basic numbers only | ❌ None |
 | **Desktop Publishing / Hyphenation** | ✅ Soft-hyphen injection + LibreOffice `.oxt` | ❌ None | ❌ None |
-| **Test Verification Suite** | ✅ **40,265 active golden vectors** verified across runtimes | ~200 unit tests | None |
+| **Test Verification Suite** | ✅ Shared golden vectors run across Rust, Python, and WASM | ~200 unit tests | None |
 
 ---
 
@@ -350,5 +351,3 @@ Original code is [Apache-2.0 licensed][license] (see [NOTICE](NOTICE) for attrib
 [npm-version]: https://img.shields.io/npm/v/tamil-toolkit?style=flat-square&logo=npm&label=npm
 [npm-downloads]: https://img.shields.io/npm/dm/tamil-toolkit?style=flat-square&label=monthly
 [npm]: https://www.npmjs.com/package/tamil-toolkit
-
-The next candidate includes experimental bounded calendar APIs; see the [candidate scope and deferred work](docs/releases/numerals-calendar-candidate.md). Calendar acceptance suites remain planned.

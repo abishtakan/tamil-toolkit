@@ -448,17 +448,18 @@ test("bounded Vakyakarana civil APIs on both WASM targets", () => {
   const date = { year: 1947, month: 10, day: 11 };
   for (const api of [nodeApi, webApi]) {
     expect(api.calendar_profile_info(definition).day_boundary).toBe("ujjain_mean_sunrise");
+    // docs/specs/calendar-vakya-civil-v1.md: the 24th ends at the mean sunrise of 11 October.
     const converted = api.gregorian_to_tamil_date(date, context, definition);
-    expect(converted.tamil_date).toEqual({ solar_year: 1947, month: 6, month_name: "Purattasi", day: 24 });
+    expect(converted.tamil_date).toEqual({ solar_year: 1947, month: 6, month_name: "Purattasi", day: 25 });
     expect(api.tamil_to_gregorian_date(converted.tamil_date, context, definition).gregorian_date).toEqual(date);
-    expect(api.tamil_month_info(1947, 6, context, definition).days).toBe(30);
+    expect(api.tamil_month_info(1947, 6, context, definition).days).toBe(31);
     const year = api.tamil_year_info(1947, context, definition);
     expect(year.days).toBe(365);
     expect(year.months).toHaveLength(12);
     expect(year.reference_station).toBe("ujjain");
     expect(year.year_cycle.cycle_name).toBe("Sarvajit");
     expect(api.tamil_year_cycle_info(1947, context, definition).cycle_index).toBe(21);
-    expect(api.add_tamil_date({ solar_year: 1947, month: 6, month_name: "Purattasi", day: 24 }, "days", 1, context, "reject", definition).gregorian_date)
+    expect(api.add_tamil_date({ solar_year: 1947, month: 6, month_name: "Purattasi", day: 25 }, "days", 1, context, "reject", definition).gregorian_date)
       .toEqual({ year: 1947, month: 10, day: 12 });
     const at = api.panchangam_at(-701_391_788, context, definition);
     expect(at.limbs.tithi.name).toBe("Dwadashi");
@@ -467,6 +468,33 @@ test("bounded Vakyakarana civil APIs on both WASM targets", () => {
     expect(day.sunrise_minute_of_day).toBe(387);
     expect(day.sunset_minute_of_day).toBeNull();
     expect(day.sunset_status).toContain("unavailable");
+  }
+});
+
+test("detection accepts font codes on both WASM targets", () => {
+  // tests/golden/codec_detection.jsonl: detect_and_decode_lt_tm_codes.
+  const codes = [106, 196, 339, 32, 116, 104, 339, 102, 32, 116, 115, 174, 102];
+  const text = "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd \u0bb5\u0bbe\u0bb4\u0bcd\u0b95 \u0bb5\u0bb3\u0bb0\u0bcd\u0b95";
+  for (const api of [nodeApi, webApi]) {
+    for (const data of [codes, Uint16Array.from(codes)]) {
+      expect(api.detect_encoding(data).encoding).toBe("lt-tm-cid-v1");
+      expect(api.detect_and_decode(data)).toBe(text);
+    }
+  }
+});
+
+test("hyphenation defaults come from Rust on both WASM targets", () => {
+  // docs/specs/hyphen-v0.1.md section 2: 3/3 margins leave words under six letters whole.
+  const word = "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1";
+  const broken = "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u00ad\u0ba8\u0bbe\u0b9f\u0bc1";
+  for (const api of [nodeApi, webApi]) {
+    expect(api.hyphenate_word(word).hyphenated).toBe(word);
+    expect(api.hyphenation_points(word)).toEqual([]);
+    expect(api.hyphenate_text(word)).toBe(word);
+    expect(api.wrap_text(word, 4).broken_words_count).toBe(0);
+    expect(api.hyphenate_word(word, undefined, 2, 2).hyphenated).toBe(broken);
+    expect(api.hyphenate_text(word, undefined, 2, 2)).toBe(broken);
+    expect(api.wrap_text(word, 4, undefined, 2, 2).broken_words_count).toBe(1);
   }
 });
 

@@ -5,7 +5,8 @@ import {
   openSidePanelForTab,
   setLiveBadge,
 } from "../shared/browser-api.js";
-import type { RuntimeRequest, TypingLayout } from "../shared/messages.js";
+import { stringsFor } from "../shared/i18n.js";
+import type { EditResult, NoticeId, RuntimeRequest, TypingLayout } from "../shared/messages.js";
 import {
   getPreferences,
   getSiteRules,
@@ -35,7 +36,6 @@ import {
 } from "./font-fixer.js";
 
 const api = getBrowserApi();
-const tabLiveEnabled = new Map<number, boolean>();
 
 const MENU_COPY_REPAIRED = "tt-copy-repaired";
 const MENU_REPAIR_REPLACE = "tt-repair-replace";
@@ -43,14 +43,14 @@ const MENU_CONVERT_SELECTION = "tt-convert-selection";
 const MENU_INSPECT_SELECTION = "tt-inspect-selection";
 const MENU_OPEN_PANEL = "tt-open-panel";
 
-async function ensureContentScriptInjected(tabId: number): Promise<boolean> {
+async function ensureContentScriptInjected(tabId: number, frameId = 0): Promise<boolean> {
   try {
-    await api.tabs.sendMessage(tabId, { type: "PING_CONTENT" });
+    await api.tabs.sendMessage(tabId, { type: "PING_CONTENT" }, { frameId });
     return true;
   } catch {
     try {
       await api.scripting.executeScript({
-        target: { tabId },
+        target: { tabId, frameIds: [frameId] },
         files: ["content.js"],
       });
       return true;
@@ -58,6 +58,36 @@ async function ensureContentScriptInjected(tabId: number): Promise<boolean> {
       return false;
     }
   }
+}
+
+/** Sends a message to exactly one frame, adding the content script first if needed. */
+async function askFrame(tabId: unknown, frameId: number, msg: RuntimeRequest): Promise<any> {
+  const unreachable = { ok: false, replaced: false, inserted: false, reason: "unreachable" satisfies NoticeId };
+  if (typeof tabId !== "number" || !(await ensureContentScriptInjected(tabId, frameId))) return unreachable;
+  return api.tabs.sendMessage(tabId, msg, { frameId }).catch(() => unreachable);
+}
+
+/**
+ * Whether live typing is on, answered by the page itself so it stays right when this worker
+ * restarts or the tab navigates. Null means the current document was never switched on or off.
+ */
+async function readLiveState(tabId: number): Promise<boolean | null> {
+  try {
+    const res = await api.tabs.sendMessage(tabId, { type: "PING_CONTENT" }, { frameId: 0 });
+    return typeof res?.live === "boolean" ? res.live : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Tells the user, on the page or failing that on the toolbar button, why nothing changed. */
+async function showNotice(tabId: number, notice: NoticeId): Promise<void> {
+  const { uiLang } = await getPreferences();
+  const text = stringsFor(uiLang).notices[notice];
+  const shown = await askFrame(tabId, 0, { type: "TAB_SHOW_NOTICE", text });
+  if (shown?.ok) return;
+  await api.action.setTitle({ tabId, title: text });
+  await api.action.setBadgeText({ tabId, text: "!" });
 }
 
 async function copyTextSilently(text: string): Promise<boolean> {
@@ -97,26 +127,17 @@ async function setTabLiveState(
   const prefs = options.layout
     ? await updatePreferences({ layout: options.layout })
     : await getPreferences();
-
-  tabLiveEnabled.set(tabId, enabled);
+  const res = await askFrame(tabId, 0, {
+    type: "TAB_SET_LIVE_STATE",
+    enabled,
+    layout: prefs.layout,
+    uiLang: prefs.uiLang,
+    showMicroCounter: prefs.showMicroCounter,
+    showConfirmToast: options.showConfirmToast ?? true,
+  });
+  if (!res?.ok) return false;
   await setLiveBadge(tabId, enabled);
-
-  const injected = await ensureContentScriptInjected(tabId);
-  if (!injected) return false;
-
-  try {
-    await api.tabs.sendMessage(tabId, {
-      type: "TAB_SET_LIVE_STATE",
-      enabled,
-      layout: prefs.layout,
-      uiLang: prefs.uiLang,
-      showMicroCounter: prefs.showMicroCounter,
-      showConfirmToast: options.showConfirmToast ?? true,
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  return true;
 }
 
 async function toggleActiveTabLiveTyping(tab?: { id?: number; url?: string; windowId?: number }): Promise<void> {
@@ -132,8 +153,10 @@ async function toggleActiveTabLiveTyping(tab?: { id?: number; url?: string; wind
     return;
   }
 
-  const next = !(tabLiveEnabled.get(targetTab.id) ?? false);
-  await setTabLiveState(targetTab.id, next, { showConfirmToast: true });
+  const next = !(await readLiveState(targetTab.id));
+  if (!(await setTabLiveState(targetTab.id, next, { showConfirmToast: true }))) {
+    await showNotice(targetTab.id, "unreachable");
+  }
 }
 
 function registerContextMenus(): void {
@@ -202,7 +225,6 @@ if (api?.commands?.onCommand) {
 if (api?.contextMenus?.onClicked) {
   api.contextMenus.onClicked.addListener((info: any, tab: any) => {
     const selectedText = typeof info.selectionText === "string" ? info.selectionText : "";
-    const editable = Boolean(info.editable);
 
     if (info.menuItemId === MENU_OPEN_PANEL) {
       void openSidePanelForTab(tab?.id, tab?.windowId);
@@ -213,40 +235,32 @@ if (api?.contextMenus?.onClicked) {
       // Call openSidePanelForTab synchronously inside the gesture handler (Firefox requirement)
       void openSidePanelForTab(tab?.id, tab?.windowId);
       const action = info.menuItemId === MENU_CONVERT_SELECTION ? "convert" : "inspect";
-      void setSelectionHandoff({
-        requestId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        tabId: tab?.id ?? -1,
-        action,
-        text: selectedText,
-        editable,
-        createdAt: Date.now(),
-      });
+      void (async () => {
+        const tabId = typeof tab?.id === "number" ? tab.id : -1;
+        const frameId = info.frameId ?? 0;
+        // The page's own reading keeps line breaks and is what a later replacement is checked against.
+        const onPage = await askFrame(tabId, frameId, { type: "TAB_GET_CONTEXT_TEXT", mode: "auto" });
+        const read = onPage?.ok && onPage.source === "selection";
+        await setSelectionHandoff({
+          requestId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          tabId,
+          frameId,
+          action,
+          text: read ? onPage.text : selectedText,
+          editable: Boolean(read && onPage.editable),
+          createdAt: Date.now(),
+        });
+      })();
       return;
     }
 
     if (info.menuItemId === MENU_REPAIR_REPLACE && typeof tab?.id === "number") {
       void (async () => {
-        const injected = await ensureContentScriptInjected(tab.id);
-        if (!injected) return;
-        await initTamilEngine();
-        if (selectedText) {
-          const repaired = repairTamil(selectedText).text;
-          await api.tabs.sendMessage(tab.id, {
-            type: "TAB_REPLACE_TEXT",
-            text: repaired,
-            scope: "selection",
-          });
-          return;
-        }
-        const ctxRes = await api.tabs.sendMessage(tab.id, { type: "TAB_GET_CONTEXT_TEXT", mode: "auto" });
-        if (ctxRes?.ok && typeof ctxRes.text === "string" && ctxRes.text.length > 0 && ctxRes.editable) {
-          const repaired = repairTamil(ctxRes.text).text;
-          await api.tabs.sendMessage(tab.id, {
-            type: "TAB_REPLACE_TEXT",
-            text: repaired,
-            scope: "active-editor",
-          });
-        }
+        const result: EditResult = await askFrame(tab.id, info.frameId ?? 0, {
+          type: "TAB_REPAIR_TEXT",
+          scope: selectedText ? "selection" : "active-editor",
+        });
+        if (!result.replaced) await showNotice(tab.id, result.reason ?? "unreachable");
       })();
       return;
     }
@@ -274,16 +288,25 @@ if (api?.tabs?.onUpdated) {
         await applyFontFixToTab(tabId);
       }
       if (rule.alwaysOnLiveTyping) {
-        await setTabLiveState(tabId, true, { showConfirmToast: false });
+        // A page that already has a state only navigated within itself: keep the user's choice.
+        const live = await readLiveState(tabId);
+        if (live === null) await setTabLiveState(tabId, true, { showConfirmToast: false });
+        else await setLiveBadge(tabId, live);
       }
     })();
   });
 }
 
-if (api?.tabs?.onRemoved) {
-  api.tabs.onRemoved.addListener((tabId: number) => {
-    tabLiveEnabled.delete(tabId);
-  });
+/** Everything else is for the extension's own pages, so a compromised web page cannot ask for it. */
+const CONTENT_SCRIPT_TYPES = new Set<string>([
+  "ENGINE_TRANSLITERATE",
+  "ENGINE_INSPECT",
+  "ENGINE_REPAIR_SEGMENTS",
+  "TOGGLE_LIVE_TYPING",
+]);
+
+function isExtensionPage(sender: any): boolean {
+  return typeof sender?.url === "string" && sender.url.startsWith(api.runtime.getURL(""));
 }
 
 async function handleMessage(msg: RuntimeRequest, sender: any): Promise<unknown> {
@@ -302,6 +325,10 @@ async function handleMessage(msg: RuntimeRequest, sender: any): Promise<unknown>
       await initTamilEngine();
       const res = repairTamil(msg.text);
       return { ok: true, text: res.text, diagnostics: res.diagnostics };
+    }
+    case "ENGINE_REPAIR_SEGMENTS": {
+      await initTamilEngine();
+      return { ok: true, texts: msg.texts.map((text) => repairTamil(text).text) };
     }
     case "ENGINE_DETECT_AND_CONVERT": {
       await initTamilEngine();
@@ -334,33 +361,27 @@ async function handleMessage(msg: RuntimeRequest, sender: any): Promise<unknown>
       return { ok: true };
     }
     case "TOGGLE_LIVE_TYPING": {
-      let tabId = msg.tabId ?? sender?.tab?.id;
-      if (typeof tabId !== "number") {
-        const [active] = (await api.tabs.query({ active: true, currentWindow: true })) ?? [];
-        tabId = active?.id;
-      }
+      // A content script may only switch its own tab.
+      const tabId = isExtensionPage(sender) ? msg.tabId : sender?.tab?.id;
       if (typeof tabId !== "number") {
         return { ok: false, error: "No active tab found." };
       }
-      const nextEnabled = typeof msg.enabled === "boolean" ? msg.enabled : !(tabLiveEnabled.get(tabId) ?? false);
-      await setTabLiveState(tabId, nextEnabled, {
+      const nextEnabled = typeof msg.enabled === "boolean" ? msg.enabled : !(await readLiveState(tabId));
+      const done = await setTabLiveState(tabId, nextEnabled, {
         layout: msg.layout,
         showConfirmToast: false,
       });
-      const prefs = await getPreferences();
-      return { ok: true, enabled: nextEnabled, layout: prefs.layout };
+      const { layout } = await getPreferences();
+      return done
+        ? { ok: true, enabled: nextEnabled, layout }
+        : { ok: false, enabled: false, layout, reason: "unreachable" };
     }
     case "GET_TAB_LIVE_STATE": {
-      let tabId = msg.tabId ?? sender?.tab?.id;
-      if (typeof tabId !== "number") {
-        const [active] = (await api.tabs.query({ active: true, currentWindow: true })) ?? [];
-        tabId = active?.id;
-      }
-      const prefs = await getPreferences();
+      const { layout } = await getPreferences();
       return {
         ok: true,
-        enabled: typeof tabId === "number" ? (tabLiveEnabled.get(tabId) ?? false) : false,
-        layout: prefs.layout,
+        enabled: typeof msg.tabId === "number" && (await readLiveState(msg.tabId)) === true,
+        layout,
       };
     }
     case "SET_SITE_ALWAYS_ON": {
@@ -397,54 +418,26 @@ async function handleMessage(msg: RuntimeRequest, sender: any): Promise<unknown>
       return { ok: true };
     }
     case "PANEL_GET_TAB_CONTEXT_TEXT": {
-      let tabId = msg.tabId;
-      let tabUrl: string | undefined;
-      if (typeof tabId !== "number") {
-        const [active] = (await api.tabs.query({ active: true, currentWindow: true })) ?? [];
-        tabId = active?.id;
-        tabUrl = active?.url;
-      } else {
-        const tab = await api.tabs.get(tabId).catch(() => undefined);
-        tabUrl = tab?.url;
-      }
-      if (typeof tabId !== "number" || isRestrictedUrl(tabUrl)) {
+      const tab = await api.tabs.get(msg.tabId).catch(() => undefined);
+      if (isRestrictedUrl(tab?.url)) {
         return { ok: false, restricted: true, error: "Cannot inspect browser-restricted pages." };
       }
-      const injected = await ensureContentScriptInjected(tabId);
-      if (!injected) {
-        return { ok: false, restricted: true, error: "Unable to connect to the active page." };
-      }
-      return await api.tabs.sendMessage(tabId, { type: "TAB_GET_CONTEXT_TEXT", mode: msg.mode });
+      return askFrame(msg.tabId, 0, { type: "TAB_GET_CONTEXT_TEXT", mode: msg.mode });
     }
-    case "PANEL_REPLACE_TAB_TEXT": {
-      let tabId = msg.tabId;
-      if (typeof tabId !== "number") {
-        const [active] = (await api.tabs.query({ active: true, currentWindow: true })) ?? [];
-        tabId = active?.id;
-      }
-      if (typeof tabId !== "number") return { ok: false, replaced: false };
-      const injected = await ensureContentScriptInjected(tabId);
-      if (!injected) return { ok: false, replaced: false };
-      return await api.tabs.sendMessage(tabId, {
+    case "PANEL_REPLACE_TAB_TEXT":
+      return askFrame(msg.tabId, msg.frameId ?? 0, {
         type: "TAB_REPLACE_TEXT",
+        expected: msg.expected,
         text: msg.text,
+      });
+    case "PANEL_REPAIR_TAB_TEXT":
+      return askFrame(msg.tabId, msg.frameId ?? 0, {
+        type: "TAB_REPAIR_TEXT",
+        expected: msg.expected,
         scope: msg.scope,
       });
-    }
-    case "PANEL_INSERT_TAB_TEXT": {
-      let tabId = msg.tabId;
-      if (typeof tabId !== "number") {
-        const [active] = (await api.tabs.query({ active: true, currentWindow: true })) ?? [];
-        tabId = active?.id;
-      }
-      if (typeof tabId !== "number") return { ok: false, inserted: false };
-      const injected = await ensureContentScriptInjected(tabId);
-      if (!injected) return { ok: false, inserted: false };
-      return await api.tabs.sendMessage(tabId, {
-        type: "TAB_INSERT_TEXT",
-        text: msg.text,
-      });
-    }
+    case "PANEL_INSERT_TAB_TEXT":
+      return askFrame(msg.tabId, 0, { type: "TAB_INSERT_TEXT", text: msg.text });
     default:
       return undefined;
   }
@@ -454,6 +447,7 @@ const HANDLED_BACKGROUND_TYPES = new Set<string>([
   "ENGINE_TRANSLITERATE",
   "ENGINE_INSPECT",
   "ENGINE_REPAIR",
+  "ENGINE_REPAIR_SEGMENTS",
   "ENGINE_DETECT_AND_CONVERT",
   "ENGINE_SORT_LINES",
   "ENGINE_NUMERAL_WORDS",
@@ -466,12 +460,17 @@ const HANDLED_BACKGROUND_TYPES = new Set<string>([
   "REVOKE_SITE_PERMISSIONS",
   "PANEL_GET_TAB_CONTEXT_TEXT",
   "PANEL_REPLACE_TAB_TEXT",
+  "PANEL_REPAIR_TAB_TEXT",
   "PANEL_INSERT_TAB_TEXT",
 ]);
 
 if (api?.runtime?.onMessage) {
   api.runtime.onMessage.addListener((msg: RuntimeRequest, sender: any, sendResponse: (res: unknown) => void) => {
     if (!msg || typeof msg.type !== "string" || !HANDLED_BACKGROUND_TYPES.has(msg.type)) {
+      return false;
+    }
+    if (sender?.id !== api.runtime.id || (!CONTENT_SCRIPT_TYPES.has(msg.type) && !isExtensionPage(sender))) {
+      sendResponse({ ok: false, error: "Not allowed from this sender." });
       return false;
     }
     void handleMessage(msg, sender)

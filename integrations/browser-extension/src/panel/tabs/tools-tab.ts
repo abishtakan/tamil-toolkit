@@ -1,4 +1,5 @@
 import { getBrowserApi } from "../../shared/browser-api.js";
+import { escapeHtml } from "../../shared/html.js";
 import type { UiStrings } from "../../shared/i18n.js";
 import type { NumeralLocale, OfficialHolidayItem, SupportedCurrency } from "../../shared/messages.js";
 import { getPreferences, getSiteRules, originPatternFromUrl, updatePreferences } from "../../shared/storage.js";
@@ -40,14 +41,14 @@ export function mountToolsTab(container: HTMLElement, ctx: ToolsTabContext): {
             <option value="LKR">LKR (Rs.)</option>
           </select>
         </div>
-        <input type="text" id="tools-amount" value="${amount}" placeholder="2500" />
-        <div class="output-box" id="tools-num-out">${numeralResult}</div>
+        <input type="text" id="tools-amount" value="${escapeHtml(amount)}" placeholder="2500" />
+        <div class="output-box" id="tools-num-out">${escapeHtml(numeralResult)}</div>
       </div>
 
       <div class="card stack">
         <strong>${s.datesTitle}</strong>
-        <div class="output-box" style="min-height:auto;font-weight:600">${civilDateLabel || "\u2014"}</div>
-        <div class="muted">${sourceNote}</div>
+        <div class="output-box" style="min-height:auto;font-weight:600">${escapeHtml(civilDateLabel || "\u2014")}</div>
+        <div class="muted">${escapeHtml(sourceNote)}</div>
         ${
           supportedYear
             ? `<div class="holiday-list">
@@ -55,7 +56,7 @@ export function mountToolsTab(container: HTMLElement, ctx: ToolsTabContext): {
                   .slice(0, 12)
                   .map(
                     (h) =>
-                      `<div class="holiday-item"><span>${h.tamilName || h.name}</span><span class="muted">${h.date}</span></div>`
+                      `<div class="holiday-item"><span>${escapeHtml(h.tamilName || h.name)}</span><span class="muted">${escapeHtml(h.date)}</span></div>`
                   )
                   .join("")}
               </div>`

@@ -25,16 +25,18 @@ FoldingProfile = Literal["mayangoli", "grantha", "comprehensive"]
 
 class HyphenationPoint(TypedDict):
     letter_index: int
+    scalar_offset: int
     byte_offset: int
 
 class HyphenationResult(TypedDict):
-    word: str
-    syllables: list[str]
+    original: str
     hyphenated: str
+    segments: list[str]
+    points: list[HyphenationPoint]
 
 class WrapResult(TypedDict):
     lines: list[str]
-    wrapped: str
+    broken_words_count: int
 
 class EncodingCandidate(TypedDict):
     encoding: str
@@ -131,7 +133,7 @@ class VakyaBhujaantara(TypedDict):
     definition_id: str
     sun_rasi: int
     sun_rasi_progress_arcseconds: int
-    bracketing_endpoint_vinadi: tuple[int, int]
+    bracketing_endpoint_vinadi: list[int]
     bhujaantara_vinadi_tenths: int
 
 class CalendarProfileInfo(TypedDict):
@@ -203,6 +205,11 @@ class CalendarObservances(TypedDict):
 CalendarDisplayScript = Literal["tamil", "romanized"]
 CalendarDisplayDigits = Literal["latin", "tamil"]
 CalendarDisplayStyle = Literal["day_month_year", "weekday_day_month_year"]
+
+class GregorianDate(TypedDict):
+    year: int
+    month: int
+    day: int
 
 class TamilSolarDate(TypedDict):
     solar_year: int
@@ -343,11 +350,11 @@ def format_tamil_date(date: GregorianDate, context: CalendarContext | VakyaCivil
 def calendar_display_info(date: GregorianDate, context: CalendarContext | VakyaCivilContext, script: CalendarDisplayScript = ..., digits: CalendarDisplayDigits = ..., definition_id: str = ...) -> dict[str, Any]: ...
 def compare_calendar_profiles(thirukanitham_context: CalendarContext, vakya_context: VakyaCivilContext, *, date: GregorianDate | None = ..., instant_unix_seconds: int | None = ...) -> dict[str, Any]: ...
 def thiruvalluvar_year_info(date: GregorianDate, context: CalendarContext, convention_id: str = ...) -> dict[str, Any]: ...
-def hyphenate_word(word: str, delimiter: str = ..., left_min: int = ..., right_min: int = ...) -> HyphenationResult: ...
-def hyphenation_points(word: str, left_min: int = ..., right_min: int = ...) -> list[HyphenationPoint]: ...
-def hyphenate_text(text: str, delimiter: str = ..., left_min: int = ..., right_min: int = ...) -> str: ...
-def wrap_text(text: str, max_width: int, delimiter: str = ..., left_min: int = ..., right_min: int = ...) -> WrapResult: ...
-def process_docx(input_path: str, output_path: str, left_min: int = ..., right_min: int = ...) -> dict[str, Any]: ...
+def hyphenate_word(word: str, delimiter: str | None = ..., left_min: int | None = ..., right_min: int | None = ...) -> HyphenationResult: ...
+def hyphenation_points(word: str, left_min: int | None = ..., right_min: int | None = ...) -> list[HyphenationPoint]: ...
+def hyphenate_text(text: str, delimiter: str | None = ..., left_min: int | None = ..., right_min: int | None = ...) -> str: ...
+def wrap_text(text: str, max_width: int, delimiter: str | None = ..., left_min: int | None = ..., right_min: int | None = ...) -> WrapResult: ...
+def process_docx(input_path: str, output_path: str, left_min: int | None = ..., right_min: int | None = ...) -> dict[str, Any]: ...
 
 class Olippasai(TypedDict):
     text: str
@@ -631,6 +638,7 @@ class _LexiconPrefixSearchResultRequired(TypedDict):
 class LexiconPrefixSearchResult(_LexiconPrefixSearchResultRequired, total=False):
     next_cursor: str
     has_more: bool
+    truncated: bool
 
 class _LexiconFuzzySearchHitRequired(TypedDict):
     headword: str
@@ -642,12 +650,15 @@ class _LexiconFuzzySearchHitRequired(TypedDict):
 class LexiconFuzzySearchHit(_LexiconFuzzySearchHitRequired, total=False):
     preview_gloss: str
 
-class LexiconFuzzySearchResult(TypedDict):
+class _LexiconFuzzySearchResultRequired(TypedDict):
     query: str
     canonical_query: str
     max_distance: int
     searched_packs: list[str]
     hits: list[LexiconFuzzySearchHit]
+
+class LexiconFuzzySearchResult(_LexiconFuzzySearchResultRequired, total=False):
+    truncated: bool
 
 class LexiconLongestPrefixResult(TypedDict):
     query: str

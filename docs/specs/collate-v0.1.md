@@ -61,6 +61,8 @@ and is accessible via `sort_key_with_profile`, `compare_with_profile`,
 orthographic variations using `tamil-norm`'s search folding before generating collation keys.
 This allows fuzzy/error-tolerant search indexing without polluting canonical Agara sort keys.
 Profiles supported: `mayangoli`, `grantha`, and `comprehensive` (default).
+Canonically equivalent spellings give the same key. A ZWJ or ZWNJ after a letter does not stop that
+letter folding, and it stays in the folded text, so spellings with and without it have different keys.
 
 ## APIs and keys
 

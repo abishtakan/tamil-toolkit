@@ -78,3 +78,49 @@ fn test_full_reconstitution() {
     let reconstituted: String = syllables.iter().map(|s| s.text).collect();
     assert_eq!(reconstituted, sample);
 }
+
+/// Times `work` on an input and on 32 copies of its repeated part. Linear work takes about 32 times as long and
+/// quadratic work about 1,000 times, so a limit of 192 leaves a sixfold margin either way. The runs alternate and
+/// the quickest of each counts, so a pause on a busy machine cannot decide the result.
+fn assert_linear_growth(label: &str, small: &str, large: &str, work: impl Fn(&str)) {
+    let time = |text: &str| {
+        let start = std::time::Instant::now();
+        work(text);
+        start.elapsed()
+    };
+    let (mut base, mut grown) = (std::time::Duration::MAX, std::time::Duration::MAX);
+    for _ in 0..5 {
+        base = base.min(time(small));
+        grown = grown.min(time(large));
+    }
+    assert!(
+        grown < base * 192,
+        "{label}: 32x the input took {grown:?} against {base:?}"
+    );
+}
+
+#[test]
+fn consonant_runs_without_a_vowel_grow_linearly_with_input() {
+    let small = "\u{0B95}\u{0BCD}".repeat(400);
+    assert_linear_growth("consonant run", &small, &small.repeat(32), |text| {
+        assert!(get_olippasai(text).all(|unit| unit.letter_count() == 1));
+    });
+}
+
+#[test]
+fn orphan_consonants_stay_single_units_and_do_not_affect_the_next_word() {
+    // க்ச் கா: two consonants with no vowel, then an ordinary syllable.
+    let text = "\u{0B95}\u{0BCD}\u{0B9A}\u{0BCD} \u{0BB8}\u{0BCD}\u{0B95}\u{0BBE}";
+    let units: Vec<_> = get_olippasai(text)
+        .map(|unit| (unit.text, unit.start_letter_idx, unit.end_letter_idx))
+        .collect();
+    assert_eq!(
+        units,
+        [
+            ("\u{0B95}\u{0BCD}", 0, 1),
+            ("\u{0B9A}\u{0BCD}", 1, 2),
+            (" ", 2, 3),
+            ("\u{0BB8}\u{0BCD}\u{0B95}\u{0BBE}", 3, 5),
+        ]
+    );
+}

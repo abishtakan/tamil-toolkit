@@ -3230,3 +3230,158 @@ fn compact_interned_scales_to_2000_entries_under_1mb_and_caches_metadata() {
     assert_eq!(resp.entries[0].entry_id, "ent_001234");
     assert_eq!(resp.entries[0].senses.len(), 3);
 }
+
+/// One minimal V1 entry whose region lists `region_codes`.
+fn minimal_v1_entry(
+    ordinal: usize,
+    headword: &str,
+    region_codes: Vec<String>,
+) -> build_lexicon::CompiledEntryOut {
+    let register = build_lexicon::CompiledLabelFieldOut {
+        availability: "unknown".to_owned(),
+        value: None,
+        convention: None,
+        provenance: vec![],
+    };
+    let scope = |codes| build_lexicon::CompiledScopeOut {
+        state: "attested".to_owned(),
+        codes,
+        provenance: vec![],
+    };
+    build_lexicon::CompiledEntryOut {
+        entry_id: format!("ent_{ordinal:06}"),
+        revision: "r1".to_owned(),
+        headword: headword.to_owned(),
+        language_id: "tam".to_owned(),
+        part_of_speech: register.clone(),
+        forms: vec![],
+        senses: vec![build_lexicon::CompiledSenseOut {
+            sense_id: format!("sen_{ordinal:06}"),
+            display_order: 1,
+            parent_sense_id: None,
+            components: vec![],
+            examples: vec![],
+            relations: vec![],
+            region: scope(vec!["IN-TN".to_owned()]),
+            register: register.clone(),
+            annotations: vec![],
+            provenance: vec![],
+        }],
+        region: scope(region_codes),
+        register,
+        annotations: vec![],
+        provenance: vec![],
+    }
+}
+
+fn mount_v1(bytes: Vec<u8>) -> tamil_toolkit::lexicon::PackRegistry {
+    let mut registry = tamil_toolkit::lexicon::PackRegistry::new();
+    registry.load_pack_bytes(bytes).expect("mount V1 pack");
+    registry
+}
+
+#[test]
+fn v1_pack_rights_come_from_its_source_notices() {
+    use tamil_toolkit::lexicon::{LexiconStore, PackTier, QueryScope};
+    const OPEN: &str = "CC-BY-SA-4.0 (attribution & ShareAlike required)";
+    for (bases, tier, rights) in [
+        (vec![OPEN], PackTier::VerifiedOpen, "CC-BY-SA-4.0"),
+        (vec![OPEN, OPEN], PackTier::VerifiedOpen, "CC-BY-SA-4.0"),
+        (vec!["proprietary"], PackTier::LocalHistorical, "unresolved"),
+        (
+            vec![OPEN, "proprietary"],
+            PackTier::LocalHistorical,
+            "unresolved",
+        ),
+        (
+            vec!["not CC-BY-SA-4.0"],
+            PackTier::LocalHistorical,
+            "unresolved",
+        ),
+        (vec![], PackTier::LocalHistorical, "unresolved"),
+    ] {
+        let mut meta = synthetic_meta_base(BTreeMap::new(), 1, 1);
+        meta.sources = bases
+            .iter()
+            .enumerate()
+            .map(|(i, basis)| build_lexicon::CompiledSourceNoticeOut {
+                source_id: format!("src_{i}"),
+                label: "l".to_owned(),
+                url: None,
+                reuse_basis: (*basis).to_owned(),
+                attribution_text: "a".to_owned(),
+                attribution_reference: "r".to_owned(),
+            })
+            .collect();
+        let registry = mount_v1(
+            build_lexicon::build_tlpack_binary(&meta, &[minimal_v1_entry(0, NANRI, vec![])])
+                .unwrap(),
+        );
+        let summary = &registry.list_packs()[0];
+        assert_eq!(summary.pack_tier, tier, "{bases:?}");
+        assert_eq!(summary.rights_status, rights, "{bases:?}");
+        let found = registry
+            .lookup_compact(NANRI, &QueryScope::default())
+            .unwrap();
+        assert_eq!(found.entries[0].pack_tier, tier, "{bases:?}");
+        assert_eq!(found.entries[0].entry.rights_status, rights, "{bases:?}");
+    }
+}
+
+#[test]
+fn v1_entry_repeating_one_pooled_string_hits_the_decoding_limit() {
+    use tamil_toolkit::lexicon::{LexiconStore, QueryScope};
+    // 1,000 references to one 50 KB string: about 52 KB on disk, 50 MB decoded.
+    let bytes = build_lexicon::build_tlpack_binary(
+        &synthetic_meta_base(BTreeMap::new(), 1, 1),
+        &[minimal_v1_entry(0, NANRI, vec!["R".repeat(50_000); 1_000])],
+    )
+    .unwrap();
+    assert!(bytes.len() < 60_000);
+    let error = mount_v1(bytes)
+        .lookup_compact(NANRI, &QueryScope::default())
+        .unwrap_err();
+    assert!(error.contains("decoding limit"), "{error}");
+}
+
+#[test]
+fn v1_pack_with_an_invalid_fst_is_rejected_at_load() {
+    let mut bytes = build_lexicon::build_tlpack_binary(
+        &synthetic_meta_base(BTreeMap::new(), 1, 1),
+        &[minimal_v1_entry(0, NANRI, vec![])],
+    )
+    .unwrap();
+    let fst_end = usize::try_from(read_u64_le(&bytes, 48).unwrap()).unwrap();
+    bytes[fst_end - 12..fst_end - 4].copy_from_slice(&0x7FFF_FFFFu64.to_le_bytes());
+    recompute_tlpack_checksum(&mut bytes);
+    assert!(CompiledPackView::parse(&bytes).is_err());
+}
+
+#[test]
+fn v1_queries_do_not_revalidate_the_pack() {
+    use tamil_toolkit::lexicon::{LexiconStore, QueryScope};
+    let entries: Vec<_> = (0..5_000)
+        .map(|i| minimal_v1_entry(i, &format!("{NANRI}{i:05}"), vec![]))
+        .collect();
+    let bytes = build_lexicon::build_tlpack_binary(
+        &synthetic_meta_base(BTreeMap::new(), 5_000, 5_000),
+        &entries,
+    )
+    .unwrap();
+    let registry = mount_v1(bytes.clone());
+
+    let started = std::time::Instant::now();
+    for _ in 0..20 {
+        CompiledPackView::parse(&bytes).unwrap();
+    }
+    let twenty_validations = started.elapsed();
+    let started = std::time::Instant::now();
+    for i in 0..200 {
+        assert!(registry.contains_word(&format!("{NANRI}{i:05}"), &QueryScope::default()));
+    }
+    let two_hundred_queries = started.elapsed();
+    assert!(
+        two_hundred_queries < twenty_validations,
+        "{two_hundred_queries:?} for 200 queries, {twenty_validations:?} for 20 validations"
+    );
+}

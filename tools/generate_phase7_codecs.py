@@ -229,6 +229,7 @@ def generate_braille_golden():
     vowels = {v["independent"]: v["cell"] for v in data["vowels"]}
     dep_vowels = {v["dependent"]: v["cell"] for v in data["vowels"] if v["dependent"]}
     cons = {c["unicode"]: c["cell"] for c in data["consonants"]}
+    separator = vowels["\u0b85"]
 
     def enc(text: str) -> str:
         s = unicodedata.normalize("NFC", text)
@@ -244,6 +245,8 @@ def generate_braille_golden():
                 if i < len(s) and s[i] in dep_vowels:
                     out.append(dep_vowels[s[i]])
                     i += 1
+                elif i < len(s) and s[i] in vowels:
+                    out.append(separator)
             elif s[i] in cons:
                 c = cons[s[i]]
                 i += 1
@@ -253,6 +256,8 @@ def generate_braille_golden():
                 elif i < len(s) and s[i] in dep_vowels:
                     out.append(c + dep_vowels[s[i]])
                     i += 1
+                elif i < len(s) and s[i] in vowels:
+                    out.append(c + separator)
                 else:
                     out.append(c)
             elif s[i] in vowels:
@@ -313,6 +318,26 @@ def generate_braille_golden():
         b = enc(phrase)
         lines.append(row(f"codec_braille_phrase_{tag}_enc", "unicode_to_braille", {"text": phrase}, b, src, ["braille", "phrase", "encode"]))
         lines.append(row(f"codec_braille_phrase_{tag}_dec", "braille_to_unicode", {"text": b}, phrase, src, ["braille", "phrase", "decode"]))
+
+    # Hiatus: dot 1 separates a consonant from a following vowel letter.
+    hiatus_src = (
+        "NIEPVD/DEPwD Standard Bharati Braille Codes (2025-01-04) rules 20, 22, 24; "
+        "NIEPVD Bharati Braille 2.1 draft, Tamil rule 2; docs/specs/codec-braille.md"
+    )
+    # The NIEPVD worked example is pinned literally, not derived from enc().
+    assert enc("\u0b95\u0b88") == "\u2805\u2801\u2814"
+    hiatus = [(f"ka_{idx:02}", "\u0b95" + v["independent"]) for idx, v in enumerate(data["vowels"])]
+    hiatus += [
+        ("word", "\u0bae\u0b87\u0b95\u0bbe"),
+        ("ksha", "\u0b95\u0bcd\u0bb7\u0b87"),
+        ("a_then_vowel", "\u0b95\u0b85\u0b87"),
+        ("after_mei", "\u0b95\u0bcd\u0b87"),
+        ("after_sign", "\u0ba4\u0bc2\u0b89\u0bae\u0bcd"),
+    ]
+    for tag, sample in hiatus:
+        b = enc(sample)
+        lines.append(row(f"codec_braille_hiatus_{tag}_enc", "unicode_to_braille", {"text": sample}, b, hiatus_src, ["braille", "hiatus", "encode"]))
+        lines.append(row(f"codec_braille_hiatus_{tag}_dec", "braille_to_unicode", {"text": b}, sample, hiatus_src, ["braille", "hiatus", "decode"]))
 
     # NFD equivalence, preserve, and strict errors
     lines.extend(

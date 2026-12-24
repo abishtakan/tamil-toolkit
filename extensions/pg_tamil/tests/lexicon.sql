@@ -33,6 +33,25 @@ BEGIN
         RAISE EXCEPTION 'English cursor did not advance';
     END IF;
 
+    -- The documented defaults must work without naming every argument.
+    IF tamil_define(chr(2949)) <> tamil_define(chr(2949), false) OR
+       tamil_lexicon_search(chr(2949)) <> tamil_lexicon_search(chr(2949), 25, false) OR
+       tamil_lexicon_search(chr(2949), 1) <> tamil_lexicon_search(chr(2949), 1, false) OR
+       tamil_lexicon_search_english('water') <> tamil_lexicon_search_english('water', 25) THEN
+        RAISE EXCEPTION 'A short call differs from its documented defaults';
+    END IF;
+    IF (SELECT pronargdefaults FROM pg_proc
+        WHERE oid = 'tamil_lexicon_init(text, text)'::regprocedure) <> 2 THEN
+        RAISE EXCEPTION 'tamil_lexicon_init lacks its documented defaults';
+    END IF;
+
+    IF has_function_privilege('public', 'tamil_lexicon_init(text, text)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'Any role can make the server read a path';
+    END IF;
+    IF NOT has_function_privilege('public', 'tamil_define(text, boolean)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'Lookups must stay available to every role';
+    END IF;
+
     BEGIN
         PERFORM tamil_lexicon_init('/__pg_tamil_missing_regression_test_directory__', 'open-lite');
     EXCEPTION WHEN OTHERS THEN

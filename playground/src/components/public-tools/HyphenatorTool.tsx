@@ -9,6 +9,7 @@ import {
   HyphenationOptions,
   isEngineReady,
 } from "../../lib/engine";
+import { escapeHtml } from "../../lib/utils";
 import { ToolHeader } from "../common/ToolHeader";
 import { Card } from "../ui/card";
 import { Badge } from "../ui/badge";
@@ -164,11 +165,6 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
     };
   }, [wordInput, currentOptions, ready]);
 
-  const textHyphenatedHtml = useMemo(() => {
-    if (!ready || !textInput) return textInput;
-    return hyphenateText(textInput, { ...currentOptions, delimiter: "&shy;" });
-  }, [textInput, currentOptions, ready]);
-
   const textHyphenatedUnicode = useMemo(() => {
     if (!ready || !textInput) return textInput;
     return hyphenateText(textInput, { ...currentOptions, delimiter: "\u00AD" });
@@ -178,6 +174,12 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
     if (!ready || !textInput) return textInput;
     return hyphenateText(textInput, { ...currentOptions, delimiter: "\u200B" });
   }, [textInput, currentOptions, ready]);
+
+  // HTML source for the clipboard only; the page itself renders plain text.
+  const textHyphenatedHtml = useMemo(
+    () => escapeHtml(textHyphenatedUnicode).split("\u00AD").join("&shy;"),
+    [textHyphenatedUnicode]
+  );
 
   const wrappedResult = useMemo(() => {
     if (!ready || !textInput) return { lines: [], overflow_count: 0 };
@@ -220,6 +222,7 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
         ] as const
       ).map((tab) => (
         <button
+          aria-pressed={activeTab === tab.id}
           key={tab.id}
           type="button"
           onClick={() => setActiveTab(tab.id)}
@@ -274,6 +277,7 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
                 </span>
                 {sampleWords.map((word) => (
                   <button
+                    aria-pressed={wordInput.trim() === word}
                     key={word}
                     type="button"
                     onClick={() => setWordInput(word)}
@@ -322,6 +326,7 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
                     </span>
                   </div>
                   <input
+                    aria-label={t.tools.hyphenator.leftMarginLabel}
                     type="range"
                     min="1"
                     max="5"
@@ -341,6 +346,7 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
                     </span>
                   </div>
                   <input
+                    aria-label={t.tools.hyphenator.rightMarginLabel}
                     type="range"
                     min="1"
                     max="5"
@@ -363,12 +369,13 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
                       { val: "\u200B", label: "none" },
                     ].map((item) => (
                       <button
+                        aria-pressed={delimiter === item.val}
                         key={item.label}
                         type="button"
                         onClick={() => setDelimiter(item.val)}
                         className={`py-1.5 rounded-lg text-xs font-mono-tamil font-medium border text-center transition-colors cursor-pointer ${
                           delimiter === item.val
-                            ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-bold"
+                            ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-bold"
                             : "bg-[var(--bg-surface)] border-[var(--border-line)] text-[var(--color-mai)] hover:border-[var(--color-semman)]"
                         }`}
                       >
@@ -530,6 +537,7 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
             </div>
 
             <textarea
+              aria-label={t.tools.hyphenator.textInputLabel}
               rows={4}
               value={textInput}
               onChange={(e) => setTextInput(e.target.value)}
@@ -559,7 +567,7 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
                   size="sm"
                 />
                 <CopyButton
-                  html={`<p>${textHyphenatedZwsp.split("\u200B").join("<wbr>")}</p>`}
+                  html={`<p>${escapeHtml(textHyphenatedZwsp).split("\u200B").join("<wbr>")}</p>`}
                   text={textHyphenatedZwsp}
                   label={t.tools.hyphenator.copyNoHyphenButton}
                   variant="outline"
@@ -599,7 +607,7 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
             <div className="p-4 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-line)] font-tamil text-sm sm:text-base leading-loose text-[var(--color-mai)]">
               {showSoftHyphens ? (
                 <span>
-                  {textHyphenatedHtml.split("&shy;").map((part, i, arr) => (
+                  {textHyphenatedUnicode.split("\u00AD").map((part, i, arr) => (
                     <span key={i}>
                       {part}
                       {i < arr.length - 1 && (
@@ -614,10 +622,9 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
                   ))}
                 </span>
               ) : (
-                <div
-                  className="hyphens-auto break-words leading-relaxed"
-                  dangerouslySetInnerHTML={{ __html: textHyphenatedHtml }}
-                />
+                <div className="hyphens-auto break-words leading-relaxed">
+                  {textHyphenatedUnicode}
+                </div>
               )}
             </div>
           </Card>
@@ -639,6 +646,7 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
                   </span>
                 </div>
                 <input
+                  aria-label={t.tools.hyphenator.columnWidthLabel}
                   type="range"
                   min="8"
                   max="35"
@@ -764,7 +772,7 @@ export function HyphenatorTool({ engineReady }: HyphenatorToolProps) {
             <a
               href="/downloads/tamil-hyphenation.oxt"
               download="tamil-hyphenation.oxt"
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[var(--color-semman)] text-[#faf7f2] hover:bg-[var(--color-semman-hover)] transition-colors"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[var(--color-semman-fill)] text-[#faf7f2] hover:bg-[var(--color-semman-fill-hover)] transition-colors"
             >
               <Download className="w-4 h-4" />
               {t.tools.hyphenator.downloadOxtButton}

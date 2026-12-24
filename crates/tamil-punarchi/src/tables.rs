@@ -109,6 +109,14 @@ pub fn oblique_forms(class_id: &str, stem: &str) -> Option<&'static [&'static st
     })
 }
 
+/// Check whether a pair-restricted closed class attests `second` after `first`.
+///
+/// Such classes list the attested second words of each stem in `oblique_map`.
+pub(crate) fn is_attested_pair(class_id: &str, first: &str, second: &str) -> bool {
+    in_closed_class(class_id, first)
+        && oblique_forms(class_id, first).is_some_and(|seconds| seconds.contains(&second))
+}
+
 /// Look up an overt case suffix definition by NFC Tamil form (e.g., `ஐ`, `ஆல்`, `கு`, `இன்`, `அது`, `கண்`).
 #[inline]
 pub fn case_suffix_info(form: &str) -> Option<&'static CaseSuffixDef> {

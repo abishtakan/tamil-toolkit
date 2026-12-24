@@ -1,0 +1,125 @@
+# Tamil word-structure rules that decide whether text decoded from a legacy profile is Tamil.
+# They only judge a decoding; they never change text. See docs/specs/003-codec-detection.md.
+profile = "tamil-word-structure-v1"
+source = "Nannūl 102, 106 and 110-118 (Project Madurai Etext 147, 1926 Vavilla edition; classical text, public domain); junction pairs observed in the project lexicon"
+source_url = "https://www.projectmadurai.org/pm_etexts/utf8/pmuni0147.html"
+source_sha256 = "b970b4ee13b4b4e96dfd641b1e37d1c87bdfdc0b83fce1fcb24c664841671955"
+
+# Consonants that begin no word. Nannūl 102 lists the ten that may (க ச த ந ப ம வ ய ஞ ங).
+# Of the other eight, ட ர ல are left out here because loans use them (டாக்டர், ரயில், லாரி).
+# Nannūl 106 allows ங only in the bound form ஙனம், so it is listed.
+never_initial = "ஙணழளறன"
+
+# Which consonant may follow `first` + pulli inside a word.
+#   sutra    - pairs the cited Nannūl sutras state. Only these carry that authority.
+#   junction - pairs this project added because its lexicon attests them where the parts of
+#              a compound meet, or in a loan: அகிம்சை, இரண்டாம்நிலை, அஞ்சல்தலை, அயல்நாட்டு,
+#              அனல்முறை, ஆயுள்தண்டனை, உள்நாட்டு, ஆள்மாறாட்டம், ஊன்தொழிற்சாலை, உடன்நிகழ்.
+#              No sutra is claimed for them.
+[[clusters]]
+first = "க"
+sutras = [110, 118]
+sutra = "க"
+junction = ""
+
+[[clusters]]
+first = "ங"
+sutras = [111, 118]
+sutra = "கங"
+junction = ""
+
+[[clusters]]
+first = "ச"
+sutras = [110, 118]
+sutra = "ச"
+junction = ""
+
+[[clusters]]
+first = "ஞ"
+sutras = [112, 118]
+sutra = "சயஞ"
+junction = ""
+
+[[clusters]]
+first = "ட"
+sutras = [113, 118]
+sutra = "கசபட"
+junction = ""
+
+[[clusters]]
+first = "ண"
+sutras = [114, 118]
+sutra = "டகசஞபமயவண"
+junction = ""
+
+[[clusters]]
+first = "த"
+sutras = [110, 118]
+sutra = "த"
+junction = ""
+
+[[clusters]]
+first = "ந"
+sutras = [112, 118]
+sutra = "தயந"
+junction = ""
+
+[[clusters]]
+first = "ப"
+sutras = [110, 118]
+sutra = "ப"
+junction = ""
+
+[[clusters]]
+first = "ம"
+sutras = [115, 118]
+sutra = "பயவம"
+junction = "கசதந"
+
+[[clusters]]
+first = "ய"
+sutras = [102, 116, 118]
+sutra = "கசதநபமவயஞங"
+junction = ""
+
+[[clusters]]
+first = "ர"
+sutras = [102, 116]
+sutra = "கசதநபமவயஞங"
+junction = ""
+
+[[clusters]]
+first = "ல"
+sutras = [117, 118]
+sutra = "கசபவயல"
+junction = "தநம"
+
+[[clusters]]
+first = "வ"
+sutras = [111, 118]
+sutra = "யவ"
+junction = ""
+
+[[clusters]]
+first = "ழ"
+sutras = [102, 116]
+sutra = "கசதநபமவயஞங"
+junction = ""
+
+[[clusters]]
+first = "ள"
+sutras = [117, 118]
+sutra = "கசபவயள"
+junction = "தநம"
+
+[[clusters]]
+first = "ற"
+sutras = [113, 118]
+sutra = "கசபற"
+junction = ""
+
+[[clusters]]
+first = "ன"
+sutras = [114, 118]
+sutra = "றகசஞபமயவன"
+junction = "தந"

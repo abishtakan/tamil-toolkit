@@ -42,11 +42,11 @@ Sort Tamil strings in mobile apps according to traditional dictionary ordering (
 import 'package:tamil_toolkit/tamil_toolkit.dart';
 
 void main() {
-  final toolkit = TamilToolkit('/path/to/libtamil_cabi.so');
+  final toolkit = TamilToolkit('/path/to/libtamil_toolkit_ffi.so');
 
   // Compare two Tamil strings
   final result = toolkit.compare('அம்மா', 'அப்பா');
-  print(result); // -1 (அம்மா precedes அப்பா)
+  print(result); // 1 (அம்மா follows அப்பா)
 
   // Sort word list
   final words = ['ஆடு', 'அம்மா', 'இலை', 'ஈட்டி'];

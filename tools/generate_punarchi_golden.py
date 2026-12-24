@@ -64,7 +64,7 @@ TAMIL_COMBINING_MARKS = frozenset(
 
 
 def tamil_written_units(text: str) -> list[str]:
-    """Split an NFC string into Tamil written units matching `tamil_core::Letters`."""
+    """Split a string into Tamil written units matching `tamil_core::Letters`."""
     units: list[str] = []
     i = 0
     n = len(text)
@@ -97,7 +97,7 @@ def tamil_written_units(text: str) -> list[str]:
 
 
 def written_unit_boundaries(surface: str) -> dict[int, int]:
-    """Map written-unit index -> UTF-8 byte offset for an NFC surface string."""
+    """Map written-unit index -> UTF-8 byte offset in `surface` as submitted."""
     units = tamil_written_units(surface)
     offsets: dict[int, int] = {0: 0}
     byte_pos = 0
@@ -266,9 +266,7 @@ def validate_punarchi_file(path: Path = OUTPUT) -> list[str]:
 
         # Verify split_byte / split_unit coordinates programmatically on split vectors.
         if op == "punarchi_split_candidates" and "expected" in row:
-            surface = row["input"]["surface"]
-            nfc_surface = unicodedata.normalize("NFC", surface)
-            offsets = written_unit_boundaries(nfc_surface)
+            offsets = written_unit_boundaries(row["input"]["surface"])
             max_unit = len(offsets) - 1
             for cand_idx, cand in enumerate(row["expected"]):
                 sb = cand.get("split_byte")

@@ -42,7 +42,9 @@ import {
 } from "./lib/tamil-engine.js";
 import {
   TargetScope,
+  describeResult,
   getCanvasMayangoliCandidates,
+  readAutoInspectTarget,
   insertAtCursor,
   isWordHost,
   readTargetText,
@@ -68,6 +70,11 @@ function setStatus(message: string, kind: "info" | "success" | "error" = "info")
   const bar = $("status-bar");
   bar.className = `status-bar status-${kind}`;
   bar.textContent = message;
+}
+
+function reportResult(message: string, summary: { rangesFailed: number }): void {
+  const result = describeResult(message, summary);
+  setStatus(result.message, result.kind);
 }
 
 function setBusy(busy: boolean): void {
@@ -414,9 +421,9 @@ function wireTypeTab(): () => void {
       }
       const layout = getLayout();
       const summary = await runKeyboardToUnicode("paragraph", layout, fontSelect.value);
-      setStatus(
+      reportResult(
         `Converted active paragraph (${KEYBOARD_LAYOUT_META[layout].label} → Unicode, ${summary.rangesModified} updated).`,
-        summary.rangesFailed > 0 ? "error" : "success"
+        summary
       );
     });
   });
@@ -433,9 +440,9 @@ function wireTypeTab(): () => void {
         setStatus("Select text in Word first (or click Convert Paragraph).", "info");
         return;
       }
-      setStatus(
+      reportResult(
         `Converted selection (${KEYBOARD_LAYOUT_META[layout].label} → Unicode, ${summary.rangesModified} updated).`,
-        summary.rangesFailed > 0 ? "error" : "success"
+        summary
       );
     });
   });
@@ -889,11 +896,7 @@ function wirePrepareTab(): (quiet?: boolean) => Promise<void> {
         setStatus(`No text found in ${scope}.`, "info");
         return;
       }
-      const failedSuffix = summary.rangesFailed > 0 ? `, ${summary.rangesFailed} skipped` : "";
-      setStatus(
-        `Done: ${summary.rangesModified}/${summary.rangesProcessed} updated${failedSuffix}.`,
-        summary.rangesFailed > 0 ? "error" : "success"
-      );
+      reportResult(`Done: ${summary.rangesModified}/${summary.rangesProcessed} updated.`, summary);
     });
   });
 
@@ -908,10 +911,7 @@ function wirePrepareTab(): (quiet?: boolean) => Promise<void> {
       }
       if (!isWordHost()) return;
       const res = await runTamilFindAndReplace(getPrepareScope(), query, replacement, fuzzy);
-      setStatus(
-        `Replaced ${res.totalReplacements} match(es) across ${res.paragraphsUpdated} paragraph(s).`,
-        res.rangesFailed > 0 ? "error" : "success"
-      );
+      reportResult(`Replaced ${res.totalReplacements} match(es) across ${res.paragraphsUpdated} paragraph(s).`, res);
     });
   });
 
@@ -957,7 +957,7 @@ function wirePrepareTab(): (quiet?: boolean) => Promise<void> {
       if (!isWordHost()) return;
       const { leftMin, rightMin } = getMargins();
       const s = await runHyphenation("selection", { leftMin, rightMin, useNativeSoftHyphen: true, toggle: false });
-      setStatus(`Soft-hyphenated ${s.rangesModified}/${s.rangesProcessed} range(s).`, "success");
+      reportResult(`Soft-hyphenated ${s.rangesModified}/${s.rangesProcessed} range(s).`, s);
     });
   });
 
@@ -970,7 +970,7 @@ function wirePrepareTab(): (quiet?: boolean) => Promise<void> {
         { leftMin, rightMin, useNativeSoftHyphen: true, toggle: false },
         (p) => setStatus(`Hyphenating ${p.processed}/${p.total}...`, "info")
       );
-      setStatus(`Soft-hyphenated ${s.rangesModified}/${s.rangesProcessed} paragraph(s).`, "success");
+      reportResult(`Soft-hyphenated ${s.rangesModified}/${s.rangesProcessed} paragraph(s).`, s);
     });
   });
 
@@ -983,7 +983,7 @@ function wirePrepareTab(): (quiet?: boolean) => Promise<void> {
         { leftMin, rightMin, useNativeSoftHyphen: false, toggle: false },
         (p) => setStatus(`Wrapping ${p.processed}/${p.total}...`, "info")
       );
-      setStatus(`Applied invisible wrap to ${s.rangesModified} paragraph(s) (no '-').`, "success");
+      reportResult(`Applied invisible wrap to ${s.rangesModified} paragraph(s) (no '-').`, s);
     });
   });
 
@@ -993,7 +993,7 @@ function wirePrepareTab(): (quiet?: boolean) => Promise<void> {
       const s = await runRemoveHyphens("document", (p) =>
         setStatus(`Cleaning ${p.processed}/${p.total}...`, "info")
       );
-      setStatus(`Removed hyphens from ${s.rangesModified} paragraph(s).`, "success");
+      reportResult(`Removed Tamil word breaks from ${s.rangesModified} paragraph(s).`, s);
     });
   });
 
@@ -1004,7 +1004,7 @@ function wirePrepareTab(): (quiet?: boolean) => Promise<void> {
       const s = await runUnicodeToLegacy(getPrepareScope(), target, (p) =>
         setStatus(`Encoding ${p.processed}/${p.total}...`, "info")
       );
-      setStatus(`Encoded ${s.rangesModified} range(s) to ${target.toUpperCase()}.`, "success");
+      reportResult(`Encoded ${s.rangesModified} range(s) to ${target.toUpperCase()}.`, s);
     });
   });
 
@@ -1024,7 +1024,9 @@ function wirePrepareTab(): (quiet?: boolean) => Promise<void> {
       ? "Preview"
       : scope === "selection"
         ? "Selection"
-        : "Document";
+        : scope === "paragraph"
+          ? "Paragraph"
+          : "Document";
     $("inspect-results").innerHTML = `
       <div class="stat-grid">
         <div class="stat-card"><span>Words</span><strong>${report.word_count}</strong></div>
@@ -1055,12 +1057,8 @@ function wirePrepareTab(): (quiet?: boolean) => Promise<void> {
         await runInspect("document", quiet);
         return;
       }
-      const sel = await readTargetText("selection");
-      if (sel.trim().length > 0) {
-        await runInspect("selection", quiet, sel);
-      } else {
-        await runInspect("document", quiet);
-      }
+      const target = await readAutoInspectTarget();
+      await runInspect(target.scope, quiet, target.text);
     } catch {
       // Ignore transient Word read errors during auto-inspect
     }

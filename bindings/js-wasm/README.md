@@ -223,7 +223,7 @@ const text = tamil.execute({ op: "lt_tm_codes_to_unicode", input: { codes } });
 - [Tokenizer contract](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/specs/tokenize-v0.1.md)
 - [Collation contract](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/specs/collate-v0.1.md)
 - [Numerals, fractions, and dates](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/specs/numerals-v0.2.md)
-- [Codec contract and alpha 3 limits](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/releases/v0.4.0.md#compatibility-and-scope)
+- [Codec scope and limits](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/releases/v0.4.0.md#compatibility-and-scope)
 - [LT-TM CID profile contract](https://github.com/abishtakan/tamil-toolkit/blob/master/docs/specs/codec-lt-tm.md)
 - [Third-party notices](https://github.com/abishtakan/tamil-toolkit/blob/master/THIRD_PARTY_NOTICES.md)
 

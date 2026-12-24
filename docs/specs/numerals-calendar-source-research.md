@@ -23,14 +23,10 @@ fields or activates calendar fixtures.
   <https://github.com/unicode-org/cldr/blob/release-49/common/main/ta.xml>.
   The retained file digest is
   `69ca3f6a2792ed1ce1cc01a708462ae30d5fc25e25e026b73c1fa3b1fb63c626`.
-  The Latin transliterations are the seven entries in the “Transliteration”
-  column of Vidya Mohan and Rajiv Ranjan, *Basic Tamil* (2024), chapter 6.1,
-  <https://openbooks.lib.msu.edu/basictamil/chapter/chapter-6-1/>; the fetched
-  HTML digest is
-  `d8dfe164fa37b207813346e866f52b2cea467889205cc9cd069aa7135e91bff1`.
-  The textbook identifies this material as CC BY-NC 4.0. The noncommercial
-  term and attribution are retained in the generated third-party notice; no
-  textbook images or surrounding prose are included.
+  The Latin transliterations are derived from those CLDR names with this
+  project's phonetic-v1 `to_latin` scheme. Release 0.4.0 and earlier used the
+  transliterations of *Basic Tamil* (2024), chapter 6.1, which are CC BY-NC 4.0;
+  they are no longer used.
 - Tamil Virtual Academy's 60 numbered year names are indexed by position and
   cross-checked against the CICT three-page cycle table and the independently
   source-pinned 1889 romanized sequence. The source's 60th entry is printed

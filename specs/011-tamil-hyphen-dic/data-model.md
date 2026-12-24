@@ -28,9 +28,9 @@ Represents the configuration and license preamble of a `.dic` file.
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `encoding` | `String` | `"UTF-8"` | Character encoding of the dictionary |
-| `left_hyphen_min` | `usize` | `2` | Minimum scalar characters before first break |
-| `right_hyphen_min` | `usize` | `2` | Minimum scalar characters after last break |
-| `license_notice` | `String` | MIT / LGPL / GPL | Upstream-compatible tri-license header |
+| `left_hyphen_min` | `usize` | `3` | Minimum scalar characters before first break |
+| `right_hyphen_min` | `usize` | `3` | Minimum scalar characters after last break |
+| `license_notice` | `String` | Apache-2.0, with the SMC MIT notice | Licence of the patterns and of the SMC set they revise |
 
 ---
 

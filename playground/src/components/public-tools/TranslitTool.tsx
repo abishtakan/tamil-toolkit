@@ -204,13 +204,14 @@ export function TranslitTool({ engineReady }: TranslitToolProps) {
             const isActive = s.id === activeScheme.id;
             return (
               <button
+                aria-pressed={isActive}
                 key={s.id}
                 type="button"
                 onClick={() => handleSelectScheme(s)}
                 data-active={isActive}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors select-none border min-h-[36px] cursor-pointer ${
                   isActive
-                    ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
+                    ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
                     : "bg-[var(--bg-surface)] text-[var(--color-mai)] border-[var(--border-line)] hover:border-[var(--color-semman)]"
                 }`}
               >
@@ -254,6 +255,7 @@ export function TranslitTool({ engineReady }: TranslitToolProps) {
             )}
           </div>
           <textarea
+            aria-label={t.tools.translit.inputPlaceholder}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={t.tools.translit.inputPlaceholder}
@@ -280,6 +282,7 @@ export function TranslitTool({ engineReady }: TranslitToolProps) {
             )}
           </div>
           <textarea
+            aria-label={t.tools.translit.outputPlaceholder}
             readOnly
             value={result.output}
             placeholder={t.tools.translit.outputPlaceholder}

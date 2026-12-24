@@ -13,6 +13,19 @@ function getWorker(): Worker {
   return workerInstance;
 }
 
+/** A worker that raised an error cannot be trusted to answer; replace it. */
+function discardWorker(worker: Worker): void {
+  worker.terminate();
+  if (workerInstance === worker) workerInstance = null;
+}
+
+export class BatchConvertError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+    this.name = "BatchConvertError";
+  }
+}
+
 export interface BatchConvertResult {
   jobId: string;
   detectedCodec: string;
@@ -22,12 +35,17 @@ export interface BatchConvertResult {
 
 export function runBatchConvert(
   jobId: string,
-  text: string,
+  bytes: ArrayBuffer,
   targetCodec: string = "auto",
   onProgress?: (percent: number) => void
 ): Promise<BatchConvertResult> {
   return new Promise((resolve, reject) => {
     const worker = getWorker();
+
+    const cleanup = () => {
+      worker.removeEventListener("message", handler);
+      worker.removeEventListener("error", handleError);
+    };
 
     const handler = (e: MessageEvent) => {
       const data = e.data;
@@ -36,7 +54,7 @@ export function runBatchConvert(
       if (data.type === "BATCH_PROGRESS") {
         onProgress?.(data.percent);
       } else if (data.type === "BATCH_COMPLETE") {
-        worker.removeEventListener("message", handler);
+        cleanup();
         resolve({
           jobId: data.jobId,
           detectedCodec: data.detectedCodec,
@@ -44,18 +62,23 @@ export function runBatchConvert(
           durationMs: data.durationMs
         });
       } else if (data.type === "BATCH_ERROR") {
-        worker.removeEventListener("message", handler);
-        reject(new Error(data.error));
+        cleanup();
+        reject(new BatchConvertError(data.error, data.code));
       }
     };
 
+    const handleError = (event: Event) => {
+      cleanup();
+      discardWorker(worker);
+      reject(new BatchConvertError((event as ErrorEvent).message || "Worker runtime error"));
+    };
+
     worker.addEventListener("message", handler);
-    worker.postMessage({
-      type: "BATCH_CONVERT_FILE",
-      jobId,
-      text,
-      targetCodec
-    });
+    worker.addEventListener("error", handleError);
+    worker.postMessage(
+      { type: "BATCH_CONVERT_FILE", jobId, bytes, targetCodec },
+      [bytes]
+    );
   });
 }
 
@@ -88,6 +111,7 @@ export async function runWorkerExecute<T>(op: string, input: unknown): Promise<T
 
     const handleError = (err: ErrorEvent) => {
       cleanup();
+      discardWorker(worker);
       reject(new Error(err.message || "Worker runtime error"));
     };
 

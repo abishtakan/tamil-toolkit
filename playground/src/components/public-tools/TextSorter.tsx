@@ -103,6 +103,7 @@ export function TextSorter({ engineReady }: TextSorterProps) {
             ] as const
           ).map((p) => (
             <button
+              aria-pressed={profile === p.id}
               key={p.id}
               type="button"
               onClick={() => setProfile(p.id)}
@@ -138,6 +139,7 @@ export function TextSorter({ engineReady }: TextSorterProps) {
           </Button>
 
           <Button
+            aria-pressed={removeDuplicates}
             type="button"
             variant={removeDuplicates ? "primary" : "outline"}
             size="sm"
@@ -168,6 +170,7 @@ export function TextSorter({ engineReady }: TextSorterProps) {
             )}
           </div>
           <textarea
+            aria-label={t.tools.sorter.inputPlaceholder}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={t.tools.sorter.inputPlaceholder}
@@ -198,6 +201,7 @@ export function TextSorter({ engineReady }: TextSorterProps) {
             )}
           </div>
           <textarea
+            aria-label={t.tools.sorter.outputPlaceholder}
             readOnly
             value={result.output}
             placeholder={t.tools.sorter.outputPlaceholder}

@@ -85,17 +85,19 @@ async function bootstrap(): Promise<void> {
     if (res?.ok) {
       liveEnabled = Boolean(res.enabled);
       render();
+    } else {
+      liveDescEl.textContent = stringsFor(uiLang).notices.unreachable;
     }
   });
 
   layoutSel.addEventListener("change", async () => {
     layout = layoutSel.value as TypingLayout;
     await updatePreferences({ layout });
-    if (!restricted && typeof activeTab?.id === "number") {
+    if (liveEnabled && typeof activeTab?.id === "number") {
       await api.runtime.sendMessage({
         type: "TOGGLE_LIVE_TYPING",
         tabId: activeTab.id,
-        enabled: liveEnabled,
+        enabled: true,
         layout,
       });
     }

@@ -1004,6 +1004,7 @@ export function MorphologyTool({ engineReady }: MorphologyToolProps) {
                   const active = analyzeWord === ex.word;
                   return (
                     <Button
+                      aria-pressed={active}
                       key={ex.id}
                       type="button"
                       variant="chip"
@@ -1222,6 +1223,7 @@ export function MorphologyTool({ engineReady }: MorphologyToolProps) {
                   const active = stemWord === ex.word;
                   return (
                     <Button
+                      aria-pressed={active}
                       key={ex.id}
                       type="button"
                       variant="chip"
@@ -1359,6 +1361,7 @@ export function MorphologyTool({ engineReady }: MorphologyToolProps) {
                   const active = compoundWord === ex.word;
                   return (
                     <Button
+                      aria-pressed={active}
                       key={ex.id}
                       type="button"
                       variant="chip"
@@ -1667,7 +1670,7 @@ export function MorphologyTool({ engineReady }: MorphologyToolProps) {
                         aria-pressed={active}
                         className={`min-h-[44px] px-2.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
                           active
-                            ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
+                            ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
                             : "bg-[var(--bg-canvas)] text-[var(--color-mai)] border-[var(--border-line)] hover:border-[var(--color-semman)]"
                         }`}
                       >
@@ -1996,6 +1999,7 @@ export function MorphologyTool({ engineReady }: MorphologyToolProps) {
                         const active = genForm.auxiliaries.includes(aux.value);
                         return (
                           <Button
+                            aria-pressed={active}
                             key={aux.value}
                             type="button"
                             variant="chip"
@@ -2035,6 +2039,7 @@ export function MorphologyTool({ engineReady }: MorphologyToolProps) {
                   const active = genForm.clitics.includes(clitic);
                   return (
                     <Button
+                      aria-pressed={active}
                       key={clitic}
                       type="button"
                       variant="chip"

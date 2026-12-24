@@ -178,27 +178,47 @@ pub(crate) fn apply_stage_3a_inner(
 }
 
 /// Attested Sutra 183 *Vetrumai* non-doubling pair exceptions (`நாடுகிழவோன்`, `காடகம்`, `மிடறணியல்`).
-const SUTRA_183_VETRUMAI_EXCEPTIONS: &[(&str, &str)] =
-    &[("நாடு", "கிழவோன்"), ("காடு", "அகம்"), ("மிடறு", "அணியல்")];
-
-/// Attested Sutra 183 *Alvazhi* doubling pairs (`காட்டரண்`, `களிற்றுயானை`, etc.).
-const SUTRA_183_ALVAZHI_DOUBLERS: &[(&str, &str)] = &[
-    ("காடு", "அரண்"),
-    ("களிறு", "யானை"),
-    ("ஏறு", "ஏனம்"),
-    ("வரடு", "ஆடு"),
-    ("குருடு", "கோழி"),
-    ("வெளிறு", "பனை"),
-];
-
 #[inline]
 pub(crate) fn is_sutra_183_vetrumai_exception(first: &str, second: &str) -> bool {
-    SUTRA_183_VETRUMAI_EXCEPTIONS.contains(&(first, second))
+    tables::is_attested_pair("sutra_183_vetrumai_non_doublers", first, second)
 }
 
+/// Attested Sutra 183 *Alvazhi* doubling pairs (`காட்டரண்`, `களிற்றுயானை`, etc.).
 #[inline]
 pub(crate) fn is_sutra_183_alvazhi_doubler(first: &str, second: &str) -> bool {
-    SUTRA_183_ALVAZHI_DOUBLERS.contains(&(first, second))
+    tables::is_attested_pair("sutra_183_alvazhi_doublers", first, second)
+}
+
+/// Third-case marker closing a longer word (`சாத்தனொடு`, `அவனோடு`), Sutra 179.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Case3Marker {
+    /// `-ஒடு`, the form Sutra 179 cites.
+    Short,
+    /// `-ஓடு`, which is also a noun (`மண்டையோடு`).
+    Long,
+}
+
+fn third_case_marker(word: &str, context: &PunarchiContext) -> Option<Case3Marker> {
+    let declared_noun = matches!(
+        context.lexical_class,
+        Some(
+            LexicalClass::RationalNoun
+                | LexicalClass::NonRationalNoun
+                | LexicalClass::CommonNoun
+                | LexicalClass::TreeName
+        )
+    );
+    // `UyirThodar` needs three units, which leaves out the nouns `ஓடு`, `கோடு`, `தோடு`.
+    if declared_noun || fast_classify_ugaram_nfc(word) != UgaramClass::UyirThodar {
+        return None;
+    }
+    if word.ends_with("\u{0BCA}டு") {
+        Some(Case3Marker::Short)
+    } else if word.ends_with("\u{0BCB}டு") {
+        Some(Case3Marker::Long)
+    } else {
+        None
+    }
 }
 
 /// Stage 1C (Sutra 183): Pre-elision `டு/று -> ட்டு/ற்று` doubling on Nedil/Uyir-thodar Kurriyalugaram.
@@ -229,10 +249,8 @@ pub fn apply_stage_1c(state: BoundaryState, context: &PunarchiContext) -> Vec<Bo
     }
 
     let rel = context.effective_relation();
-    let is_vetrumai_exc =
-        SUTRA_183_VETRUMAI_EXCEPTIONS.contains(&(state.left.as_str(), state.right.as_str()));
-    let is_alvazhi_doubler =
-        SUTRA_183_ALVAZHI_DOUBLERS.contains(&(state.left.as_str(), state.right.as_str()));
+    let is_vetrumai_exc = is_sutra_183_vetrumai_exception(&state.left, &state.right);
+    let is_alvazhi_doubler = is_sutra_183_alvazhi_doubler(&state.left, &state.right);
 
     let make_doubled =
         |mut s: BoundaryState, req_ctx: Option<String>, rank: u32| -> BoundaryState {
@@ -257,6 +275,21 @@ pub fn apply_stage_1c(state: BoundaryState, context: &PunarchiContext) -> Vec<Bo
             s.priority_rank = s.priority_rank.min(rank);
             s
         };
+
+    // Sutra 179 keeps the third-case marker natural; only a noun in `-ஓடு` can double.
+    if !tables::is_overt_case_suffix(&state.right) {
+        match third_case_marker(&state.left, context) {
+            Some(Case3Marker::Long)
+                if rel != GrammaticalRelation::Alvazhi
+                    && context.subtype != Some(ContextSubtype::Case3) =>
+            {
+                let noun_reading = make_doubled(state.clone(), Some("common_noun".to_owned()), 50);
+                return vec![state, noun_reading];
+            }
+            Some(_) => return vec![state],
+            None => {}
+        }
+    }
 
     match rel {
         GrammaticalRelation::Vetrumai => {
@@ -657,8 +690,10 @@ fn apply_vowel_plus_vallinam<const TRACE: bool>(
         ));
     }
 
-    // Sutra 166: Vowel-final tree names (`மா`, `விளா`, ...) insert homorganic nasal in Vetrumai (`மாங்காய்`).
-    if rel == GrammaticalRelation::Vetrumai && context.lexical_class == Some(LexicalClass::TreeName)
+    // Sutra 166: Attested vowel-final tree names (`மா`, `விளா`, ...) insert homorganic nasal in Vetrumai (`மாங்காய்`).
+    if rel == GrammaticalRelation::Vetrumai
+        && context.lexical_class == Some(LexicalClass::TreeName)
+        && tables::in_closed_class("tree_names_166", &es.s.left)
     {
         if let Some(nasal) = homorganic_nasal(right_mei) {
             let mut new_left = String::with_capacity(es.s.left.len() + nasal.len());
@@ -776,28 +811,28 @@ fn apply_vowel_plus_vallinam<const TRACE: bool>(
         ));
     }
 
-    // Sutra 179: Mutriyalugaram in `அது/இது/உது`, Case-3 `-ஒடு`, Case-6 `-அது`, and `vinaithogai` stays natural.
+    // Sutra 179: `அது/இது/உது`, `ஏழு`, Case-3 `-ஒடு`/`-ஓடு`, and Mutriyalugaram `vinaithogai` stay natural.
+    // (In Vetrumai Stage 2 has already replaced `அது/இது/உது` with `அதன்/இதன்/உதன்`.)
     if !es.s.flags.force_165
-        && ugaram == UgaramClass::Mutriyalugaram
-        && matches!(es.s.left.as_str(), "அது" | "இது" | "உது")
+        && (third_case_marker(&es.s.left, context).is_some()
+            || (ugaram == UgaramClass::Mutriyalugaram
+                && (context.subtype == Some(ContextSubtype::Vinaithogai)
+                    || context.lexical_class == Some(LexicalClass::Demonstrative)
+                    || matches!(es.s.left.as_str(), "அது" | "இது" | "உது" | "ஏழு"))))
     {
-        track.needs_alvazhi = true;
-    }
-    if !es.s.flags.force_165
-        && ugaram == UgaramClass::Mutriyalugaram
-        && (context.subtype == Some(ContextSubtype::Vinaithogai)
-            || context.lexical_class == Some(LexicalClass::Demonstrative)
-            || es.s.left.ends_with("ஒடு")
-            || (rel == GrammaticalRelation::Alvazhi
-                && matches!(es.s.left.as_str(), "அது" | "இது" | "உது")))
-    {
-        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
-            es,
-            179,
-            "nannool_179_mutriyalugaram_iyalbu",
-            None,
-            25,
-        ));
+        // The rule's one exception: `உது காண்` or `உதுக் காண்`.
+        let doubled = (es.s.left == "உது" && es.s.right == "காண்").then(|| {
+            let mut alt = apply_165_valimigal_eval::<TRACE>(es.clone(), "க்");
+            alt.s.optional_variant = true;
+            alt.s.priority_rank = 40;
+            alt
+        });
+        let natural =
+            emit_kurriyal_iyalbu::<TRACE>(es, 179, "nannool_179_mutriyalugaram_iyalbu", None, 25);
+        return match doubled {
+            Some(alt) => SmallStates::Two(natural, alt),
+            None => SmallStates::One(natural),
+        };
     }
 
     // Sutra 176 & Valimigaa Alvazhi subtypes: finite verbs, participles, subject/vocative/coordinated compounds stay natural.
@@ -855,6 +890,21 @@ fn apply_vowel_plus_vallinam<const TRACE: bool>(
         );
         es.s.left = new_left;
         return SmallStates::One(es);
+    }
+
+    // Sutra 181: Temporal particles (`அன்று, இன்று, என்று, பண்டு, முந்து`) stay natural outside Vetrumai.
+    if !es.s.flags.force_165
+        && rel != GrammaticalRelation::Vetrumai
+        && context.lexical_class == Some(LexicalClass::TemporalParticle)
+        && tables::in_closed_class("temporal_particles_181", &es.s.left)
+    {
+        return SmallStates::One(emit_kurriyal_iyalbu::<TRACE>(
+            es,
+            181,
+            "nannool_181_kurriyalugaram_alvazhi_iyalbu",
+            None,
+            25,
+        ));
     }
 
     // Sutra 201: `ஏ`/`ஓ` clitic particles in first word block 165 doubling (`அவனே + கொண்டான் -> அவனேகொண்டான்`).

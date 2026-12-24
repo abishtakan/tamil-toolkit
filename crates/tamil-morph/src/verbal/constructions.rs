@@ -24,8 +24,8 @@ use crate::nominal::{
 };
 use crate::stem::verb::{
     cached_resolve, degeminate_class4_past_stem, graul_class_of, has_unique_subclass,
-    is_valid_verb_lemma, lemma_phonology_fits_subclass, replace_trailing_unit,
-    synthesize_class3_past_stem, IrregularEntry, VerbIndex,
+    is_stop_mutating_class, is_valid_verb_lemma, lemma_phonology_fits_subclass,
+    replace_trailing_unit, synthesize_class3_past_stem, IrregularEntry, VerbIndex,
 };
 use crate::tables::{self};
 use crate::{
@@ -41,6 +41,7 @@ const I: &str = "\u{0B87}";
 const AI: &str = "\u{0B90}";
 const UM: &str = "\u{0B89}\u{0BAE}\u{0BCD}";
 const K_MEI: &str = "\u{0B95}\u{0BCD}";
+const M_MEI: &str = "\u{0BAE}\u{0BCD}";
 const T_MEI: &str = "\u{0BA4}\u{0BCD}";
 const TT_MEI: &str = "\u{0B9F}\u{0BCD}";
 const NN_MEI: &str = "\u{0BA3}\u{0BCD}";
@@ -1303,9 +1304,16 @@ fn collect_imperative_and_optative_and_modal(
                                 u.text = a_unit;
                                 u.fused_right = false;
                             }
-                            for (stem_cand, _inf_segs, mut rules) in
-                                match_infinitive_units(nfc_surface, &inf_units, role, index, true)
-                            {
+                            // `-ம் + அட்டும்` is spelt like the clitic `மட்டும்`, so it proves no
+                            // unknown verb.
+                            let allow_rule_inferred = last.text != M_MEI;
+                            for (stem_cand, _inf_segs, mut rules) in match_infinitive_units(
+                                nfc_surface,
+                                &inf_units,
+                                role,
+                                index,
+                                allow_rule_inferred,
+                            ) {
                                 // Avoid triple fusion on 1-unit fused `vikuti`; attach `attum` directly after `pakuti` (+ any sandhi).
                                 if stem_cand.pakuti_seg.end_unit == attum_span.start_unit + 1
                                     || stem_cand
@@ -1607,9 +1615,13 @@ fn collect_conditional(
             if aal_span.fused_left {
                 push_rule(&mut tail_rules, "nannool_204_udalmel_uyir");
             }
-            for (stem_cand, id_segs, mut rules) in
+            for (mut stem_cand, id_segs, mut rules) in
                 match_past_stem(nfc_surface, &tense_units, role, index, true, false)
             {
+                // `வீட்டால்` is the instrumental of `வீடு`, not evidence for a verb `வீள்`.
+                if stem_cand.required_class.is_some_and(is_stop_mutating_class) {
+                    stem_cand.allow_rule_inferred = false;
+                }
                 let mut segs = id_segs;
                 segs.push(vikuti_seg.clone());
                 for r in &tail_rules {
@@ -3947,7 +3959,12 @@ pub(crate) fn match_avp_units(
     };
 
     // 1. Irregular AvP (`வந்து`, `தந்து`, `நின்று`, `போய்`, `ஆகி`, `சொல்லி`, `கண்டு`, `செத்து`, `வெந்து`, `நொந்து`)
-    if let Some(entries) = index.irreg_avp.get(avp_lookup.as_str()) {
+    // `போய்` keeps its own coda before a vowel (`போயிருந்தான்`), so try the written text too.
+    let literal = (avp_lookup != avp_text).then_some(avp_text.as_str());
+    for entries in std::iter::once(avp_lookup.as_str())
+        .chain(literal)
+        .filter_map(|text| index.irreg_avp.get(text))
+    {
         for &(lemma, avp_sfx) in entries {
             if let Some(ir) = find_irregular(index, lemma) {
                 if let Some((cand, segs)) =
@@ -5234,7 +5251,9 @@ fn match_irregular_avp(
     } else {
         ("root_irregular", false)
     };
-    if v_span.fused_right && !rules.iter().any(|r| r.contains("164")) {
+    // `போய்` ends in a consonant, so nothing is elided before the auxiliary.
+    let elides_u = v_span.fused_right && ir.avp.ends_with('\u{0BC1}');
+    if elides_u && !rules.iter().any(|r| r.contains("164")) {
         push_rule(&mut rules, ugaram_elision_rule(ir.avp));
     }
     Some((

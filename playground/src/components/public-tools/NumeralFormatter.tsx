@@ -373,6 +373,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
         ] as const
       ).map((tab) => (
         <button
+          aria-pressed={activeTab === tab.id}
           key={tab.id}
           type="button"
           onClick={() => setActiveTab(tab.id)}
@@ -422,6 +423,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   ] as const
                 ).map((opt) => (
                   <button
+                    aria-pressed={inputType === opt.id}
                     key={opt.id}
                     type="button"
                     onClick={() => setInputType(opt.id)}
@@ -458,12 +460,13 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                       ] as const
                     ).map((c) => (
                       <button
+                        aria-pressed={currency === c.code}
                         key={c.code}
                         type="button"
                         onClick={() => setCurrency(c.code)}
                         className={`px-2 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                           currency === c.code
-                            ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                            ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                             : "text-[var(--color-mai)] hover:bg-[var(--bg-raised)]"
                         }`}
                       >
@@ -480,22 +483,24 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                 </span>
                 <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-line)]">
                   <button
+                    aria-pressed={region === "TN"}
                     type="button"
                     onClick={() => setRegion("TN")}
                     className={`px-3 py-2 min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       region === "TN"
-                        ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                         : "text-[var(--color-mai)] hover:bg-[var(--bg-raised)]"
                     }`}
                   >
                     {t.tools.numeral.localeTN}
                   </button>
                   <button
+                    aria-pressed={region === "SL"}
                     type="button"
                     onClick={() => setRegion("SL")}
                     className={`px-3 py-2 min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                       region === "SL"
-                        ? "bg-[var(--color-semman)] text-[#faf7f2]"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2]"
                         : "text-[var(--color-mai)] hover:bg-[var(--bg-raised)]"
                     }`}
                   >
@@ -637,6 +642,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   </button>
                   {(inputType === "currency" || inputType === "number") && (
                     <button
+                      aria-pressed={grouping === "indian"}
                       type="button"
                       onClick={() => setGrouping((g) => (g === "indian" ? "none" : "indian"))}
                       className={`px-2.5 py-1 rounded-lg border cursor-pointer ${
@@ -757,6 +763,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   {t.tools.numeral.tradInputLabel}
                 </label>
                 <input
+                  aria-label={t.tools.numeral.tradInputLabel}
                   type="text"
                   inputMode="numeric"
                   value={tradIntInput}
@@ -788,6 +795,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   {t.tools.numeral.tradSymbolsInputLabel}
                 </label>
                 <input
+                  aria-label={t.tools.numeral.tradSymbolsInputLabel}
                   type="text"
                   value={tradParseInput}
                   onChange={(e) => setTradParseInput(e.target.value)}
@@ -831,6 +839,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
               <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-line)]">
                 {(["TN", "SL"] as const).map((loc) => (
                   <button
+                    aria-pressed={itnLocale === loc}
                     key={loc}
                     type="button"
                     onClick={() => {
@@ -860,6 +869,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                 {t.tools.numeral.itnInputLabel}
               </label>
               <input
+                aria-label={t.tools.numeral.itnInputLabel}
                 type="text"
                 value={itnInput}
                 onChange={(e) => setItnInput(e.target.value)}
@@ -902,6 +912,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
               {t.tools.numeral.digitScriptHeading}
             </h2>
             <input
+              aria-label={t.tools.numeral.digitScriptHeading}
               type="text"
               value={digitScriptText}
               onChange={(e) => setDigitScriptText(e.target.value)}
@@ -944,6 +955,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
             <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-line)]">
               {(["TN", "SL"] as const).map((loc) => (
                 <button
+                  aria-pressed={fracLocale === loc}
                   key={loc}
                   type="button"
                   onClick={() => setFracLocale(loc)}
@@ -960,6 +972,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
             <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-line)]">
               {(["latin", "tamil"] as const).map((d) => (
                 <button
+                  aria-pressed={fracDigits === d}
                   key={d}
                   type="button"
                   onClick={() => setFracDigits(d)}
@@ -986,6 +999,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   {t.tools.numeral.wholeLabel}
                 </label>
                 <input
+                  aria-label={t.tools.numeral.wholeLabel}
                   type="number"
                   min="0"
                   value={fracWhole}
@@ -998,6 +1012,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   {t.tools.numeral.numeratorLabel}
                 </label>
                 <input
+                  aria-label={t.tools.numeral.numeratorLabel}
                   type="number"
                   min="0"
                   value={fracNum}
@@ -1010,6 +1025,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   {t.tools.numeral.denominatorLabel}
                 </label>
                 <input
+                  aria-label={t.tools.numeral.denominatorLabel}
                   type="number"
                   min="1"
                   value={fracDen}
@@ -1080,6 +1096,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                 {t.tools.numeral.percentHeading}
               </h2>
               <input
+                aria-label={t.tools.numeral.percentHeading}
                 type="text"
                 value={percentInput}
                 onChange={(e) => setPercentInput(e.target.value)}
@@ -1107,6 +1124,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
               </h2>
               <div className="grid grid-cols-2 gap-2.5">
                 <input
+                  aria-label={t.tools.numeral.rangeStartLabel}
                   type="text"
                   value={rangeStart}
                   onChange={(e) => setRangeStart(e.target.value)}
@@ -1114,6 +1132,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[var(--border-line)] bg-[var(--bg-canvas)] font-mono-tamil text-sm"
                 />
                 <input
+                  aria-label={t.tools.numeral.rangeEndLabel}
                   type="text"
                   value={rangeEnd}
                   onChange={(e) => setRangeEnd(e.target.value)}
@@ -1171,6 +1190,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   {t.tools.numeral.startDateLabel}
                 </label>
                 <input
+                  aria-label={t.tools.numeral.startDateLabel}
                   type="date"
                   value={dateInput}
                   onChange={(e) => setDateInput(e.target.value)}
@@ -1182,6 +1202,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   {t.tools.numeral.regionLabel}
                 </label>
                 <select
+                  aria-label={t.tools.numeral.regionLabel}
                   value={dateLocale}
                   onChange={(e) => setDateLocale(e.target.value as tt.Locale)}
                   className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[var(--border-line)] bg-[var(--bg-canvas)] text-sm"
@@ -1195,6 +1216,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   {t.tools.numeral.dateStyleLabel}
                 </label>
                 <select
+                  aria-label={t.tools.numeral.dateStyleLabel}
                   value={dateStyle}
                   onChange={(e) => setDateStyle(e.target.value as tt.DateStyle)}
                   className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[var(--border-line)] bg-[var(--bg-canvas)] text-sm"
@@ -1210,6 +1232,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   {t.tools.numeral.outputDigitsLabel}
                 </label>
                 <select
+                  aria-label={t.tools.numeral.outputDigitsLabel}
                   value={dateDigits}
                   onChange={(e) => setDateDigits(e.target.value as tt.DigitStyle)}
                   className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-[var(--border-line)] bg-[var(--bg-canvas)] text-sm"
@@ -1251,6 +1274,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                   {t.tools.numeral.endDateLabel}
                 </label>
                 <input
+                  aria-label={t.tools.numeral.endDateLabel}
                   type="date"
                   value={endDateInput}
                   onChange={(e) => setEndDateInput(e.target.value)}
@@ -1271,6 +1295,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                       {t.tools.numeral.addAmountLabel}
                     </label>
                     <input
+                      aria-label={t.tools.numeral.addAmountLabel}
                       type="number"
                       value={addAmount}
                       onChange={(e) => setAddAmount(e.target.value)}
@@ -1282,6 +1307,7 @@ export function NumeralFormatter({ engineReady }: NumeralFormatterProps) {
                       {t.tools.numeral.addUnitLabel}
                     </label>
                     <select
+                      aria-label={t.tools.numeral.addUnitLabel}
                       value={addUnit}
                       onChange={(e) => setAddUnit(e.target.value as "days" | "months" | "years")}
                       className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface)] text-sm"

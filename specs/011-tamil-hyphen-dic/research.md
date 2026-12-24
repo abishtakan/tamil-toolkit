@@ -40,7 +40,7 @@ tamil-hyphenation.oxt
 ├── dictionaries.xcu        # Binds hyph_ta_IN.dic to linguistic service & locales
 ├── description.xml         # Extension name, version, publisher, display icons
 ├── hyph_ta_IN.dic          # Generated Liang pattern dictionary
-└── LICENSE.txt             # MIT / LGPL / GPL tri-license
+└── LICENSE.txt             # Apache-2.0, with the SMC MIT notice
 ```
 
 ### Locale Binding (`dictionaries.xcu`)

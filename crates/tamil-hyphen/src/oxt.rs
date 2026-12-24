@@ -4,6 +4,8 @@ use std::path::Path;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
+use crate::dic::PATTERN_NOTICE;
+
 /// Generates META-INF/manifest.xml for LibreOffice extension.
 pub fn generate_manifest_xml() -> &'static str {
     r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -54,7 +56,7 @@ pub fn generate_description_xml(version: &str) -> String {
     <name lang="ta">தமிழ் அசைசார் சொல் பிரிப்பான்</name>
   </display-name>
   <publisher>
-    <name xlink:href="https://github.com/tamil-toolkit/tamil-toolkit">Tamil Toolkit Community</name>
+    <name xlink:href="https://github.com/abishtakan/tamil-toolkit">Tamil Toolkit Community</name>
   </publisher>
 </description>
 "#
@@ -99,12 +101,12 @@ pub fn package_oxt(
     zip.write_all(&dic_content)?;
 
     // 5. LICENSE.txt
-    let license = r#"MIT License / LGPL v3 / GPL v3 Tri-license
-
-Tamil Hyphenation Patterns & LibreOffice Extension
-Developed by Tamil Toolkit Community (https://github.com/tamil-toolkit/tamil-toolkit)
-Based on W3C Tamil Layout Requirements (tam-lreq) and Classical Tamil Orthography.
-"#;
+    let license: String = PATTERN_NOTICE
+        .lines()
+        .map(|line| line.trim_start_matches('%').trim())
+        .chain(["", "---", "", include_str!("../LICENSE")])
+        .flat_map(|line| [line, "\n"])
+        .collect();
     zip.start_file("LICENSE.txt", options)?;
     zip.write_all(license.as_bytes())?;
 

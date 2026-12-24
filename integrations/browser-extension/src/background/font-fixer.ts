@@ -1,5 +1,5 @@
 import { getBrowserApi, getExtensionUrl } from "../shared/browser-api.js";
-import { getSiteRules, removeSiteRule, upsertSiteRule } from "../shared/storage.js";
+import { getSiteRules, isValidSingleOriginPattern, removeSiteRule, upsertSiteRule } from "../shared/storage.js";
 
 const FONT_CSS_CACHE = new Map<string, string>();
 
@@ -45,8 +45,8 @@ export function buildTamilFontFixCss(): string {
   src: url("${supp400}") format("woff2");
   unicode-range: U+11FC0-11FFF;
 }
-:lang(ta):not(input):not(textarea):not([contenteditable="true"]):not([contenteditable=""]) {
-  font-family: "TamilToolkitNoto", "TamilToolkitNotoSupplement", inherit !important;
+:lang(ta):not(input, textarea, select, code, pre, kbd, samp, i, svg, svg *, [contenteditable], [contenteditable] *, [class*="icon" i], [class*="fa-" i]) {
+  font-family: "TamilToolkitNoto", "TamilToolkitNotoSupplement", system-ui, sans-serif !important;
 }
 `;
   FONT_CSS_CACHE.set("default", css);
@@ -56,6 +56,8 @@ export function buildTamilFontFixCss(): string {
 export async function applyFontFixToTab(tabId: number): Promise<void> {
   const api = getBrowserApi();
   if (!api?.scripting?.insertCSS) return;
+  // In-page navigations report "complete" again; never stack a second copy.
+  await removeFontFixFromTab(tabId);
   await api.scripting.insertCSS({
     target: { tabId },
     css: buildTamilFontFixCss(),
@@ -108,6 +110,7 @@ export async function setSiteFontFix(
 }
 
 export async function revokeOriginPermissions(originPattern: string): Promise<void> {
+  if (!isValidSingleOriginPattern(originPattern)) return;
   const api = getBrowserApi();
   const tabs = (await api?.tabs?.query?.({ url: originPattern })) ?? [];
   for (const tab of tabs) {

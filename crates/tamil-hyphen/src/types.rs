@@ -111,7 +111,7 @@ impl Default for DicHeader {
             encoding: "UTF-8".to_string(),
             left_hyphen_min: 3,
             right_hyphen_min: 3,
-            license_notice: "MIT / LGPL / GPL Tri-license".to_string(),
+            license_notice: crate::dic::PATTERN_NOTICE.to_string(),
         }
     }
 }

@@ -24,6 +24,22 @@ Normal edits, commits, pushes, tags, and passing CI do not trigger uploads.
 Every publisher is manual, defaults to `confirm_publish=no`, runs on `master`,
 and serializes uploads for its registry without cancelling an active publish.
 
+## Pipeline behaviour
+
+`just release <version>` automates the steps below. It refuses the version
+already in `Cargo.toml`, never approves a GitHub environment itself, stops at
+the first failed publisher, and records and tags the published source commit
+only after all three registries serve the version. `--dry-run` only builds the
+current pushed `HEAD`. After a partial upload use
+`just release-resume <artifact_run_id> <source_sha>`.
+
+The publishers' `verify-run` step, run from the `master` copy of the script,
+also rejects a source SHA that is not an ancestor of `origin/master`.
+
+PyPI counts as published only when the sdist and every wheel are present. A
+retry uploads only the missing files, after checking that those already there
+match the reviewed build byte for byte; `skip-existing` stays off.
+
 ## Versioning
 
 Develop against the current version until a release batch is prepared. Do not
@@ -126,7 +142,8 @@ registry's authenticated UI or the approved secret entry mechanism.
 
 Check registry state before retrying a failed workflow: an upload can succeed
 even if a subsequent step or connection fails. Record completed packages and
-retry only missing uploads from the same reviewed run and SHA. Do not enable
+retry only missing uploads from the same reviewed run and SHA
+(`just release-resume <artifact_run_id> <source_sha>` does this). Do not enable
 blanket skip-existing, replace archives, force-move tags, or publish a different
 build under the same version. If the artifacts or source must change after any
 upload, prepare a new version and repeat the review. Expired/missing artifacts

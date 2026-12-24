@@ -177,6 +177,7 @@ export function LetterAnalyzer({ engineReady }: LetterAnalyzerProps) {
       <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-line)]">
         {subTabs.map((tab) => (
           <button
+            aria-pressed={activeTab === tab.id}
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
@@ -256,6 +257,7 @@ export function LetterAnalyzer({ engineReady }: LetterAnalyzerProps) {
               const isSelected = selectedIndex === i;
               return (
                 <button
+                  aria-pressed={isSelected}
                   key={i}
                   type="button"
                   onClick={() => setSelectedIndex(i)}
@@ -436,12 +438,13 @@ export function LetterAnalyzer({ engineReady }: LetterAnalyzerProps) {
                 <div className="grid grid-cols-6 sm:grid-cols-9 gap-1.5">
                   {MEI_CONSONANTS.map((mei) => (
                     <button
+                      aria-pressed={selectedMei === mei}
                       key={mei}
                       type="button"
                       onClick={() => setSelectedMei(mei)}
                       className={`py-2 rounded-lg border font-tamil text-base cursor-pointer transition-colors ${
                         selectedMei === mei
-                          ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-bold"
+                          ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-bold"
                           : "bg-[var(--bg-canvas)] border-[var(--border-line)] text-[var(--color-mai)] hover:border-[var(--color-semman)]"
                       }`}
                     >
@@ -458,6 +461,7 @@ export function LetterAnalyzer({ engineReady }: LetterAnalyzerProps) {
                 <div className="grid grid-cols-6 gap-1.5">
                   {UYIR_VOWELS.map((uyir) => (
                     <button
+                      aria-pressed={selectedUyir === uyir}
                       key={uyir}
                       type="button"
                       onClick={() => setSelectedUyir(uyir)}
@@ -509,6 +513,7 @@ export function LetterAnalyzer({ engineReady }: LetterAnalyzerProps) {
             <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-12 gap-2">
               {composerResult.series.map((item) => (
                 <button
+                  aria-pressed={selectedUyir === item.uyir}
                   key={item.uyir}
                   type="button"
                   onClick={() => setSelectedUyir(item.uyir)}
@@ -534,6 +539,7 @@ export function LetterAnalyzer({ engineReady }: LetterAnalyzerProps) {
               {t.tools.letter.olippasaiHeading}
             </h2>
             <input
+              aria-label={t.tools.letter.olippasaiHeading}
               type="text"
               value={olippasaiInput}
               onChange={(e) => setOlippasaiInput(e.target.value)}
@@ -566,12 +572,14 @@ export function LetterAnalyzer({ engineReady }: LetterAnalyzerProps) {
             </h2>
             <div className="grid grid-cols-2 gap-3">
               <input
+                aria-label={t.tools.letter.cognateCheckHeading + " 1"}
                 type="text"
                 value={cognateLeft}
                 onChange={(e) => setCognateLeft(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-line)] bg-[var(--bg-canvas)] font-tamil text-lg text-center text-[var(--color-mai)] focus:border-[var(--color-semman)] focus:outline-none"
               />
               <input
+                aria-label={t.tools.letter.cognateCheckHeading + " 2"}
                 type="text"
                 value={cognateRight}
                 onChange={(e) => setCognateRight(e.target.value)}

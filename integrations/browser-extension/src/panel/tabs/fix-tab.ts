@@ -1,17 +1,23 @@
 import { getBrowserApi } from "../../shared/browser-api.js";
 import type { UiStrings } from "../../shared/i18n.js";
-import type { LegacyEncoding, SortProfile } from "../../shared/messages.js";
+import type {
+  LegacyEncoding,
+  NoticeId,
+  SelectionHandoffPayload,
+  SortProfile,
+} from "../../shared/messages.js";
 import { getPreferences, updatePreferences } from "../../shared/storage.js";
 
 export interface FixTabContext {
   strings: () => UiStrings;
   getActiveTabId: () => Promise<number | undefined>;
+  notify: (notice?: NoticeId) => void;
 }
 
 type FixMode = "convert" | "repair" | "sort";
 
 export function mountFixTab(container: HTMLElement, ctx: FixTabContext): {
-  loadHandoff: (text: string, editable: boolean) => Promise<void>;
+  loadHandoff: (handoff: SelectionHandoffPayload) => Promise<void>;
   rerenderLabels: () => void;
 } {
   const api = getBrowserApi();
@@ -21,7 +27,9 @@ export function mountFixTab(container: HTMLElement, ctx: FixTabContext): {
   let inputText = "";
   let outputText = "";
   let ambiguous = false;
-  let editableTarget = false;
+  /** The page selection the text came from. Replacing is only offered, and only done, there. */
+  let origin: SelectionHandoffPayload | null = null;
+  let latestRequest = 0;
 
   function render(): void {
     const s = ctx.strings();
@@ -58,17 +66,17 @@ export function mountFixTab(container: HTMLElement, ctx: FixTabContext): {
 
       <textarea id="fix-input" rows="4" placeholder="${s.fixPlaceholder}"></textarea>
 
-      ${ambiguous ? `<div class="warn-text" style="font-size:12px">${s.ambiguousPrompt}</div>` : ""}
+      <div class="warn-text" id="fix-ambiguous" style="font-size:12px" hidden>${s.ambiguousPrompt}</div>
 
       <div class="output-box" id="fix-output"></div>
 
       <div class="row">
         ${
-          editableTarget
-            ? `<button class="btn primary sm" id="fix-replace-btn" type="button" ${ambiguous ? "disabled" : ""}>${s.replaceInPage}</button>`
+          origin?.editable
+            ? `<button class="btn primary sm" id="fix-replace-btn" type="button">${s.replaceInPage}</button>`
             : "<span></span>"
         }
-        <button class="btn sm ${editableTarget ? "" : "primary"}" id="fix-copy-btn" type="button" ${ambiguous ? "disabled" : ""}>${s.copy}</button>
+        <button class="btn sm ${origin?.editable ? "" : "primary"}" id="fix-copy-btn" type="button">${s.copy}</button>
       </div>
     `;
 
@@ -107,8 +115,7 @@ export function mountFixTab(container: HTMLElement, ctx: FixTabContext): {
       void recompute();
     });
 
-    const outputEl = container.querySelector("#fix-output");
-    if (outputEl) outputEl.textContent = outputText;
+    paintResult();
 
     container.querySelector("#fix-copy-btn")?.addEventListener("click", async (e) => {
       if (!outputText || ambiguous) return;
@@ -121,66 +128,55 @@ export function mountFixTab(container: HTMLElement, ctx: FixTabContext): {
     });
 
     container.querySelector("#fix-replace-btn")?.addEventListener("click", async () => {
-      if (!outputText || ambiguous) return;
-      const tabId = await ctx.getActiveTabId();
-      await api.runtime.sendMessage({
+      if (!outputText || ambiguous || !origin) return;
+      if ((await ctx.getActiveTabId()) !== origin.tabId) {
+        ctx.notify("other-tab");
+        return;
+      }
+      const res = await api.runtime.sendMessage({
         type: "PANEL_REPLACE_TAB_TEXT",
-        tabId,
+        tabId: origin.tabId,
+        frameId: origin.frameId,
+        expected: origin.text,
         text: outputText,
-        scope: "selection",
       });
+      ctx.notify(res?.replaced ? undefined : (res?.reason ?? "unreachable"));
     });
   }
 
+  /** Shows the result without rebuilding the form, so the input keeps its focus and caret. */
+  function paintResult(): void {
+    const outputEl = container.querySelector("#fix-output");
+    if (outputEl) outputEl.textContent = outputText;
+    const ambiguousEl = container.querySelector("#fix-ambiguous") as HTMLElement | null;
+    if (ambiguousEl) ambiguousEl.hidden = !ambiguous;
+    for (const id of ["#fix-replace-btn", "#fix-copy-btn"]) {
+      const btn = container.querySelector(id) as HTMLButtonElement | null;
+      if (btn) btn.disabled = ambiguous;
+    }
+  }
+
   async function recompute(): Promise<void> {
+    const request = ++latestRequest;
+    ctx.notify();
     if (!inputText) {
       outputText = "";
       ambiguous = false;
-      const outEl = container.querySelector("#fix-output");
-      if (outEl) outEl.textContent = "";
+      paintResult();
       return;
     }
-
-    if (mode === "convert") {
-      const res = await api.runtime.sendMessage({
-        type: "ENGINE_DETECT_AND_CONVERT",
-        text: inputText,
-        encoding,
-      });
-      if (res?.ok) {
-        ambiguous = Boolean(res.ambiguous);
-        outputText = ambiguous ? "" : res.text;
-        render();
-      }
-      return;
-    }
-
-    if (mode === "repair") {
-      ambiguous = false;
-      const res = await api.runtime.sendMessage({
-        type: "ENGINE_REPAIR",
-        text: inputText,
-        stripJoiners: false,
-      });
-      if (res?.ok) {
-        outputText = res.text;
-        const outEl = container.querySelector("#fix-output");
-        if (outEl) outEl.textContent = outputText;
-      }
-      return;
-    }
-
-    ambiguous = false;
-    const res = await api.runtime.sendMessage({
-      type: "ENGINE_SORT_LINES",
-      text: inputText,
-      profile: sortProfile,
-    });
-    if (res?.ok) {
-      outputText = res.text;
-      const outEl = container.querySelector("#fix-output");
-      if (outEl) outEl.textContent = outputText;
-    }
+    const res = await api.runtime.sendMessage(
+      mode === "convert"
+        ? { type: "ENGINE_DETECT_AND_CONVERT", text: inputText, encoding }
+        : mode === "repair"
+          ? { type: "ENGINE_REPAIR", text: inputText, stripJoiners: false }
+          : { type: "ENGINE_SORT_LINES", text: inputText, profile: sortProfile }
+    );
+    if (request !== latestRequest) return;
+    ambiguous = Boolean(res?.ok && res.ambiguous);
+    outputText = res?.ok && !ambiguous ? res.text : "";
+    if (!res?.ok) ctx.notify(mode === "convert" ? "wrong-encoding" : "unreachable");
+    paintResult();
   }
 
   void getPreferences().then((p) => {
@@ -189,11 +185,11 @@ export function mountFixTab(container: HTMLElement, ctx: FixTabContext): {
   });
 
   return {
-    async loadHandoff(text: string, editable: boolean) {
+    async loadHandoff(handoff: SelectionHandoffPayload) {
       mode = "convert";
       encoding = "auto";
-      inputText = text;
-      editableTarget = editable;
+      inputText = handoff.text;
+      origin = handoff;
       render();
       await recompute();
     },

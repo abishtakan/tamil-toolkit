@@ -161,3 +161,22 @@ fn test_configuration_validation_errors() {
     };
     assert!(hyphenation_points("தமிழ்நாடு", Some(&bad_right)).is_err());
 }
+
+/// Only a Tamil word is cleaned before analysis; the soft hyphens of other words are not ours.
+#[test]
+fn soft_hyphens_in_other_scripts_are_untouched() {
+    let word = "co\u{00AD}operate";
+    let result = hyphenate_word(word, None).unwrap();
+    assert_eq!(result.hyphenated, word);
+    assert_eq!(result.segments, [word]);
+}
+
+/// The merge steps once removed segments from a vector one at a time.
+#[test]
+fn a_very_long_word_takes_linear_time() {
+    let word = "கல்".repeat(400_000);
+    let started = std::time::Instant::now();
+    let result = hyphenate_word(&word, None).unwrap();
+    assert_eq!(result.segments.concat(), word);
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}

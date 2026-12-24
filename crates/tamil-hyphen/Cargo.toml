@@ -19,6 +19,8 @@ tamil-norm.workspace = true
 serde.workspace = true
 unicode-segmentation.workspace = true
 zip.workspace = true
+# `zip` needs a backend chosen for it. Its own default, zopfli, needs a newer Rust than we support.
+flate2.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

@@ -22,3 +22,8 @@ pub use types::{
     HyphenationResult, LiangPattern, WrapResult,
 };
 pub use verify_dic::LiangEvaluator;
+
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

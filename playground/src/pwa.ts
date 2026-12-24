@@ -1,4 +1,7 @@
 import { registerSW } from 'virtual:pwa-register';
+import { createUpdateController } from './lib/update-controller';
+
+export const appUpdates = createUpdateController(() => window.location.reload());
 
 export function registerPwa() {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
@@ -11,8 +14,14 @@ export function registerPwa() {
     return;
   }
 
-  registerSW({
+  const updateSW = registerSW({
     immediate: true,
+    onNeedRefresh() {
+      appUpdates.needRefresh(() => void updateSW(true));
+    },
+    onNeedReload() {
+      appUpdates.controlled();
+    },
     onRegisteredSW(_swUrl, registration) {
       if (registration) {
         setInterval(() => {

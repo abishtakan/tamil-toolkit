@@ -84,6 +84,10 @@ release-test:
 release version *flags:
     uv run --locked python tools/release_pipeline.py release {{version}} {{flags}}
 
+# Finish a partial release: publishes only the registries missing the version, then records and tags.
+release-resume run_id source_sha:
+    uv run --locked python tools/release_pipeline.py resume {{run_id}} {{source_sha}}
+
 # Ensure npm registry dist-tags reflect the active release on npmjs.com.
 npm-sync-tags *version:
     uv run --locked python tools/release_npm_tags.py {{version}}

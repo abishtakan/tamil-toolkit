@@ -15,6 +15,7 @@ const VOWEL_SIGN_AU: char = '\u{0BCC}';
 const SOFT_HYPHEN: char = '\u{00AD}';
 const ZWJ_CODE: u32 = 0x200D;
 const ZWNJ_CODE: u32 = 0x200C;
+const KSHA: [char; 3] = ['\u{0B95}', PULLI, '\u{0BB7}'];
 const TAMIL_LA: char = '\u{0BB3}';
 
 fn is_consonant_scalar(c: char) -> bool {
@@ -46,16 +47,23 @@ fn is_consonant_scalar(c: char) -> bool {
     )
 }
 
-fn match_consonant_prefix(s: &str) -> Option<(&str, usize)> {
-    if s.starts_with("\u{0B95}\u{0BCD}\u{0BB7}") {
-        return Some(("\u{0B95}\u{0BCD}\u{0BB7}", "\u{0B95}\u{0BCD}\u{0BB7}".len()));
+/// Scalar count of the consonant (atomic க்ஷ included) that starts `chars`, if any.
+fn consonant_prefix_len(chars: &[char]) -> Option<usize> {
+    if chars.starts_with(&KSHA) {
+        Some(KSHA.len())
+    } else {
+        chars
+            .first()
+            .copied()
+            .filter(|&c| is_consonant_scalar(c))
+            .map(|_| 1)
     }
-    if let Some(c) = s.chars().next() {
-        if is_consonant_scalar(c) {
-            return Some((&s[..c.len_utf8()], c.len_utf8()));
-        }
-    }
-    None
+}
+
+/// Controls with no text meaning: every one except tab and the UAX #14 mandatory
+/// breaks LF, VT, FF, CR, and NEL, whose removal would join the text around them.
+fn is_unprintable_control(c: char) -> bool {
+    c.is_control() && !matches!(c, '\t'..='\r' | '\u{0085}')
 }
 
 fn is_dependent_vowel_or_pulli(c: char) -> bool {
@@ -64,51 +72,44 @@ fn is_dependent_vowel_or_pulli(c: char) -> bool {
 
 /// Repair orthographic corruptions (duplicate pullis, visual kombus, soft-hyphens) in Tamil text.
 pub fn repair_tamil_text(text: &str, options: &RepairOptions) -> RepairResult {
-    let normalized = tamil_core::normalize_nfc(text);
-    let mut out = String::with_capacity(normalized.len());
+    // 1. Strip first, so a removed character cannot separate marks that need repair.
+    let mut stripped_control_count = 0;
+    let kept: String = text
+        .chars()
+        .filter(|&c| {
+            let strip = (options.strip_soft_hyphens
+                && (c == SOFT_HYPHEN || is_unprintable_control(c)))
+                || (options.strip_joiners && matches!(u32::from(c), ZWJ_CODE | ZWNJ_CODE));
+            stripped_control_count += usize::from(strip);
+            !strip
+        })
+        .collect();
+    let chars: Vec<char> = tamil_core::normalize_nfc(&kept).chars().collect();
+
+    let mut out = String::with_capacity(kept.len());
     let mut duplicate_pulli_count = 0;
     let mut visual_kombu_count = 0;
-    let mut stripped_control_count = 0;
-
-    let chars: Vec<char> = normalized.chars().collect();
     let mut i = 0;
 
     while i < chars.len() {
         let c = chars[i];
 
-        // 1. Check control characters and soft hyphens
-        if options.strip_soft_hyphens
-            && (c == SOFT_HYPHEN || (c < ' ' && c != '\t' && c != '\n' && c != '\r'))
-        {
-            stripped_control_count += 1;
-            i += 1;
-            continue;
-        }
-
-        // 2. Check joiners if requested
-        if options.strip_joiners && (c as u32 == ZWJ_CODE || c as u32 == ZWNJ_CODE) {
-            stripped_control_count += 1;
-            i += 1;
-            continue;
-        }
-
-        // 3. Check duplicate pulli
+        // 2. Check duplicate pulli
         if options.collapse_duplicate_pulli && c == PULLI && out.ends_with(PULLI) {
             duplicate_pulli_count += 1;
             i += 1;
             continue;
         }
 
-        // 4. Check visual left-kombu placed before consonant
+        // 3. Check visual left-kombu placed before consonant
         let prev_is_bare_consonant = out.chars().next_back().is_some_and(is_consonant_scalar);
         if options.reorder_visual_kombu
             && !prev_is_bare_consonant
             && (c == KOMBU_E || c == KOMBU_EE || c == KOMBU_AI)
         {
-            let remainder: String = chars[i + 1..].iter().collect();
-            if let Some((base_cons, len_bytes)) = match_consonant_prefix(&remainder) {
-                let cons_char_count = remainder[..len_bytes].chars().count();
-                let after_cons_idx = i + 1 + cons_char_count;
+            if let Some(cons_len) = consonant_prefix_len(&chars[i + 1..]) {
+                let after_cons_idx = i + 1 + cons_len;
+                let base_cons = &chars[i + 1..after_cons_idx];
                 let next_char = chars.get(after_cons_idx).copied();
                 let la_followed_by_sign = next_char == Some(TAMIL_LA)
                     && chars
@@ -118,14 +119,14 @@ pub fn repair_tamil_text(text: &str, options: &RepairOptions) -> RepairResult {
 
                 if c == KOMBU_E && next_char == Some(VOWEL_SIGN_AA) {
                     // ெ + C + ா -> C + ொ
-                    out.push_str(base_cons);
+                    out.extend(base_cons);
                     out.push(VOWEL_SIGN_O);
                     visual_kombu_count += 1;
                     i = after_cons_idx + 1;
                     continue;
                 } else if c == KOMBU_EE && next_char == Some(VOWEL_SIGN_AA) {
                     // ே + C + ா -> C + ோ
-                    out.push_str(base_cons);
+                    out.extend(base_cons);
                     out.push(VOWEL_SIGN_OO);
                     visual_kombu_count += 1;
                     i = after_cons_idx + 1;
@@ -135,14 +136,14 @@ pub fn repair_tamil_text(text: &str, options: &RepairOptions) -> RepairResult {
                         || (next_char == Some(TAMIL_LA) && !la_followed_by_sign))
                 {
                     // ெ + C + ௗ/ள -> C + ௌ
-                    out.push_str(base_cons);
+                    out.extend(base_cons);
                     out.push(VOWEL_SIGN_AU);
                     visual_kombu_count += 1;
                     i = after_cons_idx + 1;
                     continue;
                 } else {
                     // Normal kombu + consonant swap: ெ/ே/ை + C -> C + ெ/ே/ை
-                    out.push_str(base_cons);
+                    out.extend(base_cons);
                     out.push(c);
                     visual_kombu_count += 1;
                     i = after_cons_idx;

@@ -16,6 +16,16 @@ UNESCO / Perkins / ICEVI / WBU) and India's NIEPVD Bharathi Braille standard
   dots 1-2-3-4-5 (`\u281F`, `⠟`); `க்ஷ்` -> `⠈⠟`.
 - Inherent vowel `அ` (`\u0B85`) is omitted after consonants (as in Tamil Unicode);
   standalone `அ` uses dot 1 (`\u2801`, `⠁`).
+- **Hiatus.** An independent vowel directly after an inherent-`a` consonant (or
+  `க்ஷ`) is written consonant + dot 1 + vowel cell, because the vowel cell alone
+  after a consonant is the dependent sign: `கஈ` -> `⠅⠁⠔` (dots 13-1-35),
+  `கீ` -> `⠅⠔`. The rule covers every vowel letter, so `கஅ` -> `⠅⠁⠁`. On decode,
+  dot 1 between a consonant and a vowel cell is this separator; consonant +
+  dot 1 with no vowel cell after it still decodes to consonant + `அ`. No
+  separator is used after a pulli consonant, a vowel sign, or another vowel.
+  Sources: NIEPVD/DEPwD *Standard Bharati Braille Codes* (4 January 2025),
+  rules 20, 22 and 24; NIEPVD *Bharati Braille 2.1* draft, Tamil section, rule 2,
+  which gives `கஈ` as 13-1-35.
 - Dependent vowel signs (`ா..ௌ`) share the same Braille cell as their
   corresponding independent vowels (`ஆ..ஔ`) and follow the consonant cell.
 - ASCII space (` `) maps to Braille Pattern Blank (`\u2800`, `⠀`) on encode;
@@ -38,6 +48,9 @@ UNESCO / Perkins / ICEVI / WBU) and India's NIEPVD Bharathi Braille standard
   Under `preserve`, unknown cells pass through unchanged.
 
 ## Guarantees
+
+- `strict` never returns Braille that decodes to a different word. Up to 0.4.0 the
+  separator was missing, so `மஇகா` was written with the cells of `மிகா`.
 
 - Every Tamil vowel, consonant (18 native + 5 Grantha), `க்ஷ`, Aytham, uyirmei,
   and mei form has a distinct, unambiguous Bharathi Braille representation and

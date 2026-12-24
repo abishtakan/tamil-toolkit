@@ -14,6 +14,7 @@ use tamil_norm::normalize_nfc;
 use tamil_punarchi::phonology::{
     classify_ugaram, contains_joiner, is_independent_uyir, is_vallinam_mei,
 };
+use tamil_punarchi::tables::in_closed_class;
 use tamil_punarchi::{
     is_thanikkuril_otru, punarchi_join, ContextSubtype, GrammaticalRelation, PunarchiContext,
     PunarchiProfile,
@@ -1218,8 +1219,11 @@ fn generate_noun(lemma: &str, f: &GrammaticalFeatures) -> Result<GenerateResult,
     }
 
     let mut alternatives: Vec<String> = Vec::new();
+    let mut truncated = false;
     for alt in variants {
-        if alt.surface != primary.surface && !alternatives.contains(&alt.surface) {
+        if alt.punarchi_joins_used > MAX_PUNARCHI_JOINS {
+            truncated = true;
+        } else if alt.surface != primary.surface && !alternatives.contains(&alt.surface) {
             alternatives.push(alt.surface);
         }
     }
@@ -1228,6 +1232,7 @@ fn generate_noun(lemma: &str, f: &GrammaticalFeatures) -> Result<GenerateResult,
         profile: MorphProfile::SenthamizhV1,
         surface: primary.surface,
         alternatives,
+        truncated,
         segments: primary.segments,
         punarchi_rules: primary.rules,
         verb_class_used: None,
@@ -1439,11 +1444,16 @@ fn prepare_vowel_attachment_base(
     }
 
     if let Ok(parts) = split_uyirmei(last_u) {
-        if parts.uyir == "\u{0B89}" && classify_ugaram(lemma).is_kurriyalugaram() {
+        // Nannul 164 also elides the full `உ` of a closed noun list (`கதவு` -> `கதவை`).
+        let elides_mutriyalugaram = in_closed_class("mutriyalugaram_elision_stems", lemma)
+            && tables::pronoun(lemma).is_none();
+        if parts.uyir == "\u{0B89}"
+            && (elides_mutriyalugaram || classify_ugaram(lemma).is_kurriyalugaram())
+        {
             let keep = lemma.len().saturating_sub(last_u.len());
             pieces[0].raw.truncate(keep);
             pieces[0].raw.push_str(&parts.mei);
-            rules.push("nannool_164_kurriyalugaram_elision".to_string());
+            rules.push(ugaram_elision_rule_for_word(lemma).to_string());
             joins += 1;
             return Ok((pieces, rules, joins));
         }
@@ -1837,8 +1847,9 @@ fn noun_singular_case_plans(lemma: &str, case: CaseTag) -> Result<Vec<CasePlan>,
     Ok(plans)
 }
 
+/// `க்கு` attaches directly after `ய்`, a front vowel, and the `வு` of `அறிவு` (`அறிவுக்கு`).
 fn is_eligible_for_direct_kku(last_u: &str) -> bool {
-    if last_u == "\u{0BAF}\u{0BCD}" {
+    if matches!(last_u, "\u{0BAF}\u{0BCD}" | "\u{0BB5}\u{0BC1}") {
         return true;
     }
     matches!(
@@ -2498,6 +2509,7 @@ fn generate_pronoun(lemma: &str, f: &GrammaticalFeatures) -> Result<GenerateResu
         profile: MorphProfile::SenthamizhV1,
         surface: built.surface,
         alternatives: Vec::new(),
+        truncated: false,
         segments: built.segments,
         punarchi_rules: built.rules,
         verb_class_used: None,
@@ -3748,6 +3760,7 @@ fn generate_verb(
         profile: MorphProfile::SenthamizhV1,
         surface: built.surface,
         alternatives: Vec::new(),
+        truncated: false,
         segments: built.segments,
         punarchi_rules: built.rules,
         verb_class_used: resolved.info,

@@ -261,7 +261,7 @@ the declared TN/SL coordinate boxes, with internal solar-ingress padding through
 2028. The finite range is not a claim of exact equivalence to a publisher or of
 all-location Tamil practice. Classical Vakiya civil conversion exposes solar
 years 1..9999 from its source equation/table domain, with Gregorian labels from
-0001-03-13; its five-limb Moon range has a separate Kali-day lower bound. This
+0001-03-12; its five-limb Moon range has a separate Kali-day lower bound. This
 is the defined calculation domain, not a claim of modern almanac accuracy
 across all centuries. Expose per-operation coverage and reject padding dates as
 query dates.

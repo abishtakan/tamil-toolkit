@@ -2,6 +2,7 @@
 //! See docs/specs/numerals-v0.1.md for the declared TN/SL lexical profiles.
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use tamil_core::normalize_nfc;
 mod formats;
 pub use formats::{
@@ -323,86 +324,92 @@ pub fn mixed_fraction_to_words(value: &MixedFraction, locale: Locale) -> Result<
     Ok(normalize_nfc(&compound))
 }
 
-fn parse_optional_remainder(
-    tail: &str,
-    nonzero: &[Op],
-    zero: &[Op],
-    divisor: u64,
-    rules: &[&[Rule]],
-    depth: usize,
-) -> Option<u64> {
-    // Check zero branch first
-    match zero {
-        [] if tail.is_empty() => return Some(0),
-        [Op::Literal(zlit)] if tail == *zlit => return Some(0),
-        _ => {}
-    }
-    // Check nonzero branch: [Op::Literal(nz_lit), Op::Substitute(Operand::Remainder, target_set)]
-    if let [Op::Literal(nz_lit), Op::Substitute(Operand::Remainder, target_set)] = nonzero {
-        if let Some(rem_str) = tail.strip_prefix(nz_lit) {
-            if let Some(rem) = parse_ruleset(rem_str, *target_set, rules, depth + 1) {
-                if rem > 0 && rem < divisor {
-                    return Some(rem);
-                }
-            }
-        }
-    }
-    None
+/// Longest text `words_to_number` reads, in NFC bytes. The longest number in range spells
+/// to 326 bytes.
+const MAX_WORDS_BYTES: usize = 512;
+
+/// Parses number words against the spellout rules. A place-value literal can match at
+/// several positions, so each span is parsed once per rule set and remembered.
+struct WordParser<'a> {
+    text: &'a str,
+    rules: &'static [&'static [Rule]],
+    parsed: BTreeMap<(usize, usize, usize), Option<u64>>,
 }
 
-fn parse_ruleset(text: &str, set: usize, rules: &[&[Rule]], depth: usize) -> Option<u64> {
-    if depth > 64 || text.is_empty() {
-        return None;
+impl WordParser<'_> {
+    fn parse(&mut self, start: usize, end: usize, set: usize) -> Option<u64> {
+        if start >= end {
+            return None;
+        }
+        if let Some(&known) = self.parsed.get(&(start, end, set)) {
+            return known;
+        }
+        let value = self.rules[set]
+            .iter()
+            .rev()
+            .find_map(|rule| self.apply(rule, start, end));
+        self.parsed.insert((start, end, set), value);
+        value
     }
-    for rule in rules[set].iter().rev() {
+
+    fn apply(&mut self, rule: &Rule, start: usize, end: usize) -> Option<u64> {
+        let text = &self.text[start..end];
         match rule.ops {
-            [Op::Literal(lit)] if text == *lit => {
-                return Some(rule.base);
-            }
+            [Op::Literal(lit)] => (text == *lit).then_some(rule.base),
             [Op::Literal(lit), Op::Optional(nonzero, zero)] => {
-                if let Some(tail) = text.strip_prefix(lit) {
-                    if let Some(rem) =
-                        parse_optional_remainder(tail, nonzero, zero, rule.divisor, rules, depth)
-                    {
-                        return rule.base.checked_add(rem);
-                    }
-                }
+                text.strip_prefix(lit)?;
+                let tail = start + lit.len();
+                rule.base
+                    .checked_add(self.remainder(tail, end, nonzero, zero, rule.divisor)?)
             }
             [Op::Substitute(Operand::Quotient, q_set), Op::Literal(lit), Op::Optional(nonzero, zero)] => {
-                for (pos, _) in text.match_indices(lit) {
-                    let left = &text[..pos];
-                    let tail = &text[pos + lit.len()..];
-                    if let Some(q) = parse_ruleset(left, *q_set, rules, depth + 1) {
-                        let min_q = rule.base / rule.divisor;
-                        if q >= min_q && q <= 99 {
-                            if let Some(rem) = parse_optional_remainder(
-                                tail,
-                                nonzero,
-                                zero,
-                                rule.divisor,
-                                rules,
-                                depth,
-                            ) {
-                                if let Some(val) =
-                                    q.checked_mul(rule.divisor).and_then(|v| v.checked_add(rem))
-                                {
-                                    return Some(val);
-                                }
-                            }
-                        }
+                text.match_indices(lit).find_map(|(position, _)| {
+                    let middle = start + position;
+                    let quotient = self.parse(start, middle, *q_set)?;
+                    if quotient < rule.base / rule.divisor || quotient > 99 {
+                        return None;
                     }
-                }
+                    let tail = middle + lit.len();
+                    let remainder = self.remainder(tail, end, nonzero, zero, rule.divisor)?;
+                    quotient.checked_mul(rule.divisor)?.checked_add(remainder)
+                })
             }
-            _ => {}
+            _ => None,
         }
     }
-    None
+
+    fn remainder(
+        &mut self,
+        start: usize,
+        end: usize,
+        nonzero: &[Op],
+        zero: &[Op],
+        divisor: u64,
+    ) -> Option<u64> {
+        let tail = &self.text[start..end];
+        if matches!(zero, [] if tail.is_empty())
+            || matches!(zero, [Op::Literal(literal)] if tail == *literal)
+        {
+            return Some(0);
+        }
+        let [Op::Literal(literal), Op::Substitute(Operand::Remainder, set)] = nonzero else {
+            return None;
+        };
+        tail.strip_prefix(literal)?;
+        self.parse(start + literal.len(), end, *set)
+            .filter(|&value| value > 0 && value < divisor)
+    }
 }
 
 /// Exact inverse of `to_words` for CLDR 49 formal Tamil number words (`-MAX_INTEGER..=MAX_INTEGER`).
+///
+/// Text longer than 512 NFC bytes is rejected unread; no number in range spells that long.
 pub fn words_to_number(text: &str, locale: Locale) -> Result<i64, String> {
     let err = || "invalid Tamil number words".to_owned();
     let normalized = normalize_nfc(text);
+    if normalized.len() > MAX_WORDS_BYTES {
+        return Err(format!("Tamil number words exceed {MAX_WORDS_BYTES} bytes"));
+    }
     if normalized.is_empty() || normalized.trim() != normalized {
         return Err(err());
     }
@@ -412,7 +419,14 @@ pub fn words_to_number(text: &str, locale: Locale) -> Result<i64, String> {
     } else {
         (false, normalized.as_str())
     };
-    let mag = parse_ruleset(body, tables::NUMBERING, locale.rules(), 0).ok_or_else(err)?;
+    let mut parser = WordParser {
+        text: body,
+        rules: locale.rules(),
+        parsed: BTreeMap::new(),
+    };
+    let mag = parser
+        .parse(0, body.len(), tables::NUMBERING)
+        .ok_or_else(err)?;
     if mag > MAX_INTEGER as u64 || (negative && mag == 0) {
         return Err(err());
     }
@@ -423,6 +437,11 @@ pub fn words_to_number(text: &str, locale: Locale) -> Result<i64, String> {
         Err(err())
     }
 }
+
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 #[cfg(test)]
 mod tests {

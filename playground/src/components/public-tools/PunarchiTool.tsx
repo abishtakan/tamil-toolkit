@@ -924,6 +924,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
           ] as const
         ).map(({ id, icon: Icon, label }) => (
           <button
+            aria-pressed={activeTab === id}
             key={id}
             type="button"
             onClick={() => setActiveTab(id)}
@@ -953,6 +954,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                   {t.tools.punarchi.firstLabel}
                 </label>
                 <input
+                  aria-label={t.tools.punarchi.firstLabel}
                   type="text"
                   value={first}
                   onChange={(e) => setFirst(e.target.value)}
@@ -981,6 +983,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                   {t.tools.punarchi.secondLabel}
                 </label>
                 <input
+                  aria-label={t.tools.punarchi.secondLabel}
                   type="text"
                   value={second}
                   onChange={(e) => setSecond(e.target.value)}
@@ -1000,6 +1003,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                   const isCurrent = first === preset.first && second === preset.second;
                   return (
                     <button
+                      aria-pressed={isCurrent}
                       key={preset.id}
                       type="button"
                       onClick={() => loadIntoJoinLab(preset.first, preset.second, preset.context)}
@@ -1045,13 +1049,14 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                   ] as const
                 ).map((opt) => (
                   <button
+                    aria-pressed={relation === opt.id}
                     key={opt.id}
                     type="button"
                     title={opt.tip}
                     onClick={() => handleRelationChange(opt.id)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                       relation === opt.id
-                        ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
+                        ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
                         : "bg-[var(--bg-canvas)] border-[var(--border-line)] text-[var(--color-mai)] hover:border-[var(--color-semman)]"
                     }`}
                   >
@@ -1060,6 +1065,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                 ))}
 
                 <button
+                  aria-pressed={poetic}
                   type="button"
                   onClick={() => setPoetic((v) => !v)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
@@ -1100,6 +1106,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                       {t.tools.punarchi.subtypeLabel}
                     </label>
                     <select
+                      aria-label={t.tools.punarchi.subtypeLabel}
                       value={subtype}
                       onChange={(e) => setSubtype(e.target.value)}
                       className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-line)] text-xs text-[var(--color-mai)]"
@@ -1120,6 +1127,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                       {t.tools.punarchi.lexicalClassLabel}
                     </label>
                     <select
+                      aria-label={t.tools.punarchi.lexicalClassLabel}
                       value={lexicalClass}
                       onChange={(e) => setLexicalClass(e.target.value)}
                       className="w-full px-3 py-2 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-line)] text-xs text-[var(--color-mai)]"
@@ -1382,6 +1390,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                 <Badge variant="outline">{batchResults.length}</Badge>
               </div>
               <Textarea
+                aria-label={t.tools.punarchi.title + " — batch"}
                 rows={4}
                 value={batchText}
                 onChange={(e) => setBatchText(e.target.value)}
@@ -1444,6 +1453,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                   {t.tools.punarchi.splitInputLabel}
                 </label>
                 <input
+                  aria-label={t.tools.punarchi.splitInputLabel}
                   type="text"
                   value={splitSurface}
                   onChange={(e) => {
@@ -1457,6 +1467,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
 
               <div className="flex items-center gap-2 pb-1">
                 <button
+                  aria-pressed={splitPoetic}
                   type="button"
                   onClick={() => setSplitPoetic((v) => !v)}
                   className={`px-3 py-2 rounded-lg text-xs font-medium border inline-flex items-center gap-1.5 cursor-pointer ${
@@ -1497,6 +1508,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
               <div className="flex flex-wrap gap-2">
                 {featuredSplitPresets.map((preset) => (
                   <button
+                    aria-pressed={splitSurface === preset.surface}
                     key={preset.surface}
                     type="button"
                     onClick={() => {
@@ -1687,12 +1699,13 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                 ] as const
               ).map((ch) => (
                 <button
+                  aria-pressed={sutraChapter === ch.id}
                   key={ch.id}
                   type="button"
                   onClick={() => setSutraChapter(ch.id)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
                     sutraChapter === ch.id
-                      ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
+                      ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
                       : "bg-[var(--bg-canvas)] border-[var(--border-line)] text-[var(--color-mai)] hover:border-[var(--color-semman)]"
                   }`}
                 >
@@ -1701,6 +1714,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
               ))}
 
               <button
+                aria-pressed={onlyEditionNotes}
                 type="button"
                 onClick={() => setOnlyEditionNotes((v) => !v)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
@@ -1720,6 +1734,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-[var(--color-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
+                  aria-label={t.tools.punarchi.title + " — sutra search"}
                   type="text"
                   value={sutraSearch}
                   onChange={(e) => setSutraSearch(e.target.value)}
@@ -1746,6 +1761,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                 const cw = getSutraCrosswalk(entry.sutra);
                 return (
                   <button
+                    aria-pressed={isSelected}
                     key={entry.sutra}
                     type="button"
                     onClick={() => setSelectedSutraNum(entry.sutra)}
@@ -2091,7 +2107,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
             </div>
           </Card>
 
-          {/* Developer Architecture & In-Browser 261-Test Suite (Collapsible) */}
+          {/* Developer Architecture & In-Browser Test Suite (Collapsible) */}
           <Card className="p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -2105,8 +2121,8 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                 </h3>
                 <p className="text-xs text-[var(--color-muted)] mt-0.5">
                   {isTa
-                    ? "அனைத்து 261 நன்னூல் சோதனைகளையும் உங்கள் உலாவியிலேயே நேரடியாக இயக்கிச் சரிபார்க்கலாம்."
-                    : "Run all 261 canonical Nannūl test cases live in your browser, or inspect the 4-stage engine pipeline."}
+                    ? `அனைத்து ${REVIEW_DATA.golden_count} நன்னூல் சோதனைகளையும் உங்கள் உலாவியிலேயே நேரடியாக இயக்கிச் சரிபார்க்கலாம்.`
+                    : `Run all ${REVIEW_DATA.golden_count} canonical Nannūl test cases live in your browser, or inspect the 4-stage engine pipeline.`}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2153,6 +2169,7 @@ export function PunarchiTool({ engineReady }: PunarchiToolProps) {
                   </div>
                   <div className="flex items-center gap-2">
                     <select
+                      aria-label={t.tools.punarchi.title + " — golden tag"}
                       value={goldenFilterTag}
                       onChange={(e) => setGoldenFilterTag(e.target.value)}
                       className="px-2.5 py-1 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-line)] text-xs"

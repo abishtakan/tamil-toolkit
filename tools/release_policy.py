@@ -316,6 +316,22 @@ def verify_run(run, workflow_id, manifest, source_sha, policy):
             "Artifact source differs from the reviewed commit; rebuild using the new release harness")
 
 
+def require_merged(source_sha, branch, root=ROOT):
+    """Requires the reviewed commit to be part of the protected branch, so that a
+    build of an unmerged branch never runs with publishing credentials."""
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
+
+    # Publish jobs start from a depth-1 checkout; ancestry needs the branch history.
+    shallow = git("rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+    remote_ref = f"refs/remotes/origin/{branch}"
+    fetched = git("fetch", "--no-tags", *(["--unshallow"] if shallow else []),
+                  "origin", f"+refs/heads/{branch}:{remote_ref}")
+    require(fetched.returncode == 0, f"Cannot fetch origin/{branch}: {fetched.stderr.strip()}")
+    require(git("merge-base", "--is-ancestor", source_sha, remote_ref).returncode == 0,
+            f"Source {source_sha} is not an ancestor of origin/{branch}")
+
+
 def verified_archives(directory, expected):
     require(read_json(directory / "release-source.json") == expected, f"Source/release mismatch: {directory.name}")
     actual = hashes(directory)
@@ -341,6 +357,41 @@ def metadata_matches(content, version):
     metadata = BytesParser().parsebytes(content)
     require(metadata.get("Name", "").replace("_", "-") == "tamil-toolkit" and metadata["Version"] == version,
             "Python archive metadata/version mismatch")
+
+
+def python_distributions(python_version):
+    """The files one release uploads to PyPI: `{platform: wheel}` and the single sdist."""
+    wheels = {platform: f"tamil_toolkit-{python_version}-cp311-abi3-{tag}.whl" for platform, tag in (
+        ("linux", "manylinux2014_x86_64.manylinux_2_17_x86_64"),
+        ("windows", "win_amd64"),
+        ("macos", "macosx_11_0_arm64"),
+    )}
+    return wheels, f"tamil_toolkit-{python_version}.tar.gz"
+
+
+def pypi_files(python_version):
+    """`{filename: sha256}` of what PyPI already serves for a version; empty if none."""
+    req = urllib.request.Request(f"https://pypi.org/pypi/tamil-toolkit/{python_version}/json",
+                                 headers={"User-Agent": "tamil-toolkit-release-verifier"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            return {}
+        raise
+    return {entry["filename"]: entry["digests"]["sha256"] for entry in data["urls"]}
+
+
+def drop_uploaded(dist, python_version):
+    """Leaves only the files PyPI lacks, so a partial upload can be retried
+    without skip-existing. A file already there must be the reviewed one."""
+    uploaded = pypi_files(python_version)
+    for path in sorted(dist.iterdir()):
+        if path.name in uploaded:
+            require(hashlib.sha256(path.read_bytes()).hexdigest() == uploaded[path.name],
+                    f"{path.name} on PyPI differs from the reviewed build")
+            path.unlink()
 
 
 def verify(registry, directory, source_sha, package=None, dist=None, root=ROOT):
@@ -379,11 +430,9 @@ def verify(registry, directory, source_sha, package=None, dist=None, root=ROOT):
         output.update(tarball=str(archives[1]), npm_tag=policy["npm_tag"], version=policy["version"])
     elif registry == "pypi":
         selected = []
-        for platform, suffix in (("linux", "manylinux2014_x86_64.manylinux_2_17_x86_64"),
-                                 ("windows", "win_amd64"), ("macos", "macosx_11_0_arm64")):
+        wheels, sdist = python_distributions(policy["python_version"])
+        for platform, wheel in wheels.items():
             paths = verified_archives(directory / f"python-{platform}", expected)
-            wheel = f"tamil_toolkit-{policy['python_version']}-cp311-abi3-{suffix}.whl"
-            sdist = f"tamil_toolkit-{policy['python_version']}.tar.gz"
             require({p.name for p in paths} == {wheel, sdist}, f"Python {platform} artifact scope/version mismatch")
             wheel_path = next(p for p in paths if p.name == wheel)
             with zipfile.ZipFile(wheel_path) as packed:
@@ -460,17 +509,14 @@ def is_published(registry, package, version=None, root=ROOT):
             py_ver = parse_version(version)["python_version"]
         except ValueError:
             py_ver = version
-        url = f"https://pypi.org/pypi/{package}/{py_ver}/json"
-        req = urllib.request.Request(url, headers={"User-Agent": "tamil-toolkit-release-verifier"})
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                return resp.status == 200
-        except urllib.error.HTTPError as err:
-            if err.code == 404:
-                return False
+            uploaded = pypi_files(py_ver)
+        except urllib.error.HTTPError:
             raise
         except Exception:
             return False
+        wheels, sdist = python_distributions(py_ver)
+        return {sdist, *wheels.values()} <= set(uploaded)
     else:
         raise ValueError(f"Unknown registry: {registry}")
 
@@ -493,6 +539,8 @@ def update_changelog(changelog_text, version, python_version, today=None, force=
         return changelog_text
     prefix, unreleased = match.group(1), match.group(2).strip()
     if not unreleased and not force:
+        return changelog_text
+    if re.search(rf"(?m)^## {re.escape(version)} / ", changelog_text):
         return changelog_text
     new_header = f"## Unreleased\n\n## {version} / Python {python_version} - {today}\n\n"
     if unreleased:
@@ -770,10 +818,8 @@ def release_record(run_id, root=ROOT, output=None):
     npm_run_str = f"[run {npm_run_id}](https://github.com/{REPOSITORY}/actions/runs/{npm_run_id})" if npm_run_id else "pending"
     pypi_run_str = f"[run {pypi_run_id}](https://github.com/{REPOSITORY}/actions/runs/{pypi_run_id})" if pypi_run_id else "pending"
 
-    linux_wheel = f"tamil_toolkit-{python_version}-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
-    win_wheel = f"tamil_toolkit-{python_version}-cp311-abi3-win_amd64.whl"
-    mac_wheel = f"tamil_toolkit-{python_version}-cp311-abi3-macosx_11_0_arm64.whl"
-    sdist = f"tamil_toolkit-{python_version}.tar.gz"
+    wheels, sdist = python_distributions(python_version)
+    linux_wheel, win_wheel, mac_wheel = wheels["linux"], wheels["windows"], wheels["macos"]
 
     pypi_table = f"""| File | SHA-256 |
 | --- | --- |
@@ -873,10 +919,14 @@ def main():
     elif args.task == "record":
         record(args.directory, root=args.root)
     elif args.task == "verify-run":
+        policy = load(args.root)
         verify_run(read_json(args.run_info), args.workflow_id,
-                   read_json(args.directory / "rust/release-source.json"), args.source_sha, load(args.root))
+                   read_json(args.directory / "rust/release-source.json"), args.source_sha, policy)
+        require_merged(args.source_sha, policy["branch"], root=args.root)
     elif args.task == "verify":
         output = verify(args.registry, args.directory, args.source_sha, args.package, args.dist, root=args.root)
+        if args.registry == "pypi":
+            drop_uploaded(args.dist, load(args.root)["python_version"])
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
                 stream.writelines(f"{key}={value}\n" for key, value in output.items())

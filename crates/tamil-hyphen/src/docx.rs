@@ -1,6 +1,6 @@
-use std::fs;
-use std::io::{Cursor, Read, Write};
-use std::path::Path;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Cursor, Read, Write};
+use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
@@ -8,6 +8,12 @@ use crate::text::{hyphenate_text, is_tamil_char, tokenize_words, TextToken};
 use crate::types::{DocxError, DocxStats, HyphenationConfig};
 
 const SOFT_HYPHEN: char = '\u{00AD}';
+
+/// Largest uncompressed size accepted for one archive entry. A small file can claim, or unpack to,
+/// far more than the machine can hold.
+const MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
+/// Largest uncompressed size accepted for a whole archive.
+const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Checks if a ZIP entry name represents a WordprocessingML part containing text prose.
 pub fn is_prose_xml_part(name: &str) -> bool {
@@ -40,6 +46,9 @@ pub fn process_xml_text(
     let mut cursor = 0;
     let bytes = xml.as_bytes();
     let len = bytes.len();
+    // Past these there is no closing tag left to look for.
+    let last_wt_close = xml.rfind("</w:t>");
+    let last_mt_close = xml.rfind("</m:t>");
 
     while cursor < len {
         // Count paragraphs (<w:p> or <w:p ...)
@@ -57,7 +66,8 @@ pub fn process_xml_text(
         let is_wt = bytes[cursor..].starts_with(b"<w:t");
         let is_mt = bytes[cursor..].starts_with(b"<m:t");
 
-        if is_wt || is_mt {
+        let last_close = if is_wt { last_wt_close } else { last_mt_close };
+        if (is_wt || is_mt) && last_close.is_some_and(|close| cursor < close) {
             let tag_name = if is_wt { "w:t" } else { "m:t" };
             let tag_len = tag_name.len() + 1; // 4
             let after_tag = cursor + tag_len;
@@ -143,9 +153,20 @@ pub fn process_xml_text(
 }
 
 /// Hyphenates an in-memory `.docx` archive byte buffer and returns the updated archive and statistics.
+///
+/// An archive with an entry over 256 MiB uncompressed, or over 1 GiB in total, is an error.
 pub fn process_docx_bytes(
     data: &[u8],
     config: Option<&HyphenationConfig>,
+) -> Result<(Vec<u8>, DocxStats), DocxError> {
+    process_within(data, config, MAX_ENTRY_BYTES, MAX_TOTAL_BYTES)
+}
+
+fn process_within(
+    data: &[u8],
+    config: Option<&HyphenationConfig>,
+    max_entry: u64,
+    max_total: u64,
 ) -> Result<(Vec<u8>, DocxStats), DocxError> {
     let reader = Cursor::new(data);
     let mut archive = ZipArchive::new(reader)?;
@@ -155,6 +176,7 @@ pub fn process_docx_bytes(
     let mut writer = ZipWriter::new(out_cursor);
 
     let mut stats = DocxStats::default();
+    let mut remaining = max_total;
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
@@ -164,8 +186,19 @@ pub fn process_docx_bytes(
             .compression_method(file.compression())
             .unix_permissions(file.unix_mode().unwrap_or(0o644));
 
-        let mut content = Vec::with_capacity(file.size() as usize);
-        file.read_to_end(&mut content)?;
+        // The size in the header is only a claim, so the bytes read are what count.
+        let limit = max_entry.min(remaining);
+        let mut content = Vec::new();
+        if file.size() <= limit {
+            file.by_ref().take(limit + 1).read_to_end(&mut content)?;
+        }
+        if file.size() > limit || content.len() as u64 > limit {
+            return Err(DocxError::InvalidArchive(format!(
+                "'{name}' is too large: at most {max_entry} bytes per entry and {max_total} in \
+                 total are accepted uncompressed"
+            )));
+        }
+        remaining -= content.len() as u64;
 
         if is_prose_xml_part(&name) {
             let xml_str = String::from_utf8(content).map_err(|e| DocxError::XmlError {
@@ -197,7 +230,55 @@ pub fn process_docx_bytes(
     Ok((finished_cursor.into_inner(), stats))
 }
 
+/// Writes `data` to a new file beside `target` and then renames it into place, so `target` is
+/// always either the old file or the complete new one.
+fn replace_file(target: &Path, data: &[u8]) -> io::Result<()> {
+    let permissions = match fs::metadata(target) {
+        // Renaming would get round a read-only file.
+        Ok(existing) if existing.permissions().readonly() => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("Output file is read-only: {}", target.display()),
+            ))
+        }
+        Ok(existing) => Some(existing.permissions()),
+        Err(_) => None,
+    };
+
+    let (temp_path, mut temp) = create_beside(target)?;
+    let written = (|| {
+        temp.write_all(data)?;
+        temp.sync_all()?;
+        drop(temp);
+        if let Some(permissions) = permissions {
+            fs::set_permissions(&temp_path, permissions)?;
+        }
+        fs::rename(&temp_path, target)
+    })();
+    if written.is_err() {
+        // The write error is the one worth reporting.
+        let _ = fs::remove_file(&temp_path);
+    }
+    written
+}
+
+/// Creates a file next to `target` under a name nothing else is using.
+fn create_beside(target: &Path) -> io::Result<(PathBuf, File)> {
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let mut attempt = 0u32;
+    loop {
+        let path = target.with_file_name(format!(".{name}.{}-{attempt}.tmp", std::process::id()));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < 1000 => attempt += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Reads a `.docx` file from `input`, hyphenates all Tamil prose runs, and writes to `output`.
+///
+/// `output` may be `input` itself. An existing output is replaced only once the new file is complete.
 pub fn process_docx_file<P: AsRef<Path>, Q: AsRef<Path>>(
     input: P,
     output: Q,
@@ -216,19 +297,55 @@ pub fn process_docx_file<P: AsRef<Path>, Q: AsRef<Path>>(
     let input_bytes = fs::read(input_path)?;
     let (output_bytes, stats) = process_docx_bytes(&input_bytes, config)?;
 
-    // Handle atomic write (especially when input and output point to the same file)
-    if input_path == output_path {
-        let temp_path = input_path.with_extension("docx.tmp");
-        fs::write(&temp_path, &output_bytes)?;
-        fs::rename(&temp_path, output_path)?;
-    } else {
-        if let Some(parent) = output_path.parent() {
-            if !parent.as_os_str().is_empty() && !parent.exists() {
-                fs::create_dir_all(parent)?;
-            }
+    if let Some(parent) = output_path.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            fs::create_dir_all(parent)?;
         }
-        fs::write(output_path, &output_bytes)?;
     }
+    // Follow a symbolic link to the file it names instead of replacing the link.
+    let target = fs::canonicalize(output_path).unwrap_or_else(|_| output_path.to_path_buf());
+    replace_file(&target, &output_bytes)?;
 
     Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn archive(entries: &[(&str, usize)]) -> Vec<u8> {
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, size) in entries {
+            writer
+                .start_file(*name, SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(&vec![b' '; *size]).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn uncompressed_sizes_are_capped() {
+        let data = archive(&[("word/document.xml", 600), ("word/media/a.png", 600)]);
+        assert!(process_within(&data, None, 600, 1200).is_ok());
+
+        let entry = process_within(&data, None, 599, 1200).unwrap_err();
+        assert!(entry
+            .to_string()
+            .contains("'word/document.xml' is too large"));
+        let total = process_within(&data, None, 600, 1199).unwrap_err();
+        assert!(total
+            .to_string()
+            .contains("'word/media/a.png' is too large"));
+    }
+
+    /// The header claims 5 bytes; the entry unpacks to 5,000.
+    #[test]
+    fn an_understated_size_does_not_pass_the_cap() {
+        let mut data = archive(&[("word/document.xml", 5000)]);
+        let central = data.windows(4).position(|b| b == b"PK\x01\x02").unwrap();
+        data[central + 24..central + 28].copy_from_slice(&5u32.to_le_bytes());
+        let error = process_within(&data, None, 600, 1200).unwrap_err();
+        assert!(error.to_string().contains("is too large"), "{error}");
+    }
 }

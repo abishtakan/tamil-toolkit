@@ -40,7 +40,7 @@ all intermediate and resulting dates must remain in profile coverage.
 
 Thirukanitham retains its 2024–2027 public date domain and TN/SL context
 requirements. Vakiya retains solar years 1–9999, Gregorian labels beginning
-0001-03-13, and the fixed Ujjain mean-sunrise civil boundary. Neither operation
+0001-03-12, and the fixed Ujjain mean-sunrise civil boundary. Neither operation
 extends a profile or fills unsupported dates.
 
 Month/year addition uses internal ordinal month boundaries for target length,
@@ -58,6 +58,7 @@ does not extend either profile's ingress/date coverage.
 The independent year vectors use Thirukanitham's saved JPL DE441 ingress
 references plus its independently pinned Chennai report context, and the
 Vakiya 1947 year uses the 1962 solar equations and Bag's Kali epoch
-correspondence. The Vakiya day-add anchor is the printed Kali day 1,844,004
-mapping to the end of Purattasi 24 on 1947-10-11. These vectors stay planned
+correspondence. The Vakiya day-add anchor is the printed Kali day 1,844,004,
+the days gone at the end of Purattasi 24. That day is 1947-10-10; it ends at
+the mean sunrise of 1947-10-11 (see `calendar-vakya-civil-v1.md`). These vectors stay planned
 pending separate calendar-owner review.

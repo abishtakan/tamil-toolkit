@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, test, vi } from "vitest";
@@ -12,6 +14,7 @@ import {
   filterManifestPacks,
   mountLexiconFromUrl,
   type LexiconPackManifest,
+  type LexiconPackManifestEntry,
 } from "../src/lexicon-loader.js";
 import type { LexiconCompactPackSummary, LexiconStatsResult } from "../src/api.js";
 
@@ -132,8 +135,9 @@ describe("JS/WASM lexicon v2 bindings and loader", () => {
   });
 
   test("preserves exact export parity between Node and Web entrypoints", () => {
+    // GitHub release assets send no CORS header, so a browser cannot read them.
     expect(DEFAULT_LEXICON_MANIFEST_URL).toBe(
-      "https://github.com/abishtakan/tamil-toolkit/releases/latest/download/MANIFEST.json",
+      "https://tamil-toolkit-playground.vercel.app/lexicon-packs/MANIFEST.json",
     );
     for (const key of [
       "lexiconSearchEnglish",
@@ -383,14 +387,128 @@ describe("JS/WASM lexicon v2 bindings and loader", () => {
     ));
     nodeApi.lexicon_unload_pack(null);
     try {
-      expect((await nodeApi.mountLexiconFromUrl({ manifestUrl, fetchFn })).loadedPackIds).toEqual(["core"]);
+      const live = await nodeApi.mountLexiconFromUrl({ manifestUrl, fetchFn });
+      expect(live.loadedPackIds).toEqual(["core"]);
+      expect(live).not.toHaveProperty("manifestError");
+      const gone = async () => new Response("gone", { status: 410, statusText: "Gone" });
+      const withdrawn = await nodeApi.mountLexiconFromUrl({ manifestUrl, fetchFn: gone });
+      expect(withdrawn.skippedPackIds).toEqual(["core"]);
+      expect(withdrawn.manifestError).toContain("410 Gone");
       nodeApi.lexicon_unload_pack(null);
       const offline = vi.fn(async (url: RequestInfo | URL) => { throw new Error(`offline: ${url}`); });
       const result = await nodeApi.mountLexiconFromUrl({ manifestUrl, fetchFn: offline });
       expect(result.loadedPackIds).toEqual(["core"]);
+      expect(result.manifestError).toBe(`offline: ${manifestUrl}`);
       expect(offline).toHaveBeenCalledExactlyOnceWith(manifestUrl);
     } finally {
       nodeApi.lexicon_unload_pack(null);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("mounts from nested and flat hosts", async () => {
+    const { files, manifest } = buildMockFixture();
+    for (const flat of [false, true]) {
+      const served = new Map(
+        Object.entries(files).map(([path, bytes]) => [flat ? path.split("/").pop()! : path, bytes]),
+      );
+      const server = createServer((request, response) => {
+        const path = request.url!.slice("/packs/".length);
+        const body = path === "MANIFEST.json" ? JSON.stringify(manifest) : served.get(path);
+        response.writeHead(body === undefined ? 404 : 200).end(body);
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      try {
+        const { port } = server.address() as AddressInfo;
+        const loaded: Record<string, Uint8Array> = {};
+        const result = await mountLexiconFromUrl({
+          profile: "full",
+          baseUrl: `http://127.0.0.1:${port}/packs`,
+          loadLexiconPackBytes: (packId, bytes) => {
+            const entry = manifest.packs.find((pack) => pack.summary.pack_id === packId)!;
+            loaded[entry.file] = bytes;
+            return entry.summary;
+          },
+        });
+        expect(result.loadedPackIds).toHaveLength(5);
+        expect(loaded).toEqual(files);
+      } finally {
+        server.close();
+      }
+    }
+  });
+
+  test("bounds downloads and refuses local or downgraded pack URLs", async () => {
+    const { files, manifest } = buildMockFixture();
+    const core = manifest.packs[0];
+    const attempt = (
+      entry: Partial<LexiconPackManifestEntry>,
+      respond: (url: string) => Response = () => new Response(files[core.file] as BodyInit),
+    ) => {
+      const manifestUrl = "https://packs.example.test/MANIFEST.json";
+      const packs = [{ ...core, ...entry }];
+      return mountLexiconFromUrl({
+        manifestUrl,
+        fetchFn: async (url) =>
+          String(url) === manifestUrl
+            ? new Response(JSON.stringify({ ...manifest, packs }))
+            : respond(String(url)),
+        loadLexiconPackBytes: () => core.summary,
+      });
+    };
+    expect((await attempt({})).loadedPackIds).toEqual(["core"]);
+
+    let sent = 0;
+    const oversized = () =>
+      new Response(
+        new ReadableStream({
+          pull: (controller) => {
+            sent += 1;
+            controller.enqueue(new Uint8Array(1024));
+            if (sent === 100) controller.close();
+          },
+        }),
+      );
+    await expect(attempt({}, oversized)).rejects.toThrow("exceeds the expected size of 9 bytes");
+    expect(sent).toBeLessThan(5);
+    const summary = { ...core.summary, byte_len: undefined as unknown as number };
+    await expect(attempt({ summary })).rejects.toThrow("missing byte_len");
+
+    await expect(attempt({ url: "file:///etc/core.tlpack" })).rejects.toThrow("may not use");
+    await expect(attempt({ url: "http://packs.example.test/core.tlpack" })).rejects.toThrow("may not use");
+    await expect(attempt({}, () => {
+      const response = new Response(files[core.file] as BodyInit);
+      Object.defineProperty(response, "url", { value: "http://packs.example.test/core.tlpack" });
+      return response;
+    })).rejects.toThrow("may not use");
+
+    await expect(mountLexiconFromUrl({
+      manifestUrl: "https://packs.example.test/MANIFEST.json",
+      fetchFn: async () => new Response(" ".repeat(1024 * 1024 + 1)),
+      loadLexiconPackBytes: () => core.summary,
+    })).rejects.toThrow("exceeds the expected size");
+  });
+
+  test("prunes stale entries for a page-relative base URL", async () => {
+    const { files, manifest } = buildMockFixture();
+    const cache = new MemoryCache();
+    const stale = `https://app.example.test/packs/open/core.tlpack?sha256=${"a".repeat(64)}`;
+    await cache.put(stale, new Response("old"));
+    vi.stubGlobal("caches", { open: async () => cache });
+    vi.stubGlobal("location", { href: "https://app.example.test/page" });
+    try {
+      await mountLexiconFromUrl({
+        baseUrl: "/packs",
+        packIds: ["core"],
+        fetchFn: async (url) =>
+          new Response(String(url).endsWith("MANIFEST.json")
+            ? JSON.stringify(manifest)
+            : (files["open/core.tlpack"] as BodyInit)),
+        loadLexiconPackBytes: () => manifest.packs[0].summary,
+      });
+      expect(await cache.match(stale)).toBeUndefined();
+      expect(await cache.match("https://app.example.test/packs/MANIFEST.json")).toBeDefined();
+    } finally {
       vi.unstubAllGlobals();
     }
   });

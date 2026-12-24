@@ -30,7 +30,7 @@
           {
             "type": "command",
             "command": "python -c \"import os,runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PROJECT_DIR'],'tools','agent_hook.py'),run_name='__main__')\" stop",
-            "timeout": 600
+            "timeout": 3600
           }
         ]
       }

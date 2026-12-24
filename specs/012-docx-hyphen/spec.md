@@ -94,13 +94,13 @@ As a technical writer and document author, I want detailed documentation and ste
   - `-i, --input <PATH>`: Input `.docx` file path.
   - `-o, --output <PATH>`: Output `.docx` file path (required unless `--inplace` is specified).
   - `--inplace`: Overwrite the input file safely using atomic replacement.
-  - `--left-min <N>`: Minimum letters before first hyphen (default: `2`).
-  - `--right-min <N>`: Minimum letters after last hyphen (default: `2`).
+  - `--left-min <N>`: Minimum letters before first hyphen (default: `3`).
+  - `--right-min <N>`: Minimum letters after last hyphen (default: `3`).
   - `-v, --verbose`: Print detailed statistics (paragraphs, words, hyphens inserted).
 - **FR-007**: System MUST provide Rust public functions in `tamil_hyphen::docx`:
   - `process_docx_bytes(data: &[u8], config: Option<&HyphenationConfig>) -> Result<(Vec<u8>, DocxStats), DocxError>`
   - `process_docx_file<P: AsRef<Path>, Q: AsRef<Path>>(input: P, output: Q, config: Option<&HyphenationConfig>) -> Result<DocxStats, DocxError>`
-- **FR-008**: System MUST expose Python bindings in `tamil_toolkit.hyphen.process_docx(input_path, output_path, left_min=2, right_min=2)`.
+- **FR-008**: System MUST expose Python bindings in `tamil_toolkit.hyphen.process_docx(input_path, output_path, left_min=3, right_min=3)`.
 - **FR-009**: System MUST document integration instructions in `docs/integrations/word-docx-batch.md`.
 
 ---

@@ -358,7 +358,7 @@ export function renderManifestXml(baseUrl) {
         <bt:String id="WrapNoHyphen.Label" DefaultValue="Wrap Without Hyphen">
           <bt:Override Locale="ta-IN" Value="குறியின்றி மடி" />
         </bt:String>
-        <bt:String id="RemoveHyphens.Label" DefaultValue="Remove Hyphenation">
+        <bt:String id="RemoveHyphens.Label" DefaultValue="Remove Tamil Breaks">
           <bt:Override Locale="ta-IN" Value="சொல் பிரிப்பு நீக்கு" />
         </bt:String>
         <bt:String id="InsertDate.Label" DefaultValue="Insert Tamil Date">
@@ -380,7 +380,7 @@ export function renderManifestXml(baseUrl) {
         <bt:String id="HyphenSelection.Tooltip" DefaultValue="Soft-hyphenate the selected text or active paragraph at valid Tamil syllable boundaries." />
         <bt:String id="HyphenDoc.Tooltip" DefaultValue="Soft-hyphenate all body and table paragraphs in the document." />
         <bt:String id="WrapNoHyphen.Tooltip" DefaultValue="Insert zero-width syllable wrap points without showing any visible hyphen." />
-        <bt:String id="RemoveHyphens.Tooltip" DefaultValue="Removes only automatic Tamil soft-hyphenation breaks (preserves manual '-' hyphens)." />
+        <bt:String id="RemoveHyphens.Tooltip" DefaultValue="Removes soft hyphens and zero-width breaks inside Tamil words, including hand-typed ones. Other words are not touched." />
         <bt:String id="InsertDate.Tooltip" DefaultValue="Insert today's formatted Tamil solar date and Thiruvalluvar year at the cursor." />
         <bt:String id="NumToWords.Tooltip" DefaultValue="Convert the selected number into formal Tamil words." />
       </bt:LongStrings>
@@ -394,6 +394,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const prodXml = renderManifestXml(PROD_BASE_URL);
 
   fs.writeFileSync(path.join(addinDir, "manifest.xml"), prodXml, "utf8");
+  if (!process.env.ADDIN_BASE_URL) {
+    fs.writeFileSync(path.join(addinDir, "release", "tamil-toolkit-word-manifest.xml"), prodXml, "utf8");
+  }
 
   if (fs.existsSync(distDir)) {
     fs.writeFileSync(path.join(distDir, "manifest.prod.xml"), prodXml, "utf8");

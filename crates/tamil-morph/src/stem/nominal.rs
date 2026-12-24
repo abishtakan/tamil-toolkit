@@ -26,11 +26,13 @@ const TT: &str = "\u{0B9F}\u{0BCD}";
 const RR: &str = "\u{0BB1}\u{0BCD}";
 const L_MEI: &str = "\u{0BB2}\u{0BCD}";
 const LL_MEI: &str = "\u{0BB3}\u{0BCD}";
+const V_MEI: &str = "\u{0BB5}\u{0BCD}";
 const T_MEI: &str = "\u{0BA4}\u{0BCD}";
 const TU: &str = "\u{0BA4}\u{0BC1}";
 const AN_CHARIYAI: &str = "\u{0B85}\u{0BA9}\u{0BCD}";
 const ARRU_CHARIYAI: &str = "\u{0B85}\u{0BB1}\u{0BCD}\u{0BB1}\u{0BC1}";
 const A: &str = "\u{0B85}";
+const AI: &str = "\u{0B90}";
 const MIN_PRODUCTIVE_ALTERNATION: u8 = 18;
 
 struct CaseEntry {
@@ -39,6 +41,7 @@ struct CaseEntry {
     spec: SuffixSpec,
     suffixes: Vec<&'static str>,
     strength: u8,
+    analysis_only: bool,
     weak: bool,
     allowed_after_plural: bool,
     requires_singular_oblique: bool,
@@ -91,7 +94,8 @@ fn nominal_index() -> &'static NominalIndex {
             let id = case.text("id").unwrap_or("");
             let case_name = case.text("case").unwrap_or("");
             let suffixes = compute_case_suffixes(case, form);
-            let weak = case.flag("analysis_only") == Some(true) || form == A || id == "case_4_ku";
+            let analysis_only = case.flag("analysis_only") == Some(true);
+            let weak = analysis_only || form == A || id == "case_4_ku";
             let strength = (form.len() as u8).min(24);
             let chariyai_applicable = chariyai_in.is_some_and(|inc| {
                 form != inc.form
@@ -117,6 +121,7 @@ fn nominal_index() -> &'static NominalIndex {
                 spec,
                 suffixes,
                 strength,
+                analysis_only,
                 weak,
                 allowed_after_plural: case.flag("allowed_after_plural") == Some(true),
                 requires_singular_oblique: case.flag("requires_singular_oblique") == Some(true),
@@ -184,6 +189,15 @@ fn nominal_index() -> &'static NominalIndex {
     })
 }
 
+/// The case that a stripped ending marks, including the inner ending of a compound form.
+pub(super) fn case_of(form: &str) -> Option<&'static str> {
+    nominal_index()
+        .cases
+        .iter()
+        .find(|case| case.suffixes.contains(&form))
+        .map(|case| case.case_name)
+}
+
 pub(super) fn pronouns(surface: &str) -> Vec<Reading> {
     let idx = nominal_index();
     let mut matches = Vec::new();
@@ -203,6 +217,8 @@ pub(super) fn pronouns(surface: &str) -> Vec<Reading> {
                     suffixes: vec![AN_CHARIYAI],
                     evidence: Evidence::Paradigm,
                     specificity: 5 + (AN_CHARIYAI.len() as u8) + 48,
+                    analysis_only: false,
+                    unproven: false,
                 });
             }
         }
@@ -227,6 +243,7 @@ pub(super) fn pronouns(surface: &str) -> Vec<Reading> {
                 raw_host,
                 boundary_suffix,
                 case.requires_singular_oblique,
+                !matches!(case.case_name, "dative" | "genitive"),
             );
             if chariyai.is_none() && case.requires_singular_oblique && case.spec.is_vowel_initial {
                 if let Some(prefix) = raw_host.strip_suffix(T_MEI) {
@@ -241,6 +258,10 @@ pub(super) fn pronouns(surface: &str) -> Vec<Reading> {
             for row in tables::PRONOUN.iter().copied() {
                 let Some(lemma) = row.text("lemma") else {
                     continue;
+                };
+                let classical = |oblique: &str| {
+                    row.texts("analysis_only_obliques")
+                        .any(|value| value == oblique)
                 };
                 if case.dative_kku && !allows_pronoun_dative_kku(raw_host) {
                     continue;
@@ -263,14 +284,7 @@ pub(super) fn pronouns(surface: &str) -> Vec<Reading> {
                         }
                     })
                     .map(|oblique| {
-                        let base_prio = if row
-                            .texts("analysis_only_obliques")
-                            .any(|value| value == oblique)
-                        {
-                            0
-                        } else {
-                            5
-                        };
+                        let base_prio = if classical(oblique) { 0 } else { 5 };
                         base_prio + if chariyai.is_some() { 12 } else { 0 }
                     })
                     .max()
@@ -292,6 +306,10 @@ pub(super) fn pronouns(surface: &str) -> Vec<Reading> {
                         specificity: priority.unwrap_or_default()
                             + (case.form.len() as u8)
                             + if override_match { 48 } else { 30 },
+                        analysis_only: case.analysis_only
+                            || (!override_match
+                                && priority == Some(if chariyai.is_some() { 12 } else { 0 })),
+                        unproven: false,
                     });
                 }
             }
@@ -365,6 +383,7 @@ pub(super) fn nouns(
             strength,
             Evidence::Productive,
             requires_pack,
+            Support::default(),
         );
     }
     for case in &idx.cases {
@@ -384,9 +403,13 @@ pub(super) fn nouns(
             let mut suffixes = case.suffixes.clone();
             suffixes.extend(chariyai);
             let boundary_suffix = chariyai.unwrap_or(case.form);
-            for (base, rule_strength) in
-                boundary_alternatives(idx, raw, boundary_suffix, case.requires_singular_oblique)
-            {
+            for (base, rule_strength) in boundary_alternatives(
+                idx,
+                raw,
+                boundary_suffix,
+                case.requires_singular_oblique,
+                true,
+            ) {
                 if case.allowed_after_plural {
                     for (lemma, suffix, plural_strength, plural_requires_pack) in
                         plurals(idx, &base)
@@ -400,6 +423,10 @@ pub(super) fn nouns(
                             case.strength + plural_strength + 24,
                             Evidence::Productive,
                             plural_requires_pack || (case.weak && chariyai.is_none()),
+                            Support {
+                                analysis_only: case.analysis_only,
+                                unproven: false,
+                            },
                         );
                     }
                 }
@@ -407,6 +434,13 @@ pub(super) fn nouns(
                     continue;
                 }
                 let productive = rule_strength >= MIN_PRODUCTIVE_ALTERNATION;
+                // `சென்னை` and `எல்லை` have the shape of `கல்லை`, so doubling proves an
+                // accusative only for a listed root.
+                let unproven = case.form == AI
+                    && chariyai.is_none()
+                    && (!productive
+                        || (fast_is_thanikkuril_otru_nfc(&base)
+                            && tables::protected_root(&base).is_none()));
                 propose(
                     &mut proposals,
                     base,
@@ -418,6 +452,10 @@ pub(super) fn nouns(
                         Evidence::Tentative
                     },
                     case.weak && !(chariyai.is_some() && productive),
+                    Support {
+                        analysis_only: case.analysis_only,
+                        unproven,
+                    },
                 );
             }
         }
@@ -427,6 +465,7 @@ pub(super) fn nouns(
             .cmp(&a.evidence)
             .then_with(|| b.specificity.cmp(&a.specificity))
             .then_with(|| a.requires_pack.cmp(&b.requires_pack))
+            .then_with(|| a.support.analysis_only.cmp(&b.support.analysis_only))
             .then_with(|| a.lemma.cmp(&b.lemma))
             .then_with(|| a.suffixes.cmp(&b.suffixes))
     });
@@ -457,6 +496,8 @@ pub(super) fn nouns(
                 suffixes: proposal.suffixes,
                 evidence: proposal.evidence,
                 specificity: proposal.specificity,
+                analysis_only: proposal.support.analysis_only,
+                unproven: proposal.support.unproven && !attested,
             });
         }
     }
@@ -467,12 +508,20 @@ fn is_pronoun_or_oblique(lemma: &str) -> bool {
     nominal_index().pronoun_stems.binary_search(&lemma).is_ok()
 }
 
+#[derive(Clone, Copy, Default)]
+struct Support {
+    analysis_only: bool,
+    /// Many citation nouns end in `-ஐ`, so a plain `-ஐ` match proves nothing alone.
+    unproven: bool,
+}
+
 struct Proposal {
     lemma: String,
     suffixes: Vec<&'static str>,
     specificity: u8,
     evidence: Evidence,
     requires_pack: bool,
+    support: Support,
 }
 
 fn propose(
@@ -482,16 +531,19 @@ fn propose(
     specificity: u8,
     evidence: Evidence,
     weak: bool,
+    support: Support,
 ) {
     let mut units = FastLetters::new(&lemma);
     let Some(first) = units.next() else { return };
     let last = units.last();
     let finish = last.unwrap_or(first);
     let valid_final = fast_unit_vowel_nfc(finish).is_some()
-        || LEGAL_EETRU_MEI.contains(&finish)
-        || GRANTHA_MEI.contains(&finish);
+        || ((LEGAL_EETRU_MEI.contains(&finish) || GRANTHA_MEI.contains(&finish))
+            && !lemma[..lemma.len() - finish.len()].ends_with(finish));
+    // A final `வ்` is a glide unless a pack lists the word (the analyzer has the same limit).
     let requires_pack = weak
         || !valid_final
+        || finish == V_MEI
         || is_pronoun_or_oblique(&lemma)
         || (last.is_none() && tables::protected_root(&lemma).is_none());
     proposals.push(Proposal {
@@ -500,6 +552,7 @@ fn propose(
         specificity,
         evidence,
         requires_pack,
+        support,
     });
 }
 
@@ -587,19 +640,26 @@ fn plurals(idx: &NominalIndex, surface: &str) -> Vec<(String, &'static str, u8, 
     matches
 }
 
+/// `doubles_otru` applies Nannul 205: a single short vowel plus consonant doubles before a
+/// vowel (`கல்லை`), so `மலை` cannot be `மல்` + `ஐ`. Pronoun datives and genitives (`எனக்கு`,
+/// `எனது`) attach to the undoubled stem.
 fn boundary_alternatives(
     idx: &NominalIndex,
     raw: &str,
     suffix: &str,
     oblique: bool,
+    doubles_otru: bool,
 ) -> Vec<(String, u8)> {
-    let mut alternatives = vec![(raw.to_owned(), 0)];
     if !oblique {
-        return alternatives;
+        return vec![(raw.to_owned(), 0)];
     }
     let vowel_suffix = FastLetters::new(suffix)
         .next()
         .is_some_and(fast_is_independent_uyir_nfc);
+    let mut alternatives = Vec::new();
+    if !(doubles_otru && vowel_suffix && fast_is_thanikkuril_otru_nfc(raw)) {
+        alternatives.push((raw.to_owned(), 0));
+    }
     let Some(final_unit) = fast_last_unit_nfc(raw) else {
         return alternatives;
     };
@@ -635,9 +695,18 @@ fn boundary_alternatives(
                 Some((prefix.to_owned(), 22))
             }
             "kurriyalugaram_drop" if vowel_suffix && rule.id == "obl_kurriyalugaram_drop" => {
-                with_short_u(prefix, final_unit)
-                    .filter(|lemma| fast_classify_ugaram_nfc(lemma).is_kurriyalugaram())
-                    .map(|lemma| (lemma, 5))
+                with_short_u(prefix, final_unit).and_then(|lemma| {
+                    // A listed elision stem (`கதவு`) outranks the glide reading `கத` + `வ்`.
+                    if in_closed_class("mutriyalugaram_elision_stems", &lemma)
+                        && !in_closed_class("demonstrative_u_stems", &lemma)
+                    {
+                        Some((lemma, 24))
+                    } else {
+                        fast_classify_ugaram_nfc(&lemma)
+                            .is_kurriyalugaram()
+                            .then_some((lemma, 5))
+                    }
+                })
             }
             _ => None,
         };

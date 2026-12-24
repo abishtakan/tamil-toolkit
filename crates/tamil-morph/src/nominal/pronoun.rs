@@ -2,6 +2,7 @@
 
 use tamil_core::compose_uyirmei;
 use tamil_punarchi::is_thanikkuril_otru;
+use tamil_punarchi::phonology::unit_vowel;
 use tamil_punarchi::tables::{in_closed_class, oblique_forms};
 
 use super::units::{
@@ -18,6 +19,7 @@ use crate::{CaseTag, MorphemeSegment, MorphemeSlot, NumberTag, PosTag, StemSourc
 const U: &str = "\u{0B89}";
 const AI: &str = "\u{0B90}";
 const T_MEI: &str = "\u{0BA4}\u{0BCD}";
+const Y_MEI: &str = "\u{0BAF}\u{0BCD}";
 const V_MEI: &str = "\u{0BB5}\u{0BCD}";
 const AN_CHARIYAI: &str = "\u{0B85}\u{0BA9}\u{0BCD}";
 const AR_CHARIYAI: &str = "\u{0B85}\u{0BB1}\u{0BCD}";
@@ -36,8 +38,20 @@ pub(super) fn collect_pronoun_candidates(
     // 1. Bare nominative pronoun (unhosted or nominative-governing postposition, no overt case).
     if slice.case.is_none() && matches!(post_governs, None | Some("nominative")) {
         if let Some(row) = tables::pronoun(&slice.stem_text) {
-            if let Some(cand) = emit_bare_pronoun(nfc_surface, slice, row) {
-                out.push(cand);
+            out.extend(emit_bare_pronoun(
+                nfc_surface,
+                slice,
+                row,
+                &slice.stem_units,
+                None,
+            ));
+        } else if post_governs.is_some() {
+            // A glide joins the pronoun to `அற்ற`/`இல்லாத` (`அவையற்ற`, `அதுவில்லாத`).
+            if let Some((glide, host, rule)) = split_glide(&slice.stem_units) {
+                if let Some(row) = tables::pronoun(&join_units(host)) {
+                    let link = Some((glide, rule));
+                    out.extend(emit_bare_pronoun(nfc_surface, slice, row, host, link));
+                }
             }
         }
         // Bare genitive override (`அதன்`, `இதன்`, `எதன்`) when unhosted.
@@ -136,13 +150,28 @@ fn pronoun_gloss(row: RuleRow, is_oblique: bool, is_analysis_only: bool) -> Stri
     format!("{prefix}{tag}{suffix}")
 }
 
+/// Split a Nannul 162 glide fused with the next vowel off the end of `units`.
+fn split_glide(units: &[UnitNode]) -> Option<(&UnitNode, &[UnitNode], &'static str)> {
+    let (glide, host) = units.split_last()?;
+    let vowel = unit_vowel(&host.last()?.text)?;
+    let front = matches!(vowel.as_str(), "\u{0B87}" | "\u{0B88}" | "\u{0B90}");
+    let rule = match glide.text.as_str() {
+        Y_MEI if front => "nannool_162_udambadumei_y",
+        V_MEI if !front => "nannool_162_udambadumei_v",
+        _ => return None,
+    };
+    glide.fused_right.then_some((glide, host, rule))
+}
+
 fn emit_bare_pronoun(
     nfc_surface: &str,
     slice: &OuterSlice<'_>,
     row: RuleRow,
+    host: &[UnitNode],
+    glide: Option<(&UnitNode, &'static str)>,
 ) -> Option<NominalCandidate> {
     let lemma = row.text("lemma")?;
-    let span = span_of_units(&slice.stem_units)?;
+    let span = span_of_units(host)?;
     let pakuti = segment_from_span(
         MorphemeSlot::Pakuti,
         lemma,
@@ -150,8 +179,19 @@ fn emit_bare_pronoun(
         pronoun_gloss(row, false, false),
         span,
     );
+    let mut segments = vec![pakuti];
     let mut rules = Vec::new();
-    if span.fused_right {
+    if let Some((glide, rule)) = glide {
+        segments.push(segment_from_span(
+            MorphemeSlot::Sandhi,
+            glide.text.clone(),
+            nfc_surface,
+            rule.trim_start_matches("nannool_162_"),
+            span_of_units(std::slice::from_ref(glide))?,
+        ));
+        push_rule(&mut rules, rule);
+        push_rule(&mut rules, "nannool_204_udalmel_uyir");
+    } else if span.fused_right {
         push_rule(&mut rules, "nannool_204_udalmel_uyir");
     }
     Some(build_nominal_candidate(
@@ -162,7 +202,7 @@ fn emit_bare_pronoun(
         pronoun_number(row),
         1,
         CaseTag::Nominative,
-        vec![pakuti],
+        segments,
         rules,
         slice,
         false,
@@ -538,11 +578,22 @@ fn collect_oblique_stem_pronouns(
         units: Vec<UnitNode>,
         otru_sandhi: Option<(UnitNode, String)>,
     }
-    let mut stem_candidates = vec![ObliqueStemCandidate {
-        text: slice.stem_text.clone(),
-        units: slice.stem_units.clone(),
-        otru_sandhi: None,
-    }];
+    // Nannul 205 doubles a short monosyllabic stem before a vowel (`என்னை`), so an undoubled
+    // stem there is no oblique. Datives and genitives (`எனக்கு`, `எனது`) do not double.
+    let must_double = vowel_boundary
+        && is_thanikkuril_otru(&slice.stem_text)
+        && !slice
+            .case
+            .as_ref()
+            .is_some_and(|c| matches!(c.case_tag, CaseTag::Dative | CaseTag::Genitive));
+    let mut stem_candidates = Vec::new();
+    if !must_double {
+        stem_candidates.push(ObliqueStemCandidate {
+            text: slice.stem_text.clone(),
+            units: slice.stem_units.clone(),
+            otru_sandhi: None,
+        });
+    }
 
     // *Thanikkuril Otru* doubled coda (`என்` + `ன்` + `ஐ` = `என்னை`).
     if vowel_boundary

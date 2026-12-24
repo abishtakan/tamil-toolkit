@@ -307,7 +307,18 @@ itrans = "q"
 harvard_kyoto = "H"
 phonetic = "q"
 
-# Official TamilNet'99 (Tamil99) keyboard layout
+# Separators that stop two adjacent letters reading as one token. Schemes with no
+# sourced convention are omitted and do merge them; see docs/specs/translit-v0.1.md.
+# ISO 15919 colon: Anthony P. Stone, "How to use ISO 15919", Notes (2002),
+#   https://web.archive.org/web/20110513235759id_/http://homepage.ntlworld.com/stone-catend/trinotes.htm
+# ITRANS underscore: Avinash Chopde, ITRANS 5.3 TRANS.TXT ("use _ to break lexical scans"),
+#   https://sources.debian.org/src/itrans/5.3-6/TRANS.TXT/
+[separators]
+iso_15919 = ":"
+itrans = "_"
+
+# Official TamilNet'99 (Tamil99) keyboard layout and keystroke rules:
+#   http://www.tamilvu.org/Tamilnet99/annex2.htm (rule 1 lists KSHA as a consonant symbol)
 [tamil99]
 pulli_key = "f"
 aytham_key = "F"
@@ -348,9 +359,9 @@ consonants = [
   { key = "W", tamil = "ஷ" },
   { key = "E", tamil = "ஜ" },
   { key = "R", tamil = "ஹ" },
+  { key = "T", tamil = "க்ஷ" },
 ]
 special = [
-  { key = "T", tamil = "க்ஷ" },
   { key = "Y", tamil = "ஸ்ரீ" },
 ]
 homorganic_pairs = [
@@ -362,7 +373,10 @@ homorganic_pairs = [
   ["ன", "ற"],
 ]
 
-# Suratha Bamini live keystroke-to-Unicode layout
+# Suratha Bamini live keystroke-to-Unicode layout. Keys agree with lexicon/bamini.toml and
+# with the layout's own keyboard source, Keyman thamizha_bamini 2.2.2 (MIT), which alone
+# supplies "#", "@", and "|":
+#   https://github.com/keymanapp/keyboards/blob/master/release/t/thamizha_bamini/source/thamizha_bamini.kmn
 [suratha_bamini]
 pulli_key = ";"
 pre_vowel_e = "n"
@@ -372,6 +386,8 @@ post_vowel_aa = "h"
 post_vowel_i = "p"
 post_vowel_ii = "P"
 post_vowel_au_suffix = "s"
+# Any of these after a precomposed_u key lengthens it to the UU sign.
+uu_suffixes = ["+", "}", "h"]
 vowels = [
   { key = "m", tamil = "அ" },
   { key = "M", tamil = "ஆ" },
@@ -385,6 +401,7 @@ vowels = [
   { key = "x", tamil = "ஒ" },
   { key = "X", tamil = "ஓ" },
   { key = "~", tamil = "ஃ" },
+  { key = "/", tamil = "ஃ" },
 ]
 consonants = [
   { key = "f", tamil = "க" },
@@ -427,6 +444,32 @@ precomposed_u = [
   { key = "S", tamil = "ளு" },
   { key = "O", tamil = "ழு" },
   { key = "T", tamil = "வு" },
+]
+# Keys and key pairs with one fixed result. "h" before a pulli, I, or II key is the letter RA.
+fixed = [
+  { key = "$", tamil = "கூ" },
+  { key = "%", tamil = "மூ" },
+  { key = "&", tamil = "ரூ" },
+  { key = "^", tamil = "டூ" },
+  { key = "#", tamil = "சூ" },
+  { key = "b", tamil = "டி" },
+  { key = "B", tamil = "டீ" },
+  { key = "H", tamil = "ர்" },
+  { key = "h;", tamil = "ர்" },
+  { key = "hp", tamil = "ரி" },
+  { key = "hP", tamil = "ரீ" },
+  { key = "=", tamil = "ஸ்ரீ" },
+  { key = "[{", tamil = "ஜு" },
+  { key = "[_", tamil = "ஜூ" },
+  { key = "\\{", tamil = "ஷு" },
+  { key = "\\_", tamil = "ஷூ" },
+  { key = "]{", tamil = "ஸு" },
+  { key = "]_", tamil = "ஸூ" },
+  { key = "`{", tamil = "ஹு" },
+  { key = "`_", tamil = "ஹூ" },
+  { key = ">", tamil = "," },
+  { key = "@", tamil = ";" },
+  { key = "|", tamil = "'" },
 ]
 
 # Deterministic Anjal / Murasu phonetic Roman-to-Tamil input

@@ -247,13 +247,24 @@ fn format_i64_into(mut val: i64, buf: &mut [u8; 24]) -> &[u8] {
 }
 
 #[pyfunction]
-fn execute(request: &str) -> PyResult<String> {
-    tamil_toolkit::execute_json(request).map_err(PyValueError::new_err)
+fn execute(py: Python<'_>, request: &str) -> PyResult<String> {
+    py.detach(|| tamil_toolkit::execute_json(request))
+        .map_err(PyValueError::new_err)
 }
 
 #[pyfunction]
-fn load_lexicon_pack_bytes(bytes: &[u8]) -> PyResult<String> {
-    tamil_toolkit::lexicon::load_pack_bytes_json(bytes).map_err(PyValueError::new_err)
+fn load_lexicon_pack_bytes(py: Python<'_>, bytes: &[u8]) -> PyResult<String> {
+    py.detach(|| tamil_toolkit::lexicon::load_pack_bytes_json(bytes))
+        .map_err(PyValueError::new_err)
+}
+
+/// Validates a pack without mounting it, and returns its id and SHA-256 checksum.
+#[pyfunction]
+fn inspect_lexicon_pack_bytes(py: Python<'_>, bytes: &[u8]) -> PyResult<(String, String)> {
+    let summary = py
+        .detach(|| tamil_toolkit::lexicon::LoadedPack::parse_bytes(bytes).map(|p| p.summary()))
+        .map_err(PyValueError::new_err)?;
+    Ok((summary.pack_id, summary.checksum_sha256))
 }
 
 #[pyfunction]
@@ -338,6 +349,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("HOST_BATCH_OPTIMIZED", !cfg!(debug_assertions))?;
     module.add_function(wrap_pyfunction!(execute, module)?)?;
     module.add_function(wrap_pyfunction!(load_lexicon_pack_bytes, module)?)?;
+    module.add_function(wrap_pyfunction!(inspect_lexicon_pack_bytes, module)?)?;
     module.add_function(wrap_pyfunction!(batch_audit_tamil_texts, module)?)?;
     module.add_function(wrap_pyfunction!(batch_check_no_surrogates, module)?)?;
     module.add_function(wrap_pyfunction!(batch_canonical_json_sha256, module)?)?;

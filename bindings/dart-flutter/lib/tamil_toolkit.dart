@@ -747,40 +747,25 @@ class TamilToolkit {
         'op': 'braille_to_unicode',
         'input': {'text': text, 'errors': errors},
       }) as String;
-  DetectionResult detectEncoding(dynamic data) {
-    Map<String, dynamic> input;
-    if (data is String) {
-      input = {'text': data};
-    } else if (data is List<int>) {
-      if (data.any((x) => x > 255)) {
-        input = {'codes': data};
-      } else {
-        input = {'bytes': data};
-      }
-    } else {
-      throw ArgumentError('data must be String or List<int>');
+  static Map<String, dynamic> _detectionInput(dynamic data) {
+    if (data is String) return {'text': data};
+    if (data is List<int>) {
+      // Only 16-bit font codes exceed a byte.
+      return {data.any((value) => value > 255) ? 'codes' : 'bytes': data};
     }
-    final raw = execute({
-      'op': 'detect_encoding',
-      'input': input,
-    }) as Map<String, dynamic>;
-    return DetectionResult.fromJson(raw);
+    throw ArgumentError('data must be String or List<int>');
   }
 
-  String detectAndDecode(dynamic data) {
-    Map<String, dynamic> input;
-    if (data is String) {
-      input = {'text': data};
-    } else if (data is List<int>) {
-      input = {'bytes': data};
-    } else {
-      throw ArgumentError('data must be String or List<int>');
-    }
-    return execute({
-      'op': 'detect_and_decode',
-      'input': input,
-    }) as String;
-  }
+  DetectionResult detectEncoding(dynamic data) =>
+      DetectionResult.fromJson(execute({
+        'op': 'detect_encoding',
+        'input': _detectionInput(data),
+      }) as Map<String, dynamic>);
+
+  String detectAndDecode(dynamic data) => execute({
+        'op': 'detect_and_decode',
+        'input': _detectionInput(data),
+      }) as String;
 
   String formatFraction(int numerator, int denominator,
           {String digits = 'latin'}) =>
@@ -1424,67 +1409,68 @@ class TamilToolkit {
     );
   }
 
+  // Omitted options stay out of the request, so Rust owns every hyphenation default.
   Map<String, dynamic> hyphenateWord(
     String word, {
-    String delimiter = '\u00AD',
-    int leftMin = 2,
-    int rightMin = 2,
+    String? delimiter,
+    int? leftMin,
+    int? rightMin,
   }) =>
       execute({
         'op': 'hyphenate_word',
         'input': {
           'word': word,
-          'delimiter': delimiter,
-          'left_min': leftMin,
-          'right_min': rightMin,
+          if (delimiter != null) 'delimiter': delimiter,
+          if (leftMin != null) 'left_min': leftMin,
+          if (rightMin != null) 'right_min': rightMin,
         },
       }) as Map<String, dynamic>;
 
   List<dynamic> hyphenationPoints(
     String word, {
-    int leftMin = 2,
-    int rightMin = 2,
+    int? leftMin,
+    int? rightMin,
   }) =>
       execute({
         'op': 'hyphenation_points',
         'input': {
           'word': word,
-          'left_min': leftMin,
-          'right_min': rightMin,
+          if (leftMin != null) 'left_min': leftMin,
+          if (rightMin != null) 'right_min': rightMin,
         },
       }) as List<dynamic>;
 
   String hyphenateText(
     String text, {
-    String delimiter = '\u00AD',
-    int leftMin = 2,
-    int rightMin = 2,
+    String? delimiter,
+    int? leftMin,
+    int? rightMin,
   }) =>
       execute({
         'op': 'hyphenate_text',
         'input': {
           'text': text,
-          'delimiter': delimiter,
-          'left_min': leftMin,
-          'right_min': rightMin,
+          if (delimiter != null) 'delimiter': delimiter,
+          if (leftMin != null) 'left_min': leftMin,
+          if (rightMin != null) 'right_min': rightMin,
         },
       }) as String;
 
   Map<String, dynamic> wrapText(
     String text,
     int maxWidth, {
-    String delimiter = '-',
-    int leftMin = 2,
-    int rightMin = 2,
+    String? delimiter,
+    int? leftMin,
+    int? rightMin,
   }) =>
       execute({
         'op': 'wrap_text',
         'input': {
           'text': text,
           'max_width': maxWidth,
-          'delimiter': delimiter,
-          'left_min': leftMin,
-          'right_min': rightMin,
+          if (delimiter != null) 'delimiter': delimiter,
+          if (leftMin != null) 'left_min': leftMin,
+          if (rightMin != null) 'right_min': rightMin,
         },
       }) as Map<String, dynamic>;
 

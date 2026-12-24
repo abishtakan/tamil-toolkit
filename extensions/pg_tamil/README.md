@@ -63,7 +63,11 @@ psql -d pg_tamil -v pack_dir=/absolute/path/to/dist/lexicon-packs -f tests/lexic
 
 - `tamil_lexicon_init(dir TEXT DEFAULT NULL, profile TEXT DEFAULT NULL) -> TEXT`
   Initializes or reloads the backend-local pack registry (`profile`: `'open-lite'`,
-  `'open'`, `'local'`, or `'full'`). Returns a JSON summary.
+  `'open'`, `'local'`, or `'full'`). Returns a JSON summary. It reads `dir` with the
+  server's file access, so only superusers and the extension owner can call it.
+  To let another role, run
+  `GRANT EXECUTE ON FUNCTION tamil_lexicon_init(TEXT, TEXT) TO some_role;`.
+  The other functions stay available to every role and find the packs themselves.
 - `tamil_lexicon_stats() -> TEXT`
   Returns JSON `LexiconStoreStats` across all mounted packs.
 - `tamil_define(word TEXT, folded BOOLEAN DEFAULT FALSE) -> TEXT`

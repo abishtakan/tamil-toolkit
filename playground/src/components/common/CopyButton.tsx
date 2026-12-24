@@ -58,30 +58,35 @@ export function CopyButton({
   };
 
   return (
-    <Button
-      variant={variant}
-      size={size}
-      disabled={!text}
-      onClick={handleCopy}
-      className={className}
-      aria-label={copied ? displayCopiedLabel : displayLabel}
-      {...props}
-    >
-      {copied ? (
-        <>
-          <Check
-            className={`w-4 h-4 mr-1.5 ${
-              variant === "primary" ? "text-[#faf7f2]" : "text-[var(--color-semman)]"
-            }`}
-          />
-          <span>{displayCopiedLabel}</span>
-        </>
-      ) : (
-        <>
-          <Copy className="w-4 h-4 mr-1.5" />
-          <span>{displayLabel}</span>
-        </>
-      )}
-    </Button>
+    <>
+      <span role="status" className="sr-only">
+        {copied ? displayCopiedLabel : ""}
+      </span>
+      <Button
+        variant={variant}
+        size={size}
+        disabled={!text}
+        onClick={handleCopy}
+        className={className}
+        aria-label={copied ? displayCopiedLabel : displayLabel}
+        {...props}
+      >
+        {copied ? (
+          <>
+            <Check
+              className={`w-4 h-4 mr-1.5 ${
+                variant === "primary" ? "text-[#faf7f2]" : "text-[var(--color-semman)]"
+              }`}
+            />
+            <span>{displayCopiedLabel}</span>
+          </>
+        ) : (
+          <>
+            <Copy className="w-4 h-4 mr-1.5" />
+            <span>{displayLabel}</span>
+          </>
+        )}
+      </Button>
+    </>
   );
 }

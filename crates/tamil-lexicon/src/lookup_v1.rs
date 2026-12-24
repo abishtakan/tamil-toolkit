@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::budget::KeyBudget;
 pub use crate::v1::{
     CompiledAcceptance as Acceptance, CompiledAnnotation as Annotation,
     CompiledCoverage as Coverage, CompiledEndpoint as Endpoint, CompiledEntry as Entry,
@@ -169,6 +170,7 @@ pub fn lookup_with_validated_packs<'a>(
 
     let canonical_query = tamil_norm::normalize_nfc(input);
     let mut by_entry_id: BTreeMap<String, Entry> = BTreeMap::new();
+    let mut budget = KeyBudget::new();
 
     for pack in &opened {
         let fst = pack.view.fst_map()?;
@@ -178,7 +180,7 @@ pub fn lookup_with_validated_packs<'a>(
         let range = pack.view.posting_range(key_ord)?;
         let indices = pack.view.posting_entry_indices(range)?;
         for entry_ord in indices {
-            let mut entry = pack.view.entry(entry_ord)?;
+            let mut entry = pack.view.entry_within(entry_ord, &mut budget)?;
             if let Some(existing) = by_entry_id.get(&entry.entry_id) {
                 if existing.revision != entry.revision {
                     return Err("lexicon: incompatible pack versions".to_owned());

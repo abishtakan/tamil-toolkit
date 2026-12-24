@@ -2,9 +2,11 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertFreshSlimWasm } from "../../shared/prepare-slim-wasm.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const extDir = path.resolve(__dirname, "..");
+const repoRoot = path.resolve(extDir, "..", "..");
 const distDir = path.join(extDir, "dist");
 const MAX_ZIP_BYTES = 2 * 1024 * 1024; // 2 MiB strict budget (SC-005)
 
@@ -20,7 +22,7 @@ function createZip(sourceDir, outZip) {
     "            zf.write(p, p.relative_to(src).as_posix())",
   ].join("\n");
   const res = spawnSync("uv", ["run", "--locked", "python", "-", sourceDir, outZip], {
-    cwd: path.resolve(extDir, "..", ".."),
+    cwd: repoRoot,
     input: py,
     encoding: "utf8",
     stdio: ["pipe", "inherit", "inherit"],
@@ -39,6 +41,18 @@ if (!fs.existsSync(chromeDir) || !fs.existsSync(firefoxDir)) {
   process.exit(1);
 }
 
+// A package must carry the engine that the current sources build.
+const wasmDir = path.join(extDir, "src", "wasm");
+assertFreshSlimWasm(wasmDir);
+const engine = fs.readFileSync(path.join(wasmDir, "tamil_toolkit_bg.wasm"));
+for (const dir of [chromeDir, firefoxDir]) {
+  const packed = fs.readdirSync(path.join(dir, "assets")).filter((name) => name.endsWith(".wasm"));
+  if (packed.length !== 1 || !fs.readFileSync(path.join(dir, "assets", packed[0])).equals(engine)) {
+    console.error(`[package-zips] ${dir} holds an outdated WASM engine. Run the build again.`);
+    process.exit(1);
+  }
+}
+
 const chromeZip = path.join(distDir, "tamil-toolkit-chrome.zip");
 const firefoxZip = path.join(distDir, "tamil-toolkit-firefox.zip");
 
@@ -53,27 +67,53 @@ if (chromeBytes > MAX_ZIP_BYTES || firefoxBytes > MAX_ZIP_BYTES) {
   process.exit(1);
 }
 
-// Create reproducible AMO source archive with Linux rebuild instructions
+// AMO reviewers rebuild the add-on from this archive, so it holds the workspace files that build
+// needs: the engine, the binding, the extension, and the manifests the lockfiles cover.
+const AMO_SOURCES = [
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "Cargo.toml",
+  "Cargo.lock",
+  "rust-toolchain.toml",
+  "LICENSE",
+  "NOTICE",
+  "THIRD_PARTY_NOTICES.md",
+  "crates",
+  ":(glob)lexicon/*.toml",
+  "bindings/js-wasm",
+  "bindings/python/Cargo.toml",
+  "bindings/python/src",
+  "bindings/dart-flutter/rust",
+  "playground/package.json",
+  "integrations/office-word-addin/package.json",
+  "integrations/shared",
+  "integrations/browser-extension",
+  ":(exclude,glob)crates/*/tests/**",
+];
+const listed = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...AMO_SOURCES], {
+  cwd: repoRoot,
+  encoding: "utf8",
+  maxBuffer: 16 * 1024 * 1024,
+});
+if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
+
 const amoStageDir = path.join(distDir, "_amo_source_stage");
 fs.rmSync(amoStageDir, { recursive: true, force: true });
-fs.mkdirSync(amoStageDir, { recursive: true });
-for (const rel of ["package.json", "tsconfig.json", "vite.config.ts", "panel.html", "popup.html", "offscreen.html", "scripts", "src"]) {
-  const srcPath = path.join(extDir, rel);
-  if (fs.existsSync(srcPath)) {
-    fs.cpSync(srcPath, path.join(amoStageDir, rel), {
-      recursive: true,
-      filter: (p) => !p.includes(`${path.sep}wasm`),
-    });
-  }
+for (const rel of listed.stdout.split("\0")) {
+  const file = path.join(repoRoot, rel);
+  if (rel && fs.existsSync(file)) fs.cpSync(file, path.join(amoStageDir, rel));
 }
 fs.writeFileSync(
   path.join(amoStageDir, "BUILD_AMO.sh"),
   `#!/usr/bin/env bash
-set -euo pipefail
-# Reproducible Firefox AMO build from tamil-toolkit repository root:
-#   pnpm install --frozen-lockfile
-#   pnpm --filter tamil-browser-extension build
+# Rebuilds the Firefox add-on. Needs Node.js 24, pnpm 11.5.0 and rustup, which installs the
+# compiler named in rust-toolchain.toml.
 # Output: integrations/browser-extension/dist/firefox/
+set -euo pipefail
+cd "$(dirname "$0")"
+pnpm install --frozen-lockfile
+pnpm --filter tamil-browser-extension prepare-wasm
 pnpm --filter tamil-browser-extension build:firefox
 `,
   "utf8"

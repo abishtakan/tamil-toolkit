@@ -2,7 +2,7 @@
 
 # tamil-core
 
-**Tailored UAX #29 letter segmentation, Mei/Uyir splitting, Tholkappiyam phonology (mora/Maathirai, cognates/Ina Ezhuthu), zero-allocation syllable nuclei (Olippasai), and Unicode inspection.**
+**Tailored UAX #29 letter segmentation, Mei/Uyir splitting, Tholkappiyam phonology (mora/Maathirai, cognates/Ina Ezhuthu), borrowed syllable nuclei (Olippasai), and Unicode inspection.**
 
 [![crates.io version](https://img.shields.io/crates/v/tamil-core?style=flat-square)](https://crates.io/crates/tamil-core)
 [![crates.io downloads](https://img.shields.io/crates/d/tamil-core?style=flat-square&label=downloads)](https://crates.io/crates/tamil-core)
@@ -20,7 +20,7 @@
 | --- | --- |
 | **Segmentation** | Tailored Tamil grapheme clusters via `get_letters` or the borrowed `Letters` iterator (accurately preserving `க்ஷ` and `ஸ்ரீ`). |
 | **Phonology** | Tholkappiyam mora metrics (`Maathirai`, `baseline_maathirai`), letter quantity classification (`is_kuril`, `is_nedil`, `is_mei`, `is_otru`, `is_aytham`), and homorganic cognates (`get_cognate`, `are_cognates`). |
-| **Syllable Nuclei** | Zero-allocation orthographic syllable segmentation (`Olippasai`, `OlippasaiIter`) borrowing directly from input string slices. |
+| **Syllable Nuclei** | Orthographic syllable segmentation (`Olippasai`, `OlippasaiIter`) that borrows directly from input string slices. |
 | **Normalization** | NFC/NFD canonical normalization and scalar-level inspection. |
 | **Ezhuthu** | Mei/Uyir splitting and composition (`split_uyirmei`, `compose_uyirmei`). |
 
@@ -33,7 +33,7 @@ attempt complete Tamil linguistic coverage.
 cargo add tamil-core@=0.4.0
 ```
 
-Or add the exact alpha dependency to `Cargo.toml`:
+Or add the exact dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]

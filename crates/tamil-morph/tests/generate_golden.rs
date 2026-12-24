@@ -17,7 +17,7 @@ fn generate_fixture_structure_is_checked_without_runtime_feature() {
         .collect::<Vec<_>>();
     assert_eq!(
         selected.len(),
-        78,
+        81,
         "all planned generate fixtures must be present"
     );
     for row in selected {

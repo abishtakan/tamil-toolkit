@@ -6,9 +6,12 @@ import hashlib
 import http.server
 import json
 import os
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
-import socketserver
+import shutil
 import threading
 import time
 from typing import Any
@@ -63,11 +66,13 @@ def test_python_runtime_all_12_compiled_packs_and_benchmark() -> None:
         assert by_pack["local_literary"] == "heritage"
         assert by_pack["local_relations"] == "relations"
 
+        manifest = json.loads((PACKS_DIR / "MANIFEST.json").read_text(encoding="utf-8"))
+        summaries = [entry["summary"] for entry in manifest["packs"]]
         stats = tt.lexicon_stats()
         assert stats["pack_count"] == 12
-        assert stats["total_entries"] == 274100
-        assert stats["total_senses"] == 376308
-        assert stats["total_relations"] == 30858
+        assert stats["total_entries"] == sum(pack["entry_count"] for pack in summaries)
+        assert stats["total_senses"] == sum(pack["sense_count"] for pack in summaries)
+        assert stats["total_relations"] == sum(pack["relation_count"] for pack in summaries)
 
         # 3. Exact lookup across open + local
         q = tt.lexicon_query("\u0ba4\u0bae\u0bbf\u0bb4\u0bcd")
@@ -231,26 +236,47 @@ def test_python_lexicon_init_profiles() -> None:
         full = tt.lexicon_init(profile="full", path=PACKS_DIR)
         assert full["profile"] == "full"
         assert full["pack_count"] == 12
-        assert full["total_entries"] == 274100
+        assert full["total_entries"] == tt.lexicon_stats()["total_entries"]
         assert len(full["loaded"]) == 12
         assert tt.lexicon_stats()["pack_count"] == 12
     finally:
         tt.lexicon_unload_pack(None)
 
 
+FIXTURE_PACK = ROOT / "tests/fixtures/morph-v0.1/morph_v01_fixture.tlpack"
+
+
+def _fixture_pack(pack_id: str, tier: str) -> bytes:
+    """The compiled fixture renamed in place; JSON whitespace keeps every offset."""
+    raw = FIXTURE_PACK.read_bytes()
+    rights = "test-fixture" if tier == "verified_open" else "unresolved"
+    for old, new in (
+        (b'"pack_id":"morph_v01_fixture","pack_tier":"verified_open"', f'"pack_id":"{pack_id}","pack_tier":"{tier}"'),
+        (b'"rights_status":"test-fixture"', f'"rights_status":"{rights}"'),
+    ):
+        assert raw.count(old) == 1
+        raw = raw.replace(old, new.encode().ljust(len(old)))
+    return raw[:192] + hashlib.sha256(raw[:192] + raw[224:]).digest() + raw[224:]
+
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+
+@contextmanager
+def _serve(directory: Path) -> Iterator[str]:
+    """Serve `directory` over HTTP and yield its base URL."""
+    handler = partial(_QuietHandler, directory=str(directory))
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as httpd:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{httpd.server_address[1]}"
+        finally:
+            httpd.shutdown()
+
+
 def _sample_manifest_and_files(base_dir: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
-    payloads = {
-        "open/core.tlpack": b"core",
-        "open/names_taxa.tlpack": b"names",
-        "open/regional.tlpack": b"regional",
-        "open/ta_wiktionary.tlpack": b"tawiki",
-        "local/local_core.tlpack": b"local",
-    }
-    header = b"TMLPACK2".ljust(192, b"\0")
-    blobs = {
-        path: header + hashlib.sha256(header + body).digest() + body
-        for path, body in payloads.items()
-    }
     pack_specs = [
         ("core", "open/core.tlpack", "verified_open", "dictionary"),
         ("names_taxa", "open/names_taxa.tlpack", "verified_open", "names_taxa"),
@@ -259,8 +285,9 @@ def _sample_manifest_and_files(base_dir: Path) -> tuple[dict[str, Any], dict[str
         ("local_core", "local/local_core.tlpack", "local_historical", "dictionary"),
     ]
     manifest_packs = []
+    blobs = {}
     for pack_id, rel_file, tier, category in pack_specs:
-        raw = blobs[rel_file]
+        raw = blobs[rel_file] = _fixture_pack(pack_id, tier)
         file_path = base_dir / rel_file
         file_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.write_bytes(raw)
@@ -378,62 +405,179 @@ def test_python_lexicon_download_offline_http_and_file(tmp_path: Path) -> None:
     serve_dir = tmp_path / "server"
     _sample_manifest_and_files(serve_dir)
 
-    class QuietHandler(http.server.SimpleHTTPRequestHandler):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, directory=str(serve_dir), **kwargs)
+    with _serve(serve_dir) as base:
+        manifest_url = f"{base}/MANIFEST.json"
+        dest_lite = tmp_path / "dl_lite"
+        res1 = tt.lexicon_download("open-lite", dest=dest_lite, manifest_url=manifest_url)
+        assert res1["downloaded"] == ["core", "names_taxa", "regional"]
+        assert res1["skipped"] == []
+        assert (dest_lite / "open/core.tlpack").is_file()
+        assert (dest_lite / "MANIFEST.json").is_file()
+        assert not (dest_lite / "open/ta_wiktionary.tlpack").exists()
 
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-            return
+        # Second run skips unchanged SHA-256 files
+        res2 = tt.lexicon_download("open-lite", dest=dest_lite, manifest_url=manifest_url)
+        assert res2["downloaded"] == []
+        assert res2["skipped"] == ["core", "names_taxa", "regional"]
 
-    with socketserver.TCPServer(("127.0.0.1", 0), QuietHandler) as httpd:
-        port = httpd.server_address[1]
-        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-        thread.start()
-        try:
-            manifest_url = f"http://127.0.0.1:{port}/MANIFEST.json"
-            dest_lite = tmp_path / "dl_lite"
-            res1 = tt.lexicon_download("open-lite", dest=dest_lite, manifest_url=manifest_url)
-            assert res1["downloaded"] == ["core", "names_taxa", "regional"]
-            assert res1["skipped"] == []
-            assert (dest_lite / "open/core.tlpack").is_file()
-            assert (dest_lite / "MANIFEST.json").is_file()
-            assert not (dest_lite / "open/ta_wiktionary.tlpack").exists()
+        # force=True re-downloads
+        res3 = tt.lexicon_download(
+            "open-lite", dest=dest_lite, manifest_url=manifest_url, force=True
+        )
+        assert res3["downloaded"] == ["core", "names_taxa", "regional"]
+        assert res3["skipped"] == []
 
-            # Second run skips unchanged SHA-256 files
-            res2 = tt.lexicon_download("open-lite", dest=dest_lite, manifest_url=manifest_url)
-            assert res2["downloaded"] == []
-            assert res2["skipped"] == ["core", "names_taxa", "regional"]
+        # Explicit packs & local profile via file:// URI
+        file_manifest_url = (serve_dir / "MANIFEST.json").as_uri()
+        dest_local = tmp_path / "dl_local"
+        res_local = tt.lexicon_download("local", dest=dest_local, manifest_url=file_manifest_url)
+        assert res_local["downloaded"] == ["local_core"]
+        assert (dest_local / "local/local_core.tlpack").is_file()
 
-            # force=True re-downloads
-            res3 = tt.lexicon_download(
-                "open-lite", dest=dest_lite, manifest_url=manifest_url, force=True
+        # SHA-256 mismatch aborts cleanly without leaving .tmp or target file
+        bad_manifest = json.loads((serve_dir / "MANIFEST.json").read_text(encoding="utf-8"))
+        bad_manifest["packs"][0]["summary"]["checksum_sha256"] = "0" * 64
+        bad_manifest_path = serve_dir / "BAD_MANIFEST.json"
+        bad_manifest_path.write_text(json.dumps(bad_manifest), encoding="utf-8")
+        dest_bad = tmp_path / "dl_bad"
+        with pytest.raises(ValueError, match="SHA-256 mismatch"):
+            tt.lexicon_download(
+                packs=["core"],
+                dest=dest_bad,
+                manifest_url=f"{base}/BAD_MANIFEST.json",
             )
-            assert res3["downloaded"] == ["core", "names_taxa", "regional"]
-            assert res3["skipped"] == []
+        assert not [path for path in dest_bad.rglob("*") if path.is_file()]
 
-            # Explicit packs & local profile via file:// URI
-            file_manifest_url = (serve_dir / "MANIFEST.json").as_uri()
-            dest_local = tmp_path / "dl_local"
-            res_local = tt.lexicon_download("local", dest=dest_local, manifest_url=file_manifest_url)
-            assert res_local["downloaded"] == ["local_core"]
-            assert (dest_local / "local/local_core.tlpack").is_file()
 
-            # SHA-256 mismatch aborts cleanly without leaving .tmp or target file
-            bad_manifest = json.loads((serve_dir / "MANIFEST.json").read_text(encoding="utf-8"))
-            bad_manifest["packs"][0]["summary"]["checksum_sha256"] = "0" * 64
-            bad_manifest_path = serve_dir / "BAD_MANIFEST.json"
-            bad_manifest_path.write_text(json.dumps(bad_manifest), encoding="utf-8")
-            dest_bad = tmp_path / "dl_bad"
-            with pytest.raises(ValueError, match="SHA-256 mismatch"):
-                tt.lexicon_download(
-                    packs=["core"],
-                    dest=dest_bad,
-                    manifest_url=f"http://127.0.0.1:{port}/BAD_MANIFEST.json",
-                )
-            assert not (dest_bad / "open/core.tlpack").exists()
-            assert not (dest_bad / "open/core.tlpack.tmp").exists()
-        finally:
-            httpd.shutdown()
+def test_python_lexicon_download_supports_flat_release_assets(tmp_path: Path) -> None:
+    # The lexicon-packs workflow uploads every pack beside MANIFEST.json, but keeps
+    # the manifest's "open/core.tlpack" paths.
+    nested = tmp_path / "nested"
+    _, blobs = _sample_manifest_and_files(nested)
+    flat = tmp_path / "flat"
+    flat.mkdir()
+    for path in [nested / "MANIFEST.json", *nested.rglob("*.tlpack")]:
+        shutil.copy(path, flat)
+
+    dest = tmp_path / "dest"
+    with _serve(flat) as base:
+        result = tt.lexicon_download("full", dest=dest, manifest_url=f"{base}/MANIFEST.json")
+    assert len(result["downloaded"]) == 5
+    for rel_file, raw in blobs.items():
+        assert (dest / rel_file).read_bytes() == raw
+    assert "/releases/download/lexicon-packs-" in tt.DEFAULT_LEXICON_MANIFEST_URL
+
+
+@pytest.mark.parametrize("rel_file", [
+    "C:escaped.tlpack",
+    "C:/escaped.tlpack",
+    "open/core.tlpack:hidden.tlpack",
+    "../escaped.tlpack",
+    "open\\..\\..\\escaped.tlpack",
+    "/escaped.tlpack",
+    "//host/share/escaped.tlpack",
+    "startup.bat",
+    "MANIFEST.json",
+    "",
+])
+def test_python_lexicon_download_rejects_unsafe_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rel_file: str
+) -> None:
+    serve_dir = tmp_path / "server"
+    manifest, _ = _sample_manifest_and_files(serve_dir)
+    entry = manifest["packs"][0]
+    entry["url"] = (serve_dir / entry["file"]).as_uri()
+    entry["file"] = rel_file
+    (serve_dir / "MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    before = sorted(tmp_path.rglob("*"))
+    with pytest.raises(ValueError, match="invalid manifest pack file path"):
+        tt.lexicon_download(
+            packs=["core"],
+            dest="dest",
+            manifest_url=(serve_dir / "MANIFEST.json").as_uri(),
+        )
+    assert [path for path in tmp_path.rglob("*") if path not in before] == [tmp_path / "dest"]
+
+
+def test_python_lexicon_download_validates_and_bounds_packs(tmp_path: Path) -> None:
+    serve_dir = tmp_path / "server"
+    manifest, blobs = _sample_manifest_and_files(serve_dir)
+    core = serve_dir / "open/core.tlpack"
+
+    def attempt(error: str, manifest_name: str = "MANIFEST.json", **entry: Any) -> None:
+        summary = manifest["packs"][0]["summary"] | entry.pop("summary", {})
+        changed = manifest | {"packs": [manifest["packs"][0] | entry | {"summary": summary}]}
+        (serve_dir / "MANIFEST.json").write_text(json.dumps(changed), encoding="utf-8")
+        dest = tmp_path / "dest"
+        with pytest.raises(ValueError, match=error):
+            tt.lexicon_download(packs=["core"], dest=dest, manifest_url=f"{base}/{manifest_name}")
+        assert not [path for path in dest.rglob("*") if path.is_file()]
+
+    with _serve(serve_dir) as base:
+        # The manifest's own checksum cannot make an arbitrary payload a pack.
+        payload = b"@echo off"
+        core.write_bytes(payload)
+        attempt("invalid pack 'core'", summary={
+            "checksum_sha256": hashlib.sha256(payload).hexdigest(), "byte_len": len(payload),
+        })
+        core.write_bytes(blobs["open/names_taxa.tlpack"])
+        attempt("expected pack 'core', got 'names_taxa'", summary={
+            "checksum_sha256": blobs["open/names_taxa.tlpack"][192:224].hex(),
+        })
+        core.write_bytes(blobs["open/core.tlpack"] + b"x")
+        attempt("exceeds the expected size")
+        attempt("missing byte_len", summary={"byte_len": None})
+        # An HTTP manifest may not read the user's disk.
+        attempt("unsupported URL scheme 'file'", url=core.as_uri())
+        (serve_dir / "HUGE.json").write_bytes(b" " * (1024 * 1024 + 1))
+        attempt("exceeds the expected size", manifest_name="HUGE.json")
+
+
+def test_python_lexicon_download_does_not_leave_https(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Redirected:
+        def __enter__(self) -> "Redirected":
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def geturl(self) -> str:
+            return "http://example.invalid/MANIFEST.json"
+
+        def read(self, _limit: int) -> bytes:
+            raise AssertionError("read a downgraded response")
+
+    monkeypatch.setattr(tt.urllib.request, "urlopen", lambda *_args, **_kwargs: Redirected())
+    https = "https://example.invalid/MANIFEST.json"
+    with pytest.raises(ValueError, match="unsupported URL scheme 'http'"):
+        tt._fetch_bytes(https, https, 10)
+    with pytest.raises(ValueError, match="unsupported URL scheme 'http'"):
+        tt._fetch_bytes("http://example.invalid/core.tlpack", https, 10)
+
+
+def test_native_calls_release_the_gil() -> None:
+    text = "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1 " * 20_000
+    ticks: list[float] = []
+    done = threading.Event()
+
+    def tick() -> None:
+        while not done.wait(0.002):
+            ticks.append(time.perf_counter())
+
+    ticker = threading.Thread(target=tick)
+    ticker.start()
+    try:
+        started = time.perf_counter()
+        tt.hyphenate_text(text)
+        finished = time.perf_counter()
+    finally:
+        done.set()
+        ticker.join()
+    # A held GIL allows no ticks until the call returns, however long it takes.
+    assert finished - started > 0.05, "too fast to observe the other thread"
+    during = [moment for moment in ticks if started < moment < finished]
+    assert len(during) >= 5
 
 
 def test_python_lexicon_init_auto_download(

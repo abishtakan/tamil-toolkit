@@ -10,7 +10,7 @@ use tamil_punarchi::{classify_ugaram, is_thanikkuril_otru, UgaramClass};
 
 use super::units::{
     allows_dative_kku, is_valid_nominal_final, join_units, peel_suffix_units, push_rule,
-    segment_from_span, span_of_units, UnitNode, UnitSpan,
+    segment_from_span, span_of_units, split_uyirmei_or_conjunct, UnitNode, UnitSpan,
 };
 use super::{
     build_nominal_candidate, chariyai_in_allows_case, peel_chariyai_in_units, NominalCandidate,
@@ -30,6 +30,7 @@ const Y_MEI: &str = "\u{0BAF}\u{0BCD}";
 const V_MEI: &str = "\u{0BB5}\u{0BCD}";
 const L_MEI: &str = "\u{0BB2}\u{0BCD}";
 const LL_MEI: &str = "\u{0BB3}\u{0BCD}";
+const IN: &str = "\u{0B87}\u{0BA9}\u{0BCD}";
 const KAL: &str = "\u{0B95}\u{0BB3}\u{0BCD}";
 const ATTU: &str = "\u{0B85}\u{0BA4}\u{0BCD}\u{0BA4}\u{0BC1}";
 const TTU: &str = "\u{0B9F}\u{0BCD}\u{0B9F}\u{0BC1}";
@@ -460,6 +461,9 @@ fn collect_singular_nouns(
             });
         let is_vocative_ee = slice.case.as_ref().is_some_and(|c| c.id == "case_8_ee");
 
+        // A nominative-governing vowel-initial postposition (`அற்ற`, `இல்லாத`) takes the same
+        // vowel sandhi as a case suffix, but no `அத்து`/`ட்டு`/`ற்று` increment.
+        let allows_vowel_sandhi = allows_oblique || post_governs_nominative;
         let mut matched_am_to_attu = false;
         let mut matched_strong_oblique = false;
         let mut matched_glide = false;
@@ -533,7 +537,9 @@ fn collect_singular_nouns(
                     );
                 }
             }
+        }
 
+        if (allows_vowel_sandhi || is_vocative_ee) && !is_kku {
             // 4. *Thanikkuril Otru*
             if vowel_boundary && raw_units.len() >= 3 {
                 let last = &raw_units[raw_units.len() - 1];
@@ -544,7 +550,11 @@ fn collect_singular_nouns(
                         u.fused_right = false;
                     }
                     let lemma = join_units(&pakuti_units);
-                    if is_thanikkuril_otru(&lemma) {
+                    let known = !is_vocative_ee
+                        || lex_cache.is_attested_noun(&lemma)
+                        || tables::protected_root(&lemma)
+                            .is_some_and(|row| row.text("pos") == Some("noun"));
+                    if is_thanikkuril_otru(&lemma) && known {
                         let s_span = UnitSpan {
                             start_byte: last.start_byte,
                             end_byte: last.end_byte,
@@ -570,7 +580,7 @@ fn collect_singular_nouns(
             }
         }
 
-        if (allows_oblique || is_vocative_ee) && !is_kku {
+        if (allows_vowel_sandhi || is_vocative_ee) && !is_kku {
             // 5. *Udambadumei* `ய்` / `வ்` glides
             if vowel_boundary && raw_units.len() >= 2 {
                 let last = &raw_units[raw_units.len() - 1];
@@ -605,9 +615,10 @@ fn collect_singular_nouns(
                         || tables::protected_root(&lemma).is_some();
                     let suppress_bogus_short = !short_known
                         && (is_vocative_ee
-                            || vu_lemma
-                                .as_deref()
-                                .is_some_and(|vu| lex_cache.is_attested_noun(vu)));
+                            || vu_lemma.as_deref().is_some_and(|vu| {
+                                in_closed_class("mutriyalugaram_elision_stems", vu)
+                                    || lex_cache.is_attested_noun(vu)
+                            }));
                     if !suppress_bogus_short {
                         if suppresses_direct {
                             matched_glide = true;
@@ -637,7 +648,7 @@ fn collect_singular_nouns(
             }
         }
 
-        if (allows_oblique || is_vocative_ee) && !is_kku {
+        if (allows_vowel_sandhi || is_vocative_ee) && !is_kku {
             // 6. *Kurriyalugaram* / *Mutriyalugaram* `உ` restoration
             if vowel_boundary && raw_units.len() >= 2 {
                 let last = &raw_units[raw_units.len() - 1];
@@ -684,7 +695,7 @@ fn collect_singular_nouns(
         }
 
         // 7. Direct stem (no oblique alternation).
-        if !post_governs_oblique_without_case {
+        if !post_governs_oblique_without_case || !needs_oblique_increment(&raw_units) {
             if let Some(last) = raw_units.last() {
                 let ends_doubled_mei = raw_units.len() >= 2
                     && is_native_mei(&last.text)
@@ -695,6 +706,13 @@ fn collect_singular_nouns(
                     let glide_blocked =
                         matched_glide && tables::protected_root(&lemma).is_none() && !attested;
                     let v_mei_blocked = last.text == V_MEI && !attested;
+                    // Nannul 205: `கல்லை`, never `கலை`, is the accusative of `கல்`.
+                    let undoubled_otru = vowel_boundary && is_thanikkuril_otru(&lemma);
+                    // `மரங்கள்` and `மரங்களின்` before `மேல்` are plural and genitive hosts.
+                    let inflected_host = post_governs_oblique_without_case
+                        && !attested
+                        && (peel_suffix_units(&raw_units, IN).is_some()
+                            || !recover_plural_matches(&raw_units, lex_cache).is_empty());
                     let plural_or_in_lookalike = ((!has_chariyai_in
                         && matched_chariyai_in_oblique)
                         || matched_bare_plural
@@ -720,19 +738,12 @@ fn collect_singular_nouns(
                                     || tables::protected_root(&short_lemma)
                                         .is_some_and(|r| r.text("pos") == Some("noun")))
                         };
-                    let kku_plural_ukku_lookalike = is_kku
+                    // `மகனுக்கு` is `மகன்` + `உக்கு`; `க்கு` follows vowel, ய, ர and ழ stems.
+                    let kku_ukku_lookalike = is_kku
                         && !attested
-                        && compose_uyirmei(LL_MEI, U)
-                            .ok()
-                            .is_some_and(|llu| last.text == llu)
-                        && {
-                            let mut plural_units = raw_units.clone();
-                            if let Some(p_last) = plural_units.last_mut() {
-                                p_last.text = LL_MEI.to_owned();
-                                p_last.fused_right = true;
-                            }
-                            !recover_plural_matches(&plural_units, lex_cache).is_empty()
-                        };
+                        && split_uyirmei_or_conjunct(&last.text).is_some_and(|(mei, uyir)| {
+                            uyir == U && mei != V_MEI && is_valid_nominal_final(&mei)
+                        });
                     let weak_case_blocked = (is_bare_ku
                         || (is_weak_ao_case && !has_chariyai_in && !matched_am_to_attu)
                         || (is_vocative_ee
@@ -742,9 +753,11 @@ fn collect_singular_nouns(
                         && !attested;
                     if !glide_blocked
                         && !v_mei_blocked
+                        && !undoubled_otru
+                        && !inflected_host
                         && !plural_or_in_lookalike
                         && !kku_glide_v_lookalike
-                        && !kku_plural_ukku_lookalike
+                        && !kku_ukku_lookalike
                         && !weak_case_blocked
                     {
                         let mut rules = Vec::new();
@@ -776,6 +789,82 @@ fn collect_singular_nouns(
             }
         }
     }
+}
+
+/// Pair an unsupported `-ஐ` accusative with the citation noun that has the same spelling.
+///
+/// `வேலை` ('work') and `வேல்` + `ஐ` are written alike, so without other evidence the unchanged
+/// word is the preferred reading. An elided `உ` (`நண்டை`) counts as evidence for the case form.
+pub(super) fn unmarked_ai_noun(
+    nfc_surface: &str,
+    slice: &OuterSlice<'_>,
+    found: &[NominalCandidate],
+    lex_cache: &mut LexiconCache<'_>,
+) -> Option<NominalCandidate> {
+    // `சென்னை` has the shape of `கல்லை`, so doubling supports only a listed root.
+    let unsupported = |cand: &NominalCandidate| {
+        let lemma = &cand.analysis.lemma;
+        cand.analysis.stem_source == StemSource::RuleInferred
+            && (!cand.evidence.exact_construction
+                || (is_thanikkuril_otru(lemma) && tables::protected_root(lemma).is_none()))
+    };
+    let bare_accusative = |cand: &NominalCandidate| {
+        cand.analysis.features.case == Some(CaseTag::Accusative)
+            && cand.analysis.lemma.ends_with('\u{0BCD}')
+            && cand
+                .analysis
+                .segments
+                .iter()
+                .all(|segment| segment.slot != MorphemeSlot::Chariyai)
+    };
+    if !found.iter().any(bare_accusative) || !found.iter().all(unsupported) {
+        return None;
+    }
+    let pakuti = segment_from_span(
+        MorphemeSlot::Pakuti,
+        slice.stem_text.clone(),
+        nfc_surface,
+        "root",
+        span_of_units(&slice.stem_units)?,
+    );
+    let mut out = Vec::new();
+    push_noun_candidate(
+        nfc_surface,
+        slice,
+        slice.stem_text.clone(),
+        NumberTag::Singular,
+        vec![pakuti],
+        Vec::new(),
+        true,
+        lex_cache,
+        &mut out,
+    );
+    out.pop()
+}
+
+/// True when the citation form takes `அத்து`, `ட்டு` or `ற்று` before an oblique postposition.
+fn needs_oblique_increment(units: &[UnitNode]) -> bool {
+    let Some(last) = units.last() else {
+        return false;
+    };
+    let lemma = join_units(units);
+    let pattern = match last.text.as_str() {
+        M if units.len() >= 3 && unit_vowel(&units[units.len() - 2].text).as_deref() == Some(A) => {
+            "am_to_attu"
+        }
+        "\u{0B9F}\u{0BC1}" => "tu_to_ttu",
+        "\u{0BB1}\u{0BC1}" => "ru_to_rru",
+        _ => return false,
+    };
+    (pattern == "am_to_attu"
+        || matches!(
+            classify_ugaram(&lemma),
+            UgaramClass::NedilThodar | UgaramClass::UyirThodar
+        ))
+        && !tables::OBLIQUE_RULE
+            .iter()
+            .filter(|rule| rule.text("pattern") == Some(pattern))
+            .any(|rule| rule.texts("exceptions").any(|exception| exception == lemma))
 }
 
 #[allow(clippy::too_many_arguments)]

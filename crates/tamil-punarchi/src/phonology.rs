@@ -9,6 +9,7 @@ use crate::fast_tamil::{
     fast_is_thanikkuril_otru_nfc, fast_last_unit_nfc, fast_normalize_nfc, fast_split_uyirmei_nfc,
     fast_unit_mei_nfc, fast_unit_vowel_nfc,
 };
+use crate::tables;
 use tamil_core::{classify_quantity, split_uyirmei, LetterQuantity};
 
 const ZWNJ_CODE: u32 = 0x200C;
@@ -41,7 +42,7 @@ const YA_MUTHAL_VOWELS: &[&str] = &["அ", "ஆ", "உ", "ஊ", "ஓ", "ஔ"];
 const NJA_MUTHAL_VOWELS: &[&str] = &["அ", "ஆ", "எ", "ஒ"];
 
 /// Sutra 106: clitics licensing bound `ஙனம்` (short/long demonstratives and interrogative `யா/எ`).
-pub const NGANAM_TRIGGERS: &[&str] = &["அ", "ஆ", "இ", "ஈ", "உ", "ஊ", "யா", "எ"];
+pub use crate::tables::NGANAM_TRIGGERS;
 
 /// Six Kurriyalugaram classes vs Mutriyalugaram vs NonU (Nannool Sutra 94).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -163,7 +164,7 @@ pub fn classify_ugaram(word: &str) -> UgaramClass {
 pub fn is_kurriyaligaram_context(first: &str, second: &str) -> bool {
     let second_nfc = fast_normalize_nfc(second);
     let second_ref = second_nfc.as_ref();
-    if second_ref == "மியா" {
+    if tables::in_closed_class("kurriyaligaram_particle", second_ref) {
         return true;
     }
     if !classify_ugaram(first).is_kurriyalugaram() {
@@ -214,7 +215,7 @@ fn is_valid_mozhi_muthal_nfc_inner(
         "ஞ்" => NJA_MUTHAL_VOWELS.contains(&uyir),
         "ங்" => {
             uyir == "அ"
-                && nfc_ref == "ஙனம்"
+                && tables::in_closed_class("bound_nganam_target", nfc_ref)
                 && left_context.is_some_and(|left| {
                     if left_is_nfc {
                         NGANAM_TRIGGERS.contains(&left)
@@ -254,8 +255,8 @@ pub(crate) fn is_valid_mozhi_eetru_nfc(nfc_ref: &str) -> bool {
     }
     match uyir {
         "எ" => false,
-        "ஒ" => mei == "ந்",
-        "ஔ" => matches!(mei, "க்" | "வ்"),
+        "ஒ" => tables::in_closed_class("mozhi_eetru_o_allowed", last_unit),
+        "ஔ" => tables::in_closed_class("mozhi_eetru_au_allowed", last_unit),
         _ => true,
     }
 }

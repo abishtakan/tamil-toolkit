@@ -119,9 +119,39 @@ void main(List<String> args) {
   } else {
     throw ArgumentError('Unknown archive profile');
   }
+  final rows = [
+    for (final line in File(args[1]).readAsLinesSync())
+      jsonDecode(line) as Map<String, dynamic>,
+  ];
+  bool isMorph(Map<String, dynamic> row) => _morphOps.contains(row['op']);
+  final morphRows = rows.where(isMorph).toList();
+  var count = _runRows(toolkit, rows.where((row) => !isMorph(row)));
+  if (morphRows.isNotEmpty) {
+    final fixture = Platform.environment['TAMIL_MORPH_FIXTURE_PACK'];
+    if (fixture == null) {
+      throw StateError('TAMIL_MORPH_FIXTURE_PACK is required for morphology');
+    }
+    toolkit.lexiconLoadPackBytes(File(fixture).readAsBytesSync());
+    try {
+      count += _runRows(toolkit, morphRows);
+    } finally {
+      toolkit.lexiconUnloadPack('morph_v01_fixture');
+    }
+  }
+  if (count == 0) throw StateError('No archive fixtures executed');
+  print('Private Dart archive (${args[2]}): $count golden rows passed.');
+}
+
+const _morphOps = {
+  'morph_stem',
+  'morph_analyze',
+  'morph_split_compound',
+  'morph_generate',
+};
+
+int _runRows(TamilToolkit toolkit, Iterable<Map<String, dynamic>> rows) {
   var count = 0;
-  for (final line in File(args[1]).readAsLinesSync()) {
-    final row = jsonDecode(line) as Map<String, dynamic>;
+  for (final row in rows) {
     final request = Map<String, dynamic>.from(row);
     if (['lexicon_lookup', 'lexicon_packs'].contains(row['op'])) {
       for (final key in [
@@ -152,6 +182,5 @@ void main(List<String> args) {
     }
     count++;
   }
-  if (count == 0) throw StateError('No archive fixtures executed');
-  print('Private Dart archive (${args[2]}): $count golden rows passed.');
+  return count;
 }

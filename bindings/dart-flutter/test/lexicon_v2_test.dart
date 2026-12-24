@@ -359,6 +359,7 @@ void main() {
           'summary': {
             'pack_id': 'core',
             'pack_tier': 'verified_open',
+            'byte_len': coreBytes.length,
             'checksum_sha256': TamilLexiconPackManager.sha256Hex(coreBytes),
           },
         },
@@ -367,6 +368,7 @@ void main() {
           'summary': {
             'pack_id': 'local_core',
             'pack_tier': 'local_historical',
+            'byte_len': localBytes.length,
             'checksum_sha256': TamilLexiconPackManager.sha256Hex(localBytes),
           },
         },
@@ -439,6 +441,154 @@ void main() {
         tempRoot.deleteSync(recursive: true);
       }
     }
+  });
+
+  group('pack download policy', () {
+    late Directory temporary;
+    late HttpServer server;
+    late Map<String, void Function(HttpResponse)> routes;
+    final requested = <String>[];
+    const core = [1, 2, 3, 4];
+
+    setUp(() async {
+      temporary = await Directory.systemTemp.createTemp('tamil_pack_policy_');
+      requested.clear();
+      routes = {};
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        requested.add(request.uri.path);
+        final route = routes[request.uri.path];
+        if (route == null) request.response.statusCode = HttpStatus.notFound;
+        route?.call(request.response);
+        await request.response.close();
+      });
+    });
+    tearDown(() async {
+      await server.close(force: true);
+      await temporary.delete(recursive: true);
+    });
+
+    String manifest([Map<String, Object?> entry = const {}, int? byteLen = 4]) => jsonEncode({
+          'packs': [
+            {
+              'file': 'open/core.tlpack',
+              'summary': {
+                'pack_id': 'core',
+                'pack_tier': 'verified_open',
+                'checksum_sha256': TamilLexiconPackManager.sha256Hex(core),
+                if (byteLen != null) 'byte_len': byteLen,
+              },
+              ...entry,
+            },
+          ],
+        });
+    Future<LexiconDownloadResult> download({String? manifestUrl}) =>
+        const TamilLexiconPackManager().downloadProfile(
+          directory: '${temporary.path}/installed',
+          manifestUrl: manifestUrl ?? 'http://127.0.0.1:${server.port}/MANIFEST.json',
+        );
+    File installed() => File('${temporary.path}/installed/open/core.tlpack');
+
+    test('the default manifest names one lexicon release', () {
+      expect(TamilLexiconPackManager.defaultManifestUrl,
+          contains('/releases/download/lexicon-packs-'));
+    });
+
+    test('installs from nested and flat hosts', () async {
+      for (final path in ['/open/core.tlpack', '/core.tlpack']) {
+        routes = {
+          '/MANIFEST.json': (response) => response.write(manifest()),
+          path: (response) => response.add(core),
+        };
+        expect((await download()).downloaded, ['core']);
+        expect(await installed().readAsBytes(), core);
+        await installed().delete();
+      }
+    });
+
+    test('bounds the manifest and each pack', () async {
+      var sent = 0;
+      void oversized(HttpResponse response) {
+        sent += 1;
+        response.add(Uint8List(5));
+      }
+
+      routes = {
+        '/MANIFEST.json': (response) => response.write(manifest()),
+        '/open/core.tlpack': oversized,
+        '/core.tlpack': oversized,
+      };
+      final tooLarge = throwsA(isA<StateError>()
+          .having((error) => error.message, 'message', contains('exceeds the expected size')));
+      await expectLater(download(), tooLarge);
+      expect(sent, 1);
+      routes['/MANIFEST.json'] = (response) => response.write(manifest({}, null));
+      await expectLater(
+          download(),
+          throwsA(isA<StateError>()
+              .having((error) => error.message, 'message', contains('missing byte_len'))));
+      routes['/MANIFEST.json'] =
+          (response) => response.write('${manifest()}${' ' * (1024 * 1024)}');
+      await expectLater(download(), tooLarge);
+      expect(installed().existsSync(), isFalse);
+    });
+
+    test('a remote manifest cannot reach local files or leave HTTPS', () async {
+      final local = File('${temporary.path}/secret.tlpack')..writeAsBytesSync(core);
+      final plain = 'http://127.0.0.1:${server.port}/core.tlpack';
+      routes = {
+        '/MANIFEST.json': (response) => response.write(manifest({'url': '${local.uri}'})),
+        '/core.tlpack': (response) => response.add(core),
+      };
+      await expectLater(download(), throwsUnsupportedError);
+
+      await HttpOverrides.runWithHttpOverrides(() async {
+        const secure = 'https://packs.example.test/MANIFEST.json';
+        routes['/MANIFEST.json'] = (response) => response.write(manifest({'url': plain}));
+        await expectLater(download(manifestUrl: secure), throwsUnsupportedError);
+
+        routes['/MANIFEST.json'] = (response) => response.write(manifest());
+        routes['/open/core.tlpack'] = (response) {
+          response.statusCode = HttpStatus.found;
+          response.headers.set(HttpHeaders.locationHeader, plain);
+        };
+        await expectLater(download(manifestUrl: secure), throwsUnsupportedError);
+        expect(installed().existsSync(), isFalse);
+
+        routes['/open/core.tlpack'] = (response) {
+          response.statusCode = HttpStatus.found;
+          response.headers.set(HttpHeaders.locationHeader, '/core.tlpack');
+        };
+        expect((await download(manifestUrl: secure)).downloaded, ['core']);
+      }, _LoopbackHttps(server.port));
+
+      final onDisk = File('${temporary.path}/MANIFEST.json');
+      await onDisk.writeAsString(manifest({'url': '${local.uri}'}));
+      await installed().delete();
+      expect((await download(manifestUrl: '${onDisk.uri}')).downloaded, ['core']);
+    });
+
+    test('rejects pack paths that could leave the directory', () async {
+      for (final path in [
+        '',
+        '../core.tlpack',
+        r'..\core.tlpack',
+        'open/../../core.tlpack',
+        './core.tlpack',
+        '/core.tlpack',
+        r'\\host\share\core.tlpack',
+        'C:/core.tlpack',
+        r'C:\core.tlpack',
+        'C:core.tlpack',
+        'open/core.exe:x.tlpack',
+        'open/core.dll',
+        'open/.tlpack/',
+      ]) {
+        routes['/MANIFEST.json'] = (response) => response.write(manifest({'file': path}));
+        await expectLater(download(), throwsArgumentError, reason: path);
+      }
+      expect(requested.toSet(), {'/MANIFEST.json'});
+    });
   });
 
   test('LexiconStoreStats model parses facet counts and lexiconSearchEnglish works when rebuilt', () {
@@ -515,4 +665,16 @@ void main() {
       tamil.lexiconUnloadPack();
     }
   });
+}
+
+/// Answers HTTPS requests from a plain loopback server, so no test key is needed.
+class _LoopbackHttps extends HttpOverrides {
+  final int port;
+
+  _LoopbackHttps(this.port);
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => super.createHttpClient(context)
+    ..connectionFactory =
+        (uri, proxyHost, proxyPort) => Socket.startConnect(InternetAddress.loopbackIPv4, port);
 }

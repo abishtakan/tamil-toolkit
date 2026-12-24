@@ -217,10 +217,10 @@ fn verbal_golden_payloads_obey_typed_structural_contract() {
                 .is_some_and(|id| id.starts_with("morph_analyze_verb_"))
         })
         .count();
-    assert_eq!(t021_rows, 140, "all T021 verbal rows must be selected");
+    assert_eq!(t021_rows, 141, "all T021 verbal rows must be selected");
     assert_eq!(
         rows.len(),
-        T011_VERB_IDS.len() + 140,
+        T011_VERB_IDS.len() + 141,
         "runner must select T011 plus T021 verbal rows only"
     );
     assert!(t021_rows >= 85, "T021 independent coverage minimum");
@@ -360,6 +360,6 @@ fn verbal_golden_rows_match_the_public_analyzer() {
             ));
         }
     }
-    assert_eq!(rows.len(), T011_VERB_IDS.len() + 140, "all 155 rows run");
+    assert_eq!(rows.len(), T011_VERB_IDS.len() + 141, "all 156 rows run");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

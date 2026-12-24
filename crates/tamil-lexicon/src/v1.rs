@@ -10,6 +10,9 @@ use std::sync::{Arc, OnceLock};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::budget::{json_decode_cost, KeyBudget};
+use crate::validate::check_fst;
+
 /// Magic header identifying the compiled binary lexicon pack format v1.
 pub const PACK_MAGIC: [u8; 8] = *b"TMLPACK1";
 
@@ -444,66 +447,258 @@ impl CompactPools {
             .ok_or_else(|| "pack string pool: span out of bounds".to_owned())?;
         std::str::from_utf8(slice).map_err(|err| format!("pack string pool: invalid utf-8: {err}"))
     }
+}
 
-    fn string_owned(&self, payload: &[u8], idx: u32) -> Result<String, String> {
-        self.str_at(payload, idx).map(str::to_owned)
+/// Decodes one interned entry record. Pool entries may be referenced any number of times, so
+/// every string and list item is charged to the budget before it is copied.
+struct EntryReader<'a, 'b> {
+    bytes: &'a [u8],
+    cursor: usize,
+    payload: &'a [u8],
+    pools: &'a CompactPools,
+    budget: &'b mut KeyBudget,
+}
+
+impl EntryReader<'_, '_> {
+    fn number(&mut self) -> Result<u32, String> {
+        read_varint_u32(self.bytes, &mut self.cursor)
     }
 
-    fn opt_string(&self, payload: &[u8], raw_idx: u32) -> Result<Option<String>, String> {
-        if raw_idx == 0 {
-            Ok(None)
-        } else {
-            self.string_owned(payload, raw_idx - 1).map(Some)
+    fn pooled(&mut self, idx: u32) -> Result<String, String> {
+        let text = self.pools.str_at(self.payload, idx)?;
+        self.budget.decode(text.len() as u64)?;
+        Ok(text.to_owned())
+    }
+
+    fn pooled_opt(&mut self, idx: Option<u32>) -> Result<Option<String>, String> {
+        idx.map(|idx| self.pooled(idx)).transpose()
+    }
+
+    fn string(&mut self) -> Result<String, String> {
+        let idx = self.number()?;
+        self.pooled(idx)
+    }
+
+    fn opt_string(&mut self) -> Result<Option<String>, String> {
+        let raw = self.number()?;
+        self.pooled_opt(raw.checked_sub(1))
+    }
+
+    fn list<T>(
+        &mut self,
+        mut item: impl FnMut(&mut Self) -> Result<T, String>,
+    ) -> Result<Vec<T>, String> {
+        let count = self.number()? as usize;
+        if count > self.bytes.len().saturating_sub(self.cursor) {
+            return Err("pack entry: vec count exceeds remaining entry bytes".to_owned());
         }
+        self.budget
+            .decode((count * std::mem::size_of::<T>()) as u64)?;
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            out.push(item(self)?);
+        }
+        Ok(out)
     }
 
-    fn provenance(&self, payload: &[u8], idx: u32) -> Result<CompiledProvenance, String> {
-        let p = self
-            .provenances
-            .get(idx as usize)
-            .ok_or_else(|| format!("pack provenance pool: index {idx} out of bounds"))?;
-        let acc = self
-            .acceptances
-            .get(p.acceptance_idx as usize)
-            .ok_or_else(|| {
-                format!(
-                    "pack acceptance pool: index {} out of bounds",
-                    p.acceptance_idx
-                )
-            })?;
-        Ok(CompiledProvenance {
-            assertion_id: self.string_owned(payload, p.assertion_id)?,
-            revision_sha256: self.string_owned(payload, p.revision_sha256)?,
-            source_id: self.string_owned(payload, p.source_id)?,
-            locator: self.string_owned(payload, p.locator)?,
-            acceptance: CompiledAcceptance {
-                decision_id: self.string_owned(payload, acc.decision_id)?,
-                kind: self.string_owned(payload, acc.kind)?,
-                actor_id: acc
-                    .actor_id
-                    .map(|id| self.string_owned(payload, id))
-                    .transpose()?,
-                method: acc
-                    .method
-                    .map(|id| self.string_owned(payload, id))
-                    .transpose()?,
-                decided_on: self.string_owned(payload, acc.decided_on)?,
-            },
+    fn provenance_list(&mut self) -> Result<Vec<CompiledProvenance>, String> {
+        self.list(|r| {
+            let idx = r.number()?;
+            let pools = r.pools;
+            let p = pools
+                .provenances
+                .get(idx as usize)
+                .ok_or_else(|| format!("pack provenance pool: index {idx} out of bounds"))?;
+            let acc = pools
+                .acceptances
+                .get(p.acceptance_idx as usize)
+                .ok_or_else(|| {
+                    format!(
+                        "pack acceptance pool: index {} out of bounds",
+                        p.acceptance_idx
+                    )
+                })?;
+            Ok(CompiledProvenance {
+                assertion_id: r.pooled(p.assertion_id)?,
+                revision_sha256: r.pooled(p.revision_sha256)?,
+                source_id: r.pooled(p.source_id)?,
+                locator: r.pooled(p.locator)?,
+                acceptance: CompiledAcceptance {
+                    decision_id: r.pooled(acc.decision_id)?,
+                    kind: r.pooled(acc.kind)?,
+                    actor_id: r.pooled_opt(acc.actor_id)?,
+                    method: r.pooled_opt(acc.method)?,
+                    decided_on: r.pooled(acc.decided_on)?,
+                },
+            })
         })
     }
+
+    fn label_field(&mut self) -> Result<CompiledLabelField, String> {
+        Ok(CompiledLabelField {
+            availability: self.string()?,
+            value: self.opt_string()?,
+            convention: self.opt_string()?,
+            provenance: self.provenance_list()?,
+        })
+    }
+
+    fn scope(&mut self) -> Result<CompiledScope, String> {
+        Ok(CompiledScope {
+            state: self.string()?,
+            codes: self.list(Self::string)?,
+            provenance: self.provenance_list()?,
+        })
+    }
+
+    fn field(&mut self) -> Result<CompiledField, String> {
+        let availability = self.string()?;
+        let tag = *self
+            .bytes
+            .get(self.cursor)
+            .ok_or_else(|| "pack entry: truncated field value tag".to_owned())?;
+        self.cursor += 1;
+        let value = match tag {
+            0 => None,
+            1 => Some(serde_json::Value::Null),
+            2 => Some(serde_json::Value::Bool(false)),
+            3 => Some(serde_json::Value::Bool(true)),
+            4 => Some(serde_json::Value::String(self.string()?)),
+            5 => {
+                let idx = self.number()?;
+                let json = self.pools.str_at(self.payload, idx)?;
+                self.budget.decode(json_decode_cost(json.as_bytes()))?;
+                let value = serde_json::from_str(json)
+                    .map_err(|err| format!("pack entry: invalid field json: {err}"))?;
+                Some(value)
+            }
+            other => return Err(format!("pack entry: invalid field value tag {other}")),
+        };
+        Ok(CompiledField {
+            availability,
+            value,
+            convention: self.opt_string()?,
+            provenance: self.provenance_list()?,
+        })
+    }
+
+    fn annotations(&mut self) -> Result<Vec<CompiledAnnotation>, String> {
+        self.list(|r| {
+            Ok(CompiledAnnotation {
+                property: r.string()?,
+                field: r.field()?,
+            })
+        })
+    }
+
+    fn texts(&mut self) -> Result<Vec<CompiledText>, String> {
+        self.list(|r| {
+            Ok(CompiledText {
+                text_id: r.string()?,
+                kind: r.string()?,
+                language_id: r.string()?,
+                text: r.string()?,
+                provenance: r.provenance_list()?,
+            })
+        })
+    }
+
+    fn endpoint(&mut self) -> Result<CompiledEndpoint, String> {
+        Ok(CompiledEndpoint {
+            kind: self.string()?,
+            id: self.string()?,
+        })
+    }
+
+    fn entry(mut self) -> Result<CompiledEntry, String> {
+        // Struct fields are evaluated in the order written, which is the order stored.
+        let entry = CompiledEntry {
+            entry_id: self.string()?,
+            revision: self.string()?,
+            headword: self.string()?,
+            language_id: self.string()?,
+            part_of_speech: self.label_field()?,
+            forms: self.list(|r| {
+                Ok(CompiledForm {
+                    form_id: r.string()?,
+                    representation: r.string()?,
+                    role: r.string()?,
+                    text: r.string()?,
+                    convention: r.opt_string()?,
+                    provenance: r.provenance_list()?,
+                })
+            })?,
+            senses: self.list(|r| {
+                Ok(CompiledSense {
+                    sense_id: r.string()?,
+                    display_order: r.number()?,
+                    parent_sense_id: r.opt_string()?,
+                    components: r.texts()?,
+                    examples: r.texts()?,
+                    relations: r.list(|r| {
+                        Ok(CompiledRelation {
+                            relation_id: r.string()?,
+                            code: r.string()?,
+                            directionality: r.string()?,
+                            source: r.endpoint()?,
+                            target: r.endpoint()?,
+                            provenance: r.provenance_list()?,
+                        })
+                    })?,
+                    region: r.scope()?,
+                    register: r.label_field()?,
+                    annotations: r.annotations()?,
+                    provenance: r.provenance_list()?,
+                })
+            })?,
+            region: self.scope()?,
+            register: self.label_field()?,
+            annotations: self.annotations()?,
+            provenance: self.provenance_list()?,
+        };
+        if self.cursor != self.bytes.len() {
+            return Err(format!(
+                "pack entry: trailing bytes after decode ({} != {})",
+                self.cursor,
+                self.bytes.len()
+            ));
+        }
+        Ok(entry)
+    }
+}
+
+/// What [`CompiledPackView::parse`] derives from a pack image. The owner of an image keeps this
+/// to reopen the image without validating it again.
+#[derive(Debug)]
+pub(crate) struct ValidatedPack {
+    header: PackHeader,
+    compact_pools: Option<CompactPools>,
+    meta_cache: OnceLock<CompiledPackMeta>,
 }
 
 /// Safe borrowed view over an in-memory `.tlpack` binary image.
 #[derive(Debug, Clone)]
 pub struct CompiledPackView<'a> {
     bytes: &'a [u8],
-    header: PackHeader,
-    compact_pools: Option<Arc<CompactPools>>,
-    meta_cache: Arc<OnceLock<CompiledPackMeta>>,
+    pack: Arc<ValidatedPack>,
 }
 
 impl<'a> CompiledPackView<'a> {
-    /// Parses and cryptographically/structurally validates a compiled pack image.
+    /// Reopens the image that `pack` was derived from.
+    pub(crate) fn reopen(bytes: &'a [u8], pack: &Arc<ValidatedPack>) -> Self {
+        Self {
+            bytes,
+            pack: Arc::clone(pack),
+        }
+    }
+
+    pub(crate) fn into_validated(self) -> Arc<ValidatedPack> {
+        self.pack
+    }
+
+    /// Parses a compiled pack image and validates its structure, so that no later query can read
+    /// out of bounds or fail to terminate. The checksum detects corruption only; it does not show
+    /// who built the pack.
     pub fn parse(bytes: &'a [u8]) -> Result<Self, String> {
         if bytes.len() < HEADER_SIZE {
             return Err(format!(
@@ -582,16 +777,18 @@ impl<'a> CompiledPackView<'a> {
 
         let compact_pools = if flags & PACK_FLAG_COMPACT_INTERNED != 0 {
             let payload = section_slice(bytes, header.payload_offset, header.payload_len)?;
-            Some(Arc::new(parse_compact_pools(payload)?))
+            Some(parse_compact_pools(payload)?)
         } else {
             None
         };
 
         let view = Self {
             bytes,
-            header,
-            compact_pools,
-            meta_cache: Arc::new(OnceLock::new()),
+            pack: Arc::new(ValidatedPack {
+                header,
+                compact_pools,
+                meta_cache: OnceLock::new(),
+            }),
         };
         view.validate_sections()?;
         Ok(view)
@@ -599,13 +796,17 @@ impl<'a> CompiledPackView<'a> {
 
     /// Returns the parsed little-endian header.
     pub fn header(&self) -> &PackHeader {
-        &self.header
+        &self.pack.header
     }
 
     /// Returns the borrowed FST bytes section.
     pub fn fst_bytes(&self) -> &'a [u8] {
-        section_slice(self.bytes, self.header.fst_offset, self.header.fst_len)
-            .expect("validated header fst section")
+        section_slice(
+            self.bytes,
+            self.pack.header.fst_offset,
+            self.pack.header.fst_len,
+        )
+        .expect("validated header fst section")
     }
 
     /// Opens the safe borrowed `fst::Map` over the FST section.
@@ -615,22 +816,22 @@ impl<'a> CompiledPackView<'a> {
 
     /// Returns the posting range `(start, count)` for FST key ordinal `ordinal`.
     pub fn posting_range(&self, ordinal: u64) -> Result<PostingRange, String> {
-        if ordinal >= u64::from(self.header.key_count) {
+        if ordinal >= u64::from(self.pack.header.key_count) {
             return Err(format!(
                 "pack posting range: ordinal {ordinal} out of bounds ({})",
-                self.header.key_count
+                self.pack.header.key_count
             ));
         }
         let ranges = section_slice(
             self.bytes,
-            self.header.ranges_offset,
-            self.header.ranges_len,
+            self.pack.header.ranges_offset,
+            self.pack.header.ranges_len,
         )?;
         let byte_off = usize::try_from(ordinal)
             .ok()
             .and_then(|idx| idx.checked_mul(8))
             .ok_or_else(|| "pack posting range: index overflow".to_owned())?;
-        decode_posting_range_le(ranges, byte_off, self.header.posting_count)
+        decode_posting_range_le(ranges, byte_off, self.pack.header.posting_count)
     }
 
     /// Resolves all entry ordinals in strictly ascending order for `range`.
@@ -639,13 +840,13 @@ impl<'a> CompiledPackView<'a> {
             .start
             .checked_add(range.count)
             .ok_or_else(|| "pack posting list: range overflow".to_owned())?;
-        if end > self.header.posting_count {
+        if end > self.pack.header.posting_count {
             return Err("pack posting list: range exceeds posting_count".to_owned());
         }
         let postings = section_slice(
             self.bytes,
-            self.header.postings_offset,
-            self.header.postings_len,
+            self.pack.header.postings_offset,
+            self.pack.header.postings_len,
         )?;
         let mut out = Vec::with_capacity(
             usize::try_from(range.count).map_err(|_| "pack posting list: count overflow")?,
@@ -657,10 +858,10 @@ impl<'a> CompiledPackView<'a> {
                 .and_then(|idx| idx.checked_mul(4))
                 .ok_or_else(|| "pack posting list: byte offset overflow".to_owned())?;
             let entry_ord = read_u32_le(postings, byte_off)?;
-            if entry_ord >= self.header.entry_count {
+            if entry_ord >= self.pack.header.entry_count {
                 return Err(format!(
                     "pack posting list: entry ordinal {entry_ord} >= entry_count {}",
-                    self.header.entry_count
+                    self.pack.header.entry_count
                 ));
             }
             if let Some(p) = prev {
@@ -681,66 +882,85 @@ impl<'a> CompiledPackView<'a> {
     /// For `flags == 0`, this is compact UTF-8 JSON; for `PACK_FLAG_COMPACT_INTERNED`,
     /// this is the interned binary entry record.
     pub fn entry_payload_bytes(&self, entry_ordinal: u32) -> Result<&'a [u8], String> {
-        if entry_ordinal >= self.header.entry_count {
+        if entry_ordinal >= self.pack.header.entry_count {
             return Err(format!(
                 "pack entry payload: ordinal {entry_ordinal} out of bounds ({})",
-                self.header.entry_count
+                self.pack.header.entry_count
             ));
         }
         let index = section_slice(
             self.bytes,
-            self.header.entry_index_offset,
-            self.header.entry_index_len,
+            self.pack.header.entry_index_offset,
+            self.pack.header.entry_index_len,
         )?;
         let byte_off = usize::try_from(entry_ordinal)
             .ok()
             .and_then(|idx| idx.checked_mul(16))
             .ok_or_else(|| "pack entry payload: index overflow".to_owned())?;
-        let slice = decode_entry_slice_le(index, byte_off, self.header.payload_len)?;
+        let slice = decode_entry_slice_le(index, byte_off, self.pack.header.payload_len)?;
         let payload = section_slice(
             self.bytes,
-            self.header.payload_offset,
-            self.header.payload_len,
+            self.pack.header.payload_offset,
+            self.pack.header.payload_len,
         )?;
         section_slice(payload, slice.offset, slice.len)
     }
 
     /// Deserializes one compiled entry projection from either legacy JSON or compact binary payload.
+    ///
+    /// Fails if the entry would exceed the decoding limit of one lookup.
     pub fn entry(&self, entry_ordinal: u32) -> Result<CompiledEntry, String> {
-        let entry_bytes = self.entry_payload_bytes(entry_ordinal)?;
-        if let Some(pools) = &self.compact_pools {
+        self.entry_within(entry_ordinal, &mut KeyBudget::new())
+    }
+
+    pub(crate) fn entry_within(
+        &self,
+        entry_ordinal: u32,
+        budget: &mut KeyBudget,
+    ) -> Result<CompiledEntry, String> {
+        let bytes = self.entry_payload_bytes(entry_ordinal)?;
+        let decoded = if let Some(pools) = &self.pack.compact_pools {
             let payload = section_slice(
                 self.bytes,
-                self.header.payload_offset,
-                self.header.payload_len,
+                self.pack.header.payload_offset,
+                self.pack.header.payload_len,
             )?;
-            decode_compact_entry(entry_bytes, payload, pools)
-                .map_err(|err| format!("pack entry {entry_ordinal} decode error: {err}"))
+            EntryReader {
+                bytes,
+                cursor: 0,
+                payload,
+                pools,
+                budget,
+            }
+            .entry()
         } else {
-            serde_json::from_slice(entry_bytes)
-                .map_err(|err| format!("pack entry {entry_ordinal} decode error: {err}"))
-        }
+            budget
+                .decode(json_decode_cost(bytes))
+                .and_then(|()| serde_json::from_slice(bytes).map_err(|err| err.to_string()))
+        };
+        decoded.map_err(|err| format!("pack entry {entry_ordinal} decode error: {err}"))
     }
 
     /// Returns the raw compact UTF-8 JSON metadata section bytes.
     pub fn metadata_bytes(&self) -> Result<&'a [u8], String> {
         section_slice(
             self.bytes,
-            self.header.metadata_offset,
-            self.header.metadata_len,
+            self.pack.header.metadata_offset,
+            self.pack.header.metadata_len,
         )
     }
 
     /// Returns a cached reference to deserialized compiled pack metadata.
     pub fn metadata_ref(&self) -> Result<&CompiledPackMeta, String> {
-        if let Some(cached) = self.meta_cache.get() {
+        if let Some(cached) = self.pack.meta_cache.get() {
             return Ok(cached);
         }
         let bytes = self.metadata_bytes()?;
         let parsed: CompiledPackMeta = serde_json::from_slice(bytes)
             .map_err(|err| format!("pack metadata decode error: {err}"))?;
-        let _ = self.meta_cache.set(parsed);
+        let _ = self.pack.meta_cache.set(parsed);
         Ok(self
+            .pack
             .meta_cache
             .get()
             .expect("metadata cache initialized after set"))
@@ -752,21 +972,14 @@ impl<'a> CompiledPackView<'a> {
     }
 
     fn validate_sections(&self) -> Result<(), String> {
-        if self.header.key_count == 0 || self.header.entry_count == 0 {
+        if self.pack.header.key_count == 0 || self.pack.header.entry_count == 0 {
             return Err("pack binary: approved pack cannot be empty".to_owned());
         }
 
-        let map = self.fst_map()?;
-        if map.len() != usize::try_from(self.header.key_count).unwrap_or(usize::MAX) {
-            return Err(format!(
-                "pack fst: key count {} disagrees with header key_count {}",
-                map.len(),
-                self.header.key_count
-            ));
-        }
+        check_fst(self.fst_bytes(), self.pack.header.key_count, "pack fst")?;
 
         let mut expected_posting_cursor = 0u32;
-        for ord in 0..self.header.key_count {
+        for ord in 0..self.pack.header.key_count {
             let range = self.posting_range(u64::from(ord))?;
             if range.start != expected_posting_cursor {
                 return Err(format!(
@@ -780,32 +993,32 @@ impl<'a> CompiledPackView<'a> {
                 .ok_or_else(|| "pack posting cursor overflow".to_owned())?;
             let _ = self.posting_entry_indices(range)?;
         }
-        if expected_posting_cursor != self.header.posting_count {
+        if expected_posting_cursor != self.pack.header.posting_count {
             return Err(format!(
                 "pack posting range coverage {expected_posting_cursor} != posting_count {}",
-                self.header.posting_count
+                self.pack.header.posting_count
             ));
         }
 
         let index = section_slice(
             self.bytes,
-            self.header.entry_index_offset,
-            self.header.entry_index_len,
+            self.pack.header.entry_index_offset,
+            self.pack.header.entry_index_len,
         )?;
-        if let Some(pools) = &self.compact_pools {
+        if let Some(pools) = &self.pack.compact_pools {
             let payload = section_slice(
                 self.bytes,
-                self.header.payload_offset,
-                self.header.payload_len,
+                self.pack.header.payload_offset,
+                self.pack.header.payload_len,
             )?;
             let mut expected_payload_cursor = pools.entries_base;
             let mut prev_entry_id: Option<&str> = None;
-            for ord in 0..self.header.entry_count {
+            for ord in 0..self.pack.header.entry_count {
                 let off = usize::try_from(ord)
                     .ok()
                     .and_then(|v| v.checked_mul(16))
                     .ok_or_else(|| "pack entry index overflow".to_owned())?;
-                let slice = decode_entry_slice_le(index, off, self.header.payload_len)?;
+                let slice = decode_entry_slice_le(index, off, self.pack.header.payload_len)?;
                 if slice.offset != expected_payload_cursor {
                     return Err(format!(
                         "pack entry {ord}: expected contiguous payload offset {expected_payload_cursor}, got {}",
@@ -827,21 +1040,21 @@ impl<'a> CompiledPackView<'a> {
                 }
                 prev_entry_id = Some(entry_id);
             }
-            if expected_payload_cursor != self.header.payload_len {
+            if expected_payload_cursor != self.pack.header.payload_len {
                 return Err(format!(
                     "pack payload coverage {expected_payload_cursor} != payload_len {}",
-                    self.header.payload_len
+                    self.pack.header.payload_len
                 ));
             }
         } else {
             let mut expected_payload_cursor = 0u64;
             let mut prev_entry_id: Option<String> = None;
-            for ord in 0..self.header.entry_count {
+            for ord in 0..self.pack.header.entry_count {
                 let off = usize::try_from(ord)
                     .ok()
                     .and_then(|v| v.checked_mul(16))
                     .ok_or_else(|| "pack entry index overflow".to_owned())?;
-                let slice = decode_entry_slice_le(index, off, self.header.payload_len)?;
+                let slice = decode_entry_slice_le(index, off, self.pack.header.payload_len)?;
                 if slice.offset != expected_payload_cursor {
                     return Err(format!(
                         "pack entry {ord}: expected contiguous payload offset {expected_payload_cursor}, got {}",
@@ -860,15 +1073,15 @@ impl<'a> CompiledPackView<'a> {
                 }
                 prev_entry_id = Some(entry.entry_id);
             }
-            if expected_payload_cursor != self.header.payload_len {
+            if expected_payload_cursor != self.pack.header.payload_len {
                 return Err(format!(
                     "pack payload coverage {expected_payload_cursor} != payload_len {}",
-                    self.header.payload_len
+                    self.pack.header.payload_len
                 ));
             }
         }
 
-        let expected_entries = self.header.entry_count;
+        let expected_entries = self.pack.header.entry_count;
         let meta = self.metadata_ref()?;
         if meta.entry_count != expected_entries {
             return Err(format!(
@@ -1025,226 +1238,6 @@ fn parse_compact_pools(payload: &[u8]) -> Result<CompactPools, String> {
         strings,
         acceptances,
         provenances,
-    })
-}
-
-fn read_compact_vec<T>(
-    bytes: &[u8],
-    cursor: &mut usize,
-    mut decode_item: impl FnMut(&[u8], &mut usize) -> Result<T, String>,
-) -> Result<Vec<T>, String> {
-    let count_u32 = read_varint_u32(bytes, cursor)?;
-    let count = usize::try_from(count_u32).map_err(|_| "pack entry: count exceeds usize")?;
-    let remaining = bytes.len().saturating_sub(*cursor);
-    if count > remaining {
-        return Err("pack entry: vec count exceeds remaining entry bytes".to_owned());
-    }
-    let mut out = Vec::with_capacity(count);
-    for _ in 0..count {
-        out.push(decode_item(bytes, cursor)?);
-    }
-    Ok(out)
-}
-
-fn decode_provenance_list(
-    bytes: &[u8],
-    cursor: &mut usize,
-    payload: &[u8],
-    pools: &CompactPools,
-) -> Result<Vec<CompiledProvenance>, String> {
-    read_compact_vec(bytes, cursor, |b, c| {
-        let idx = read_varint_u32(b, c)?;
-        pools.provenance(payload, idx)
-    })
-}
-
-fn decode_label_field(
-    bytes: &[u8],
-    cursor: &mut usize,
-    payload: &[u8],
-    pools: &CompactPools,
-) -> Result<CompiledLabelField, String> {
-    let availability = pools.string_owned(payload, read_varint_u32(bytes, cursor)?)?;
-    let value = pools.opt_string(payload, read_varint_u32(bytes, cursor)?)?;
-    let convention = pools.opt_string(payload, read_varint_u32(bytes, cursor)?)?;
-    let provenance = decode_provenance_list(bytes, cursor, payload, pools)?;
-    Ok(CompiledLabelField {
-        availability,
-        value,
-        convention,
-        provenance,
-    })
-}
-
-fn decode_scope(
-    bytes: &[u8],
-    cursor: &mut usize,
-    payload: &[u8],
-    pools: &CompactPools,
-) -> Result<CompiledScope, String> {
-    let state = pools.string_owned(payload, read_varint_u32(bytes, cursor)?)?;
-    let codes = read_compact_vec(bytes, cursor, |b, c| {
-        pools.string_owned(payload, read_varint_u32(b, c)?)
-    })?;
-    let provenance = decode_provenance_list(bytes, cursor, payload, pools)?;
-    Ok(CompiledScope {
-        state,
-        codes,
-        provenance,
-    })
-}
-
-fn decode_field(
-    bytes: &[u8],
-    cursor: &mut usize,
-    payload: &[u8],
-    pools: &CompactPools,
-) -> Result<CompiledField, String> {
-    let availability = pools.string_owned(payload, read_varint_u32(bytes, cursor)?)?;
-    let tag = *bytes
-        .get(*cursor)
-        .ok_or_else(|| "pack entry: truncated field value tag".to_owned())?;
-    *cursor += 1;
-    let value = match tag {
-        0 => None,
-        1 => Some(serde_json::Value::Null),
-        2 => Some(serde_json::Value::Bool(false)),
-        3 => Some(serde_json::Value::Bool(true)),
-        4 => Some(serde_json::Value::String(
-            pools.string_owned(payload, read_varint_u32(bytes, cursor)?)?,
-        )),
-        5 => {
-            let json_str = pools.str_at(payload, read_varint_u32(bytes, cursor)?)?;
-            let val: serde_json::Value = serde_json::from_str(json_str)
-                .map_err(|err| format!("pack entry: invalid field json: {err}"))?;
-            Some(val)
-        }
-        other => return Err(format!("pack entry: invalid field value tag {other}")),
-    };
-    let convention = pools.opt_string(payload, read_varint_u32(bytes, cursor)?)?;
-    let provenance = decode_provenance_list(bytes, cursor, payload, pools)?;
-    Ok(CompiledField {
-        availability,
-        value,
-        convention,
-        provenance,
-    })
-}
-
-fn decode_annotations(
-    bytes: &[u8],
-    cursor: &mut usize,
-    payload: &[u8],
-    pools: &CompactPools,
-) -> Result<Vec<CompiledAnnotation>, String> {
-    read_compact_vec(bytes, cursor, |b, c| {
-        let property = pools.string_owned(payload, read_varint_u32(b, c)?)?;
-        let field = decode_field(b, c, payload, pools)?;
-        Ok(CompiledAnnotation { property, field })
-    })
-}
-
-fn decode_texts(
-    bytes: &[u8],
-    cursor: &mut usize,
-    payload: &[u8],
-    pools: &CompactPools,
-) -> Result<Vec<CompiledText>, String> {
-    read_compact_vec(bytes, cursor, |b, c| {
-        Ok(CompiledText {
-            text_id: pools.string_owned(payload, read_varint_u32(b, c)?)?,
-            kind: pools.string_owned(payload, read_varint_u32(b, c)?)?,
-            language_id: pools.string_owned(payload, read_varint_u32(b, c)?)?,
-            text: pools.string_owned(payload, read_varint_u32(b, c)?)?,
-            provenance: decode_provenance_list(b, c, payload, pools)?,
-        })
-    })
-}
-
-fn decode_compact_entry(
-    entry_bytes: &[u8],
-    payload: &[u8],
-    pools: &CompactPools,
-) -> Result<CompiledEntry, String> {
-    let mut cursor = 0usize;
-    let entry_id = pools.string_owned(payload, read_varint_u32(entry_bytes, &mut cursor)?)?;
-    let revision = pools.string_owned(payload, read_varint_u32(entry_bytes, &mut cursor)?)?;
-    let headword = pools.string_owned(payload, read_varint_u32(entry_bytes, &mut cursor)?)?;
-    let language_id = pools.string_owned(payload, read_varint_u32(entry_bytes, &mut cursor)?)?;
-    let part_of_speech = decode_label_field(entry_bytes, &mut cursor, payload, pools)?;
-    let forms = read_compact_vec(entry_bytes, &mut cursor, |b, c| {
-        Ok(CompiledForm {
-            form_id: pools.string_owned(payload, read_varint_u32(b, c)?)?,
-            representation: pools.string_owned(payload, read_varint_u32(b, c)?)?,
-            role: pools.string_owned(payload, read_varint_u32(b, c)?)?,
-            text: pools.string_owned(payload, read_varint_u32(b, c)?)?,
-            convention: pools.opt_string(payload, read_varint_u32(b, c)?)?,
-            provenance: decode_provenance_list(b, c, payload, pools)?,
-        })
-    })?;
-    let senses = read_compact_vec(entry_bytes, &mut cursor, |b, c| {
-        let sense_id = pools.string_owned(payload, read_varint_u32(b, c)?)?;
-        let display_order = read_varint_u32(b, c)?;
-        let parent_sense_id = pools.opt_string(payload, read_varint_u32(b, c)?)?;
-        let components = decode_texts(b, c, payload, pools)?;
-        let examples = decode_texts(b, c, payload, pools)?;
-        let relations = read_compact_vec(b, c, |rb, rc| {
-            Ok(CompiledRelation {
-                relation_id: pools.string_owned(payload, read_varint_u32(rb, rc)?)?,
-                code: pools.string_owned(payload, read_varint_u32(rb, rc)?)?,
-                directionality: pools.string_owned(payload, read_varint_u32(rb, rc)?)?,
-                source: CompiledEndpoint {
-                    kind: pools.string_owned(payload, read_varint_u32(rb, rc)?)?,
-                    id: pools.string_owned(payload, read_varint_u32(rb, rc)?)?,
-                },
-                target: CompiledEndpoint {
-                    kind: pools.string_owned(payload, read_varint_u32(rb, rc)?)?,
-                    id: pools.string_owned(payload, read_varint_u32(rb, rc)?)?,
-                },
-                provenance: decode_provenance_list(rb, rc, payload, pools)?,
-            })
-        })?;
-        let region = decode_scope(b, c, payload, pools)?;
-        let register = decode_label_field(b, c, payload, pools)?;
-        let annotations = decode_annotations(b, c, payload, pools)?;
-        let provenance = decode_provenance_list(b, c, payload, pools)?;
-        Ok(CompiledSense {
-            sense_id,
-            display_order,
-            parent_sense_id,
-            components,
-            examples,
-            relations,
-            region,
-            register,
-            annotations,
-            provenance,
-        })
-    })?;
-    let region = decode_scope(entry_bytes, &mut cursor, payload, pools)?;
-    let register = decode_label_field(entry_bytes, &mut cursor, payload, pools)?;
-    let annotations = decode_annotations(entry_bytes, &mut cursor, payload, pools)?;
-    let provenance = decode_provenance_list(entry_bytes, &mut cursor, payload, pools)?;
-
-    if cursor != entry_bytes.len() {
-        return Err(format!(
-            "pack entry: trailing bytes after decode ({cursor} != {})",
-            entry_bytes.len()
-        ));
-    }
-
-    Ok(CompiledEntry {
-        entry_id,
-        revision,
-        headword,
-        language_id,
-        part_of_speech,
-        forms,
-        senses,
-        region,
-        register,
-        annotations,
-        provenance,
     })
 }
 

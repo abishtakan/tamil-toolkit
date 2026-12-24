@@ -42,6 +42,28 @@ struct TsciiProfile {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WordStructure {
+    profile: String,
+    source: String,
+    source_url: String,
+    source_sha256: String,
+    never_initial: String,
+    clusters: Vec<Cluster>,
+}
+
+/// Consonants that may follow `first` + pulli: `sutra` pairs are stated by the cited
+/// Nannūl sutras, `junction` pairs were added by this project.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cluster {
+    first: String,
+    sutras: Vec<u16>,
+    sutra: String,
+    junction: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CidProfile {
     profile: String,
     source: String,
@@ -565,6 +587,44 @@ fn main() {
         )
         .expect("write CID tries");
     }
+
+    // Compile the word-structure rules used by encoding detection
+    let structure_path = "lexicon/codec-detection.toml";
+    println!("cargo:rerun-if-changed={structure_path}");
+    let structure: WordStructure =
+        toml::from_str(&fs::read_to_string(structure_path).expect("read codec-detection.toml"))
+            .expect("valid codec-detection.toml");
+    assert_eq!(structure.profile, "tamil-word-structure-v1");
+    assert!(!structure.source.is_empty() && !structure.source_url.is_empty());
+    assert_eq!(structure.source_sha256.len(), 64);
+    let native = |c: char| ('\u{b95}'..='\u{bb5}').contains(&c) && c != '\u{b9c}';
+    assert!(structure.never_initial.chars().all(native));
+    let mut firsts = BTreeSet::new();
+    let cluster_rows: Vec<String> = structure
+        .clusters
+        .iter()
+        .map(|cluster| {
+            let seconds = format!("{}{}", cluster.sutra, cluster.junction);
+            let unique: BTreeSet<char> = seconds.chars().collect();
+            assert_eq!(unique.len(), seconds.chars().count(), "duplicate pair");
+            assert!(unique.iter().copied().all(native));
+            assert!(!cluster.sutra.is_empty() && !cluster.sutras.is_empty());
+            let mut chars = cluster.first.chars();
+            let first = chars.next().expect("cluster consonant");
+            assert!(chars.next().is_none() && native(first) && firsts.insert(first));
+            format!("('\\u{{{:x}}}', {})", u32::from(first), literal(&seconds))
+        })
+        .collect();
+    assert_eq!(cluster_rows.len(), 18, "one row per native consonant");
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join("detection_tables.rs"),
+        format!(
+            "pub const NEVER_INITIAL: &str = {};\npub const CLUSTERS: &[(char, &str)] = &[{}];\n",
+            literal(&structure.never_initial),
+            cluster_rows.join(","),
+        ),
+    )
+    .expect("write detection tables");
 
     // Compile Bharathi Tamil Grade 1 Braille table
     let braille_path = "lexicon/braille.toml";

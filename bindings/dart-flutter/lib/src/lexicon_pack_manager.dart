@@ -20,8 +20,12 @@ class LexiconDownloadResult {
 }
 
 class TamilLexiconPackManager {
+  /// Pinned, because `releases/latest` moves to releases that carry no packs.
   static const String defaultManifestUrl =
-      'https://github.com/abishtakan/tamil-toolkit/releases/latest/download/MANIFEST.json';
+      'https://github.com/abishtakan/tamil-toolkit/releases/download/lexicon-packs-0.3.0/MANIFEST.json';
+
+  /// The published manifest is about 30 KB.
+  static const int _maxManifestBytes = 1024 * 1024;
 
   static const Set<String> _openLitePackIds = {
     'core',
@@ -121,7 +125,8 @@ class TamilLexiconPackManager {
     final client = HttpClient();
     final staged = <(File, File)>[];
     try {
-      final manifestBytes = await _fetchBytes(client, manifestUri);
+      final manifestBytes = await _fetchBytes(
+          client, manifestUri, manifestUri, _maxManifestBytes);
       final manifest =
           jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
       final selected =
@@ -143,7 +148,12 @@ class TamilLexiconPackManager {
               "lexicon: manifest entry '$packId' missing checksum_sha256");
         }
 
-        final relPath = _sanitizeRelativePath(entry['file'] as String);
+        final byteLen = summary['byte_len'];
+        if (byteLen is! int || byteLen <= 0) {
+          throw StateError("lexicon: manifest entry '$packId' missing byte_len");
+        }
+
+        final relPath = _validateRelativePath(entry['file'] as String);
         final targetFile = File(_joinPath(destDir.path, relPath));
         await targetFile.parent.create(recursive: true);
 
@@ -156,11 +166,19 @@ class TamilLexiconPackManager {
         }
 
         final explicitUrl = entry['url'] as String?;
-        final packUri = explicitUrl != null && explicitUrl.isNotEmpty
-            ? Uri.parse(explicitUrl)
-            : manifestUri.resolve(relPath);
-
-        final bytes = await _fetchBytes(client, packUri);
+        Future<Uint8List> fetch(Uri uri) =>
+            _fetchBytes(client, uri, manifestUri, byteLen);
+        Uint8List bytes;
+        if (explicitUrl != null && explicitUrl.isNotEmpty) {
+          bytes = await fetch(Uri.parse(explicitUrl));
+        } else {
+          try {
+            bytes = await fetch(manifestUri.resolve(relPath));
+          } on IOException {
+            // GitHub release assets are flat, whatever folder the manifest names.
+            bytes = await fetch(manifestUri.resolve(relPath.split('/').last));
+          }
+        }
         if (!_matchesPack(bytes, expectedSha, expectedFileSha)) {
           throw StateError(
               "lexicon: SHA-256 mismatch for '$packId': expected pack checksum $expectedSha");
@@ -173,7 +191,7 @@ class TamilLexiconPackManager {
           File('${destDir.path}${Platform.pathSeparator}MANIFEST.json');
       staged.add((await _stageFile(manifestTarget, manifestBytes), manifestTarget));
       for (final (temporary, target) in staged) {
-        await temporary.rename(target.path);
+        await _replaceFile(temporary, target);
       }
 
       return LexiconDownloadResult(
@@ -230,41 +248,78 @@ class TamilLexiconPackManager {
     }
   }
 
+  /// Windows refuses to replace a file while another download is replacing it.
+  static Future<void> _replaceFile(File temporary, File target) async {
+    for (var retries = 10;; retries--) {
+      try {
+        await temporary.rename(target.path);
+        return;
+      } on PathAccessException {
+        if (!Platform.isWindows || retries == 0) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+  }
+
   static Future<void> _removeStagingFile(File temporary) async {
     if (await temporary.exists()) await temporary.delete();
     await temporary.parent.delete();
   }
 
-  static Future<Uint8List> _fetchBytes(HttpClient client, Uri uri) async {
+  /// Read at most [limit] bytes from [uri].
+  ///
+  /// A manifest may not send the client to local files or downgrade it from
+  /// HTTPS, either directly or through a redirect.
+  static Future<Uint8List> _fetchBytes(
+      HttpClient client, Uri uri, Uri manifestUri, int limit) async {
+    final allowed = switch (manifestUri.scheme) {
+      'https' => const ['https'],
+      'http' => const ['http', 'https'],
+      _ => const ['http', 'https', 'file'],
+    };
+    void checkScheme(Uri address) {
+      if (!allowed.contains(address.scheme)) {
+        throw UnsupportedError(
+            "lexicon: unsupported URL scheme '${address.scheme}' in '$address'");
+      }
+    }
+
+    checkScheme(uri);
+    final Stream<List<int>> body;
     if (uri.scheme == 'file') {
-      return await File.fromUri(uri).readAsBytes();
-    }
-    if (uri.scheme != 'http' && uri.scheme != 'https') {
-      throw UnsupportedError("lexicon: unsupported URL scheme '${uri.scheme}'");
-    }
-    final request = await client.getUrl(uri);
-    request.headers.set(HttpHeaders.userAgentHeader, 'tamil-toolkit-dart');
-    final response = await request.close();
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'lexicon: HTTP ${response.statusCode} fetching $uri',
-        uri: uri,
-      );
+      body = File.fromUri(uri).openRead();
+    } else {
+      final request = await client.getUrl(uri);
+      request.headers.set(HttpHeaders.userAgentHeader, 'tamil-toolkit-dart');
+      final response = await request.close();
+      var location = uri;
+      for (final redirect in response.redirects) {
+        location = location.resolveUri(redirect.location);
+        checkScheme(location);
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException(
+          'lexicon: HTTP ${response.statusCode} fetching $uri',
+          uri: uri,
+        );
+      }
+      body = response;
     }
     final builder = BytesBuilder(copy: false);
-    await for (final chunk in response) {
+    await for (final chunk in body) {
       builder.add(chunk);
+      if (builder.length > limit) {
+        throw StateError("lexicon: '$uri' exceeds the expected size of $limit bytes");
+      }
     }
     return builder.takeBytes();
   }
 
-  static String _sanitizeRelativePath(String rawPath) {
-    final normalized = rawPath.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
-    if (normalized.isEmpty) {
-      throw ArgumentError("lexicon: empty manifest pack path '$rawPath'");
-    }
-    final segments = normalized.split('/');
-    if (segments.any((s) => s.isEmpty || s == '.' || s == '..')) {
+  static String _validateRelativePath(String rawPath) {
+    final segments = rawPath.replaceAll('\\', '/').split('/');
+    // On Windows a colon names a drive or an alternate data stream.
+    if (segments.any((s) => s.isEmpty || s == '.' || s == '..' || s.contains(':')) ||
+        !segments.last.endsWith('.tlpack')) {
       throw ArgumentError("lexicon: invalid manifest pack file path '$rawPath'");
     }
     return segments.join('/');

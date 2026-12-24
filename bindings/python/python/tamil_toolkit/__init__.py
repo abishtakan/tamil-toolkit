@@ -24,10 +24,25 @@ __all__ += [
     "compare_calendar_profiles",
     "thiruvalluvar_year_info",
     "calendar",
+    "calendar_profile_info",
+    "gregorian_to_tamil_date",
+    "tamil_to_gregorian_date",
+    "tamil_month_info",
+    "tamil_year_info",
+    "tamil_year_cycle_info",
+    "calendar_official_holidays",
+    "calendar_observances",
+    "add_tamil_date",
+    "panchangam_at",
+    "panchangam_day",
+    "lunar_phase_events",
+    "calendar_daylight_periods",
+    "folded_search_key",
     "hyphenate_word",
     "hyphenation_points",
     "hyphenate_text",
     "wrap_text",
+    "process_docx",
     "classify_quantity",
     "baseline_maathirai",
     "is_kuril",
@@ -369,31 +384,23 @@ def braille_to_unicode(text: str, errors: str = "strict") -> str:
     return execute({"op": "braille_to_unicode", "input": {"text": text, "errors": errors}})
 
 
-def detect_encoding(data: bytes | bytearray | str | list[int]) -> dict[str, Any]:
+def _detection_input(data: bytes | bytearray | str | list[int]) -> dict[str, Any]:
+    if isinstance(data, str):
+        return {"text": data}
     if isinstance(data, (bytes, bytearray)):
-        input_payload = {"bytes": list(data)}
-    elif isinstance(data, str):
-        input_payload = {"text": data}
-    elif isinstance(data, list):
-        if any(x > 255 for x in data):
-            input_payload = {"codes": data}
-        else:
-            input_payload = {"bytes": data}
-    else:
-        raise ValueError("data must be bytes, str, or list of ints")
-    return execute({"op": "detect_encoding", "input": input_payload})
+        return {"bytes": list(data)}
+    if isinstance(data, list):
+        # Only 16-bit font codes exceed a byte.
+        return {"codes" if any(value > 255 for value in data) else "bytes": data}
+    raise ValueError("data must be bytes, str, or list of ints")
+
+
+def detect_encoding(data: bytes | bytearray | str | list[int]) -> dict[str, Any]:
+    return execute({"op": "detect_encoding", "input": _detection_input(data)})
 
 
 def detect_and_decode(data: bytes | bytearray | str | list[int]) -> str:
-    if isinstance(data, (bytes, bytearray)):
-        input_payload = {"bytes": list(data)}
-    elif isinstance(data, str):
-        input_payload = {"text": data}
-    elif isinstance(data, list):
-        input_payload = {"bytes": data}
-    else:
-        raise ValueError("data must be bytes or str")
-    return execute({"op": "detect_and_decode", "input": input_payload})
+    return execute({"op": "detect_and_decode", "input": _detection_input(data)})
 
 
 def format_fraction(numerator: int, denominator: int, digits: str = "latin") -> str:
@@ -807,94 +814,77 @@ def thiruvalluvar_year_info(
     }})
 
 
+def _hyphenate(op: str, payload: dict[str, Any], **options: Any) -> Any:
+    """Send only the options the caller set, so Rust owns every default."""
+    payload.update((name, value) for name, value in options.items() if value is not None)
+    return execute({"op": op, "input": payload})
+
+
 def hyphenate_word(
     word: str,
-    delimiter: str = "\u00AD",
-    left_min: int = 2,
-    right_min: int = 2,
+    delimiter: str | None = None,
+    left_min: int | None = None,
+    right_min: int | None = None,
 ) -> dict[str, Any]:
-    """Hyphenate a single Tamil word at valid syllable boundaries."""
-    return execute({
-        "op": "hyphenate_word",
-        "input": {
-            "word": word,
-            "delimiter": delimiter,
-            "left_min": left_min,
-            "right_min": right_min,
-        },
-    })
+    """Hyphenate a single Tamil word at valid syllable boundaries.
+
+    The defaults are a soft hyphen and at least 3 Tamil letters on each side of a break.
+    """
+    return _hyphenate(
+        "hyphenate_word", {"word": word},
+        delimiter=delimiter, left_min=left_min, right_min=right_min,
+    )
 
 
 def hyphenation_points(
     word: str,
-    left_min: int = 2,
-    right_min: int = 2,
+    left_min: int | None = None,
+    right_min: int | None = None,
 ) -> list[dict[str, Any]]:
     """Return valid syllable hyphenation points within a Tamil word."""
-    return execute({
-        "op": "hyphenation_points",
-        "input": {
-            "word": word,
-            "left_min": left_min,
-            "right_min": right_min,
-        },
-    })
+    return _hyphenate(
+        "hyphenation_points", {"word": word}, left_min=left_min, right_min=right_min,
+    )
 
 
 def hyphenate_text(
     text: str,
-    delimiter: str = "\u00AD",
-    left_min: int = 2,
-    right_min: int = 2,
+    delimiter: str | None = None,
+    left_min: int | None = None,
+    right_min: int | None = None,
 ) -> str:
     """Inject soft hyphens into Tamil words across full text or paragraphs."""
-    return execute({
-        "op": "hyphenate_text",
-        "input": {
-            "text": text,
-            "delimiter": delimiter,
-            "left_min": left_min,
-            "right_min": right_min,
-        },
-    })
+    return _hyphenate(
+        "hyphenate_text", {"text": text},
+        delimiter=delimiter, left_min=left_min, right_min=right_min,
+    )
 
 
 def wrap_text(
     text: str,
     max_width: int,
-    delimiter: str = "-",
-    left_min: int = 2,
-    right_min: int = 2,
+    delimiter: str | None = None,
+    left_min: int | None = None,
+    right_min: int | None = None,
 ) -> dict[str, Any]:
-    """Wrap text to max_width Tamil letters using hyphenation."""
-    return execute({
-        "op": "wrap_text",
-        "input": {
-            "text": text,
-            "max_width": max_width,
-            "delimiter": delimiter,
-            "left_min": left_min,
-            "right_min": right_min,
-        },
-    })
+    """Wrap text to max_width Tamil letters using hyphenation; the default delimiter is "-"."""
+    return _hyphenate(
+        "wrap_text", {"text": text, "max_width": max_width},
+        delimiter=delimiter, left_min=left_min, right_min=right_min,
+    )
 
 
 def process_docx(
     input_path: str,
     output_path: str,
-    left_min: int = 2,
-    right_min: int = 2,
+    left_min: int | None = None,
+    right_min: int | None = None,
 ) -> dict[str, Any]:
     """Batch-hyphenate an OpenXML Word document (.docx), injecting soft-hyphens into Tamil text runs."""
-    return execute({
-        "op": "process_docx",
-        "input": {
-            "input_path": input_path,
-            "output_path": output_path,
-            "left_min": left_min,
-            "right_min": right_min,
-        },
-    })
+    return _hyphenate(
+        "process_docx", {"input_path": input_path, "output_path": output_path},
+        left_min=left_min, right_min=right_min,
+    )
 
 
 def lexicon_lookup(
@@ -962,9 +952,12 @@ def _lexicon_scope_request(
     return request
 
 
+# Pinned so that a later, unrelated GitHub release cannot take over `releases/latest`.
 DEFAULT_LEXICON_MANIFEST_URL = (
-    "https://github.com/abishtakan/tamil-toolkit/releases/latest/download/MANIFEST.json"
+    "https://github.com/abishtakan/tamil-toolkit/releases/download/"
+    "lexicon-packs-0.3.0/MANIFEST.json"
 )
+_MAX_MANIFEST_BYTES = 1024 * 1024  # The published manifest is about 30 KB.
 _OPEN_LITE_PACK_IDS = frozenset({"core", "names_taxa", "regional"})
 
 
@@ -980,31 +973,35 @@ def _default_lexicon_manifest_url() -> str:
     return env_url or DEFAULT_LEXICON_MANIFEST_URL
 
 
-def _pack_checksums(path: Path) -> tuple[str, str]:
-    file_hash = hashlib.sha256()
-    pack_hash = hashlib.sha256()
-    with path.open("rb") as pack:
-        header = pack.read(224)
-        file_hash.update(header)
-        is_v2 = header.startswith(b"TMLPACK2")
-        if is_v2 and len(header) != 224:
-            raise ValueError("lexicon: truncated TMLPACK2 header")
-        pack_hash.update(header[:192] if is_v2 else header)
-        while chunk := pack.read(65536):
-            file_hash.update(chunk)
-            pack_hash.update(chunk)
-    digest = pack_hash.hexdigest()
-    if is_v2 and header[192:].hex() != digest:
-        raise ValueError("lexicon: TMLPACK2 internal SHA-256 mismatch")
-    return digest, file_hash.hexdigest()
+def _verify_pack(raw: bytes, entry: dict[str, Any]) -> None:
+    """Raise ValueError unless `raw` is a valid pack matching its manifest entry."""
+    summary = entry["summary"]
+    pack_id = summary["pack_id"]
+    try:
+        actual_id, actual_sha = _native.inspect_lexicon_pack_bytes(raw)
+    except ValueError as err:
+        raise ValueError(f"lexicon: invalid pack '{pack_id}': {err}") from err
+    expected_sha = str(summary["checksum_sha256"]).lower()
+    if actual_sha != expected_sha:
+        raise ValueError(
+            f"lexicon: SHA-256 mismatch for '{pack_id}': expected {expected_sha}, got {actual_sha}"
+        )
+    expected_file_sha = str(entry.get("file_sha256") or "").lower()
+    if expected_file_sha and hashlib.sha256(raw).hexdigest() != expected_file_sha:
+        raise ValueError(f"lexicon: file SHA-256 mismatch for '{pack_id}'")
+    if actual_id != pack_id:
+        raise ValueError(f"lexicon: expected pack '{pack_id}', got '{actual_id}'")
 
 
 def _validate_manifest_relpath(rel_file: str) -> Path:
-    normalized = rel_file.replace("\\", "/").lstrip("/")
-    rel_path = Path(normalized)
-    if not normalized or rel_path.is_absolute() or ".." in rel_path.parts:
+    parts = rel_file.replace("\\", "/").split("/")
+    # On Windows a colon names a drive or an alternate data stream.
+    if (
+        any(part in ("", ".", "..") or ":" in part for part in parts)
+        or not parts[-1].endswith(".tlpack")
+    ):
         raise ValueError(f"lexicon: invalid manifest pack file path '{rel_file}'")
-    return rel_path
+    return Path(*parts)
 
 
 def _select_manifest_packs(
@@ -1041,13 +1038,47 @@ def _select_manifest_packs(
     raise ValueError(f"lexicon: unknown profile '{profile}'")
 
 
-def _fetch_bytes(url: str) -> bytes:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https", "file"):
-        raise ValueError(f"lexicon: unsupported URL scheme '{parsed.scheme}'")
+def _fetch_bytes(url: str, manifest_url: str, limit: int) -> bytes:
+    """Read at most `limit` bytes from `url`.
+
+    A manifest may not send the client to local files or downgrade it from HTTPS,
+    either directly or through a redirect.
+    """
+    allowed = {"https": ("https",), "http": ("http", "https")}.get(
+        urllib.parse.urlparse(manifest_url).scheme, ("http", "https", "file")
+    )
+
+    def check_scheme(address: str) -> None:
+        scheme = urllib.parse.urlparse(address).scheme
+        if scheme not in allowed:
+            raise ValueError(f"lexicon: unsupported URL scheme '{scheme}' in '{address}'")
+
+    check_scheme(url)
     req = urllib.request.Request(url, headers={"User-Agent": "tamil-toolkit-python"})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return resp.read()
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        check_scheme(resp.geturl())
+        raw = resp.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError(f"lexicon: '{url}' exceeds the expected size of {limit} bytes")
+    return raw
+
+
+def _fetch_pack(entry: dict[str, Any], rel_path: Path, manifest_url: str) -> bytes:
+    if entry.get("url"):
+        urls = [str(entry["url"])]
+    else:
+        # GitHub release assets are flat, whatever folder the manifest names.
+        urls = [
+            urllib.parse.urljoin(manifest_url, urllib.parse.quote(path))
+            for path in dict.fromkeys((rel_path.as_posix(), rel_path.name))
+        ]
+    limit = int(entry["summary"]["byte_len"])
+    for url in urls[:-1]:
+        try:
+            return _fetch_bytes(url, manifest_url, limit)
+        except OSError:
+            continue
+    return _fetch_bytes(urls[-1], manifest_url, limit)
 
 
 def lexicon_download(
@@ -1058,10 +1089,12 @@ def lexicon_download(
     manifest_url: str | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Download and SHA-256-verify `.tlpack` bundles from an official or custom manifest."""
+    """Download, validate, and install `.tlpack` bundles from an official or custom manifest."""
     dest_path = Path(os.fspath(dest)) if dest is not None else _default_lexicon_dir()
     resolved_manifest_url = manifest_url or _default_lexicon_manifest_url()
-    manifest_bytes = _fetch_bytes(resolved_manifest_url)
+    manifest_bytes = _fetch_bytes(
+        resolved_manifest_url, resolved_manifest_url, _MAX_MANIFEST_BYTES
+    )
     manifest = json.loads(manifest_bytes.decode("utf-8"))
     manifest_packs = manifest.get("packs")
     if not isinstance(manifest_packs, list):
@@ -1077,48 +1110,29 @@ def lexicon_download(
         for entry in selected:
             summary = entry["summary"]
             pack_id = str(summary["pack_id"])
-            expected_sha = str(summary["checksum_sha256"]).lower()
-            expected_file_sha = str(entry.get("file_sha256") or "").lower()
-            if not expected_sha:
-                raise ValueError(f"lexicon: manifest entry '{pack_id}' missing checksum_sha256")
+            for field in ("checksum_sha256", "byte_len"):
+                if not summary.get(field):
+                    raise ValueError(f"lexicon: manifest entry '{pack_id}' missing {field}")
             rel_path = _validate_manifest_relpath(str(entry["file"]))
             target_path = dest_path / rel_path
             target_path.parent.mkdir(parents=True, exist_ok=True)
 
             if not force and target_path.is_file():
                 try:
-                    pack_sha, file_sha = _pack_checksums(target_path)
+                    _verify_pack(target_path.read_bytes(), entry)
                 except ValueError:
                     pass
                 else:
-                    if pack_sha == expected_sha and (
-                        not expected_file_sha or file_sha == expected_file_sha
-                    ):
-                        skipped.append(pack_id)
-                        continue
+                    skipped.append(pack_id)
+                    continue
 
-            pack_url = entry.get("url") or urllib.parse.urljoin(
-                resolved_manifest_url, rel_path.as_posix()
-            )
-            parsed = urllib.parse.urlparse(pack_url)
-            if parsed.scheme not in ("http", "https", "file"):
-                raise ValueError(f"lexicon: unsupported URL scheme '{parsed.scheme}'")
-
-            req = urllib.request.Request(pack_url, headers={"User-Agent": "tamil-toolkit-python"})
+            raw = _fetch_pack(entry, rel_path, resolved_manifest_url)
+            _verify_pack(raw, entry)
             fd, staging_path = tempfile.mkstemp(dir=target_path.parent, suffix=".tmp")
             tmp_path = Path(staging_path)
             cleanup.callback(tmp_path.unlink, missing_ok=True)
-            with os.fdopen(fd, "wb") as out, urllib.request.urlopen(req, timeout=120) as resp:
-                while chunk := resp.read(65536):
-                    out.write(chunk)
-            actual_sha, file_sha = _pack_checksums(tmp_path)
-            if actual_sha != expected_sha:
-                raise ValueError(
-                    f"lexicon: SHA-256 mismatch for '{pack_id}': "
-                    f"expected {expected_sha}, got {actual_sha}"
-                )
-            if expected_file_sha and file_sha != expected_file_sha:
-                raise ValueError(f"lexicon: file SHA-256 mismatch for '{pack_id}'")
+            with os.fdopen(fd, "wb") as out:
+                out.write(raw)
             staged.append((tmp_path, target_path))
             downloaded.append(pack_id)
 

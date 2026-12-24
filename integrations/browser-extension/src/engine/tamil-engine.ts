@@ -7,6 +7,8 @@ import {
   type Locale,
 } from "../../../../bindings/js-wasm/src/api.js";
 import init, { initSync, execute as nativeExecute } from "../wasm/tamil_toolkit.js";
+import { detectShownText, legacyEncodingOf } from "../../../shared/legacy-detection.js";
+import { windows1252Bytes } from "../../../shared/windows-1252.js";
 import { getExtensionUrl } from "../shared/browser-api.js";
 import type {
   LegacyEncoding,
@@ -52,11 +54,9 @@ export function ensureEngineReady(): void {
   }
 }
 
-export function stringToLatin1Bytes(text: string): number[] {
-  const bytes: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    bytes.push(text.charCodeAt(i) & 0xff);
-  }
+function legacyBytes(text: string): number[] {
+  const bytes = windows1252Bytes(text);
+  if (!bytes) throw new Error("The text has characters that do not exist in this legacy encoding.");
   return bytes;
 }
 
@@ -85,16 +85,10 @@ export function transliterateSuggestToTamil(
 // ---------------------------------------------------------------------------
 
 const AMBIGUITY_CONFIDENCE_THRESHOLD = 0.65;
-const SUPPORTED_LEGACY = new Set(["bamini", "tscii", "tab", "tam", "anjal", "vanavil", "lt_tm"]);
-
-function normalizeCodecId(raw: string): string {
-  return raw.toLowerCase().trim().replace(/-v\d+$/, "").replace(/-/g, "_");
-}
 
 export function detectEncoding(text: string): DetectionResult {
   ensureEngineReady();
-  const isPureLatin1 = Array.from(text).every((ch) => (ch.codePointAt(0) ?? 0) <= 0xff);
-  return isPureLatin1 ? api.detect_encoding(stringToLatin1Bytes(text)) : api.detect_encoding(text);
+  return detectShownText((input) => api.detect_encoding(input), text);
 }
 
 export function convertLegacyToUnicode(
@@ -111,10 +105,11 @@ export function convertLegacyToUnicode(
 
   if (encoding === "auto") {
     const det = detectEncoding(text);
-    chosen = normalizeCodecId(det.encoding || "unicode");
+    const legacy = legacyEncodingOf(det);
+    chosen = legacy ?? "unicode";
     confidence = det.confidence ?? 0;
 
-    if (chosen === "unicode" || chosen === "utf_8" || chosen === "utf8") {
+    if (!legacy) {
       const hasTamilUnicode = /[\u0B80-\u0BFF]/.test(text);
       if (hasTamilUnicode) {
         return { text: api.normalize_nfc(text), detectedEncoding: "unicode", confidence, ambiguous: false };
@@ -127,7 +122,7 @@ export function convertLegacyToUnicode(
       candidates.length >= 2 &&
       Math.abs((candidates[0]?.confidence ?? 0) - (candidates[1]?.confidence ?? 0)) < 0.08;
 
-    if (!SUPPORTED_LEGACY.has(chosen) || confidence < AMBIGUITY_CONFIDENCE_THRESHOLD || topTwoClose) {
+    if (confidence < AMBIGUITY_CONFIDENCE_THRESHOLD || topTwoClose) {
       return {
         text,
         detectedEncoding: chosen,
@@ -135,8 +130,6 @@ export function convertLegacyToUnicode(
         ambiguous: true,
       };
     }
-  } else {
-    chosen = normalizeCodecId(encoding);
   }
 
   switch (chosen) {
@@ -144,28 +137,28 @@ export function convertLegacyToUnicode(
       return { text: api.bamini_to_unicode(text, "preserve"), detectedEncoding: "bamini", confidence, ambiguous: false };
     case "tscii":
       return {
-        text: api.tscii_bytes_to_unicode(stringToLatin1Bytes(text)),
+        text: api.tscii_bytes_to_unicode(legacyBytes(text)),
         detectedEncoding: "tscii",
         confidence,
         ambiguous: false,
       };
     case "tab":
       return {
-        text: api.tab_bytes_to_unicode(stringToLatin1Bytes(text)),
+        text: api.tab_bytes_to_unicode(legacyBytes(text)),
         detectedEncoding: "tab",
         confidence,
         ambiguous: false,
       };
     case "tam":
       return {
-        text: api.tam_bytes_to_unicode(stringToLatin1Bytes(text)),
+        text: api.tam_bytes_to_unicode(legacyBytes(text)),
         detectedEncoding: "tam",
         confidence,
         ambiguous: false,
       };
     case "anjal":
       return {
-        text: api.anjal_bytes_to_unicode(stringToLatin1Bytes(text)),
+        text: api.anjal_bytes_to_unicode(legacyBytes(text)),
         detectedEncoding: "anjal",
         confidence,
         ambiguous: false,

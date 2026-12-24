@@ -4,13 +4,16 @@
 use serde::{Deserialize, Serialize};
 
 /// Configuration options for opt-in orthographic text repair.
+/// Fields missing from serialized options take their [`Default`] value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RepairOptions {
     /// Collapse contiguous duplicate viramas/pullis (e.g. `க்்` -> `க்`). Default: true.
     pub collapse_duplicate_pulli: bool,
     /// Reorder visual/legacy left-side kombus placed before consonants (e.g. `ெக` -> `கெ`). Default: true.
     pub reorder_visual_kombu: bool,
-    /// Strip soft-hyphens (U+00AD) and non-printable control characters. Default: true.
+    /// Strip soft-hyphens (U+00AD) and non-printable control characters, keeping tab and
+    /// line, vertical-tab, form-feed, and next-line breaks. Default: true.
     pub strip_soft_hyphens: bool,
     /// Strip Zero-Width Joiner (ZWJ, U+200D) and Zero-Width Non-Joiner (ZWNJ, U+200C). Default: false.
     pub strip_joiners: bool,

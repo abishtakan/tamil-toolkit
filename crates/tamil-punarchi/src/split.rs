@@ -22,8 +22,9 @@ use crate::pipeline::{
     ProbeOutcome, RelationTrack, SplitScratch,
 };
 use crate::tables;
+use std::borrow::Cow;
 use std::collections::HashSet;
-use tamil_core::LetterQuantity;
+use tamil_core::{LetterQuantity, Letters};
 
 #[derive(Debug, Clone, Copy)]
 struct UnitSpan<'a> {
@@ -76,6 +77,9 @@ pub fn punarchi_split_candidates(
         // Families 1-22 & 27-28: structural written-unit boundary inversions.
         propose_structural_splits(surface_nfc, spans, &mut proposals);
 
+        // Closed-class stems: the same boundaries, read back from the altered stem to its source word.
+        lift_allomorphs(&mut proposals);
+
         // Families 23-26: Chariyai, case+um, oblique pronouns, closed-class & poetic inversions.
         propose_chariyai_and_closed_class(surface_nfc, spans, poetic, &mut proposals);
 
@@ -108,8 +112,27 @@ pub fn punarchi_split_candidates(
                 b.second.as_str(),
             ))
         });
+        if matches!(surface_cow, Cow::Owned(_)) {
+            rebase_offsets(surface, &mut verified);
+        }
         Ok(verified)
     })
+}
+
+/// Re-express `split_byte` in the submitted string when it was not already NFC (FR-007).
+///
+/// Normalization keeps the number of written units, so `split_unit` identifies the same boundary.
+fn rebase_offsets(submitted: &str, candidates: &mut [SplitCandidate]) {
+    let starts: Vec<usize> = Letters::new(submitted)
+        .scan(0usize, |offset, unit| {
+            let start = *offset;
+            *offset += unit.len();
+            Some(start)
+        })
+        .collect();
+    for candidate in candidates {
+        candidate.split_byte = starts[candidate.split_unit];
+    }
 }
 
 #[inline]
@@ -265,11 +288,12 @@ const CTX_ELLAAM_RAT_NONRAT: &[PunarchiContext] = &[
         false,
     ),
 ];
-const CTX_ALVAZHI_UMMAITHOGAI: &[PunarchiContext] = &[ctx_sub(
-    GrammaticalRelation::Alvazhi,
-    ContextSubtype::Ummaithogai,
-    false,
-)];
+const CTX_ALVAZHI_NEGATION_STEM: &[PunarchiContext] = &[PunarchiContext {
+    relation: GrammaticalRelation::Alvazhi,
+    subtype: Some(ContextSubtype::Panputhogai),
+    lexical_class: Some(LexicalClass::NegationStem),
+    poetic: false,
+}];
 const CTX_ALVAZHI_DISTRIBUTIVE: &[PunarchiContext] = &[ctx_sub(
     GrammaticalRelation::Alvazhi,
     ContextSubtype::Distributive,
@@ -401,11 +425,18 @@ const P1_AARU_VALLINAM: &[PunarchiContext] = &[
 ];
 
 // Pattern 27 static slices:
-const INC_VN_ONLY: &[PunarchiContext] = &[ctx_class(
-    GrammaticalRelation::Alvazhi,
-    LexicalClass::VerbalNounRoot,
-    false,
-)];
+const INC_VN_ONLY: &[PunarchiContext] = &[
+    ctx_class(
+        GrammaticalRelation::Alvazhi,
+        LexicalClass::VerbalNounRoot,
+        false,
+    ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::Imperative,
+        false,
+    ),
+];
 const INC_VN_BOTH: &[PunarchiContext] = &[
     ctx_class(
         GrammaticalRelation::Alvazhi,
@@ -417,8 +448,18 @@ const INC_VN_BOTH: &[PunarchiContext] = &[
         LexicalClass::VerbalNounRoot,
         false,
     ),
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::Imperative,
+        false,
+    ),
 ];
 const INC_VN_BRANCH: &[PunarchiContext] = &[
+    ctx_sub(
+        GrammaticalRelation::Alvazhi,
+        ContextSubtype::Imperative,
+        false,
+    ),
     ctx_class(
         GrammaticalRelation::Alvazhi,
         LexicalClass::VerbalNounRoot,
@@ -604,6 +645,138 @@ fn push_with_ctx(
 fn replace_first_mei(unit: &str, new_mei: &str) -> Option<&'static str> {
     let (_, uyir) = fast_split_uyirmei_nfc(unit)?;
     fast_compose_uyirmei_nfc(new_mei, uyir)
+}
+
+/// Stems altered by a single dedicated rule: `(altered stem, source word, extra contexts)`.
+const NAMED_STEM_ALLOMORPHS: &[(&str, &str, &[PunarchiContext])] = &[
+    // 136 `-மை` nouns whose stem changes beyond dropping `-மை`.
+    ("பாசு", "பசுமை", CTX_ALVAZHI_PANPUTHOGAI),
+    ("பை", "பசுமை", CTX_ALVAZHI_PANPUTHOGAI),
+    ("மூது", "முதுமை", CTX_ALVAZHI_PANPUTHOGAI),
+    ("நல்", "நன்மை", CTX_ALVAZHI_PANPUTHOGAI),
+    ("வல்", "வன்மை", CTX_ALVAZHI_PANPUTHOGAI),
+    ("கரி", "கருமை", CTX_ALVAZHI_PANPUTHOGAI),
+    ("பெரி", "பெருமை", CTX_ALVAZHI_PANPUTHOGAI),
+    ("பேர்", "பெருமை", CTX_ALVAZHI_PANPUTHOGAI),
+    ("புத்து", "புதுமை", CTX_ALVAZHI_PANPUTHOGAI),
+    // 168-170, 173, 174, 203, 214, 215, 233.
+    ("வாழி", "வாழிய", &[]),
+    ("சா", "சாவ", &[]),
+    ("பல்", "பல", &[]),
+    ("சில்", "சில", &[]),
+    ("அன்று", "அன்றி", &[]),
+    ("இன்று", "இன்றி", &[]),
+    ("உரிய", "உரி", &[]),
+    ("பன", "பனை", &[]),
+    ("தே", "தேன்", &[]),
+    ("எகினம்", "எகின்", INC_EKIN),
+    ("இல்லை", "இல்", CTX_ALVAZHI_NEGATION_STEM),
+    ("இல்லா", "இல்", CTX_ALVAZHI_NEGATION_STEM),
+    // 188-193 and 197-198 numerals.
+    ("ஒரு", "ஒன்று", &[]),
+    ("ஓர்", "ஒன்று", &[]),
+    ("ஒர்", "ஒன்று", &[]),
+    ("இரு", "இரண்டு", &[]),
+    ("ஈர்", "இரண்டு", &[]),
+    ("இர்", "இரண்டு", &[]),
+    ("மு", "மூன்று", &[]),
+    ("மூ", "மூன்று", &[]),
+    ("நால்", "நான்கு", &[]),
+    ("நான்", "நான்கு", &[]),
+    ("ஐ", "ஐந்து", &[]),
+    ("அறு", "ஆறு", &[]),
+    ("எழு", "ஏழு", &[]),
+    ("ஏழ்", "ஏழு", &[]),
+    ("எண்", "எட்டு", &[]),
+    ("ஒன்பதின்", "ஒன்பது", &[]),
+    ("ஒன்பதிற்று", "ஒன்பது", &[]),
+    ("பன்", "பத்து", &[]),
+    ("பதின்", "பத்து", &[]),
+    ("பதிற்று", "பத்து", &[]),
+];
+
+/// Closed classes whose `oblique_map` lists altered stems.
+const ALLOMORPH_CLASSES: &[&str] = &[
+    "direction_stems",
+    "pronoun_oblique_stems",
+    "menthodar_vanthodar_vetrumai",
+    "menthodar_vanthodar_alvazhi",
+    "kurriyalugaram_ai_stems",
+];
+
+/// For every structural proposal whose first word is an altered closed-class stem, also propose the
+/// source word at the same boundary.
+fn lift_allomorphs(proposals: &mut Vec<RawProposal>) {
+    for idx in 0..proposals.len() {
+        let RawProposal {
+            first,
+            second,
+            split_byte,
+            split_unit,
+            ..
+        } = proposals[idx].clone();
+        let mut lift = |source: String, extra: &'static [PunarchiContext]| {
+            push_with_ctx(
+                proposals,
+                source,
+                second.clone(),
+                split_byte,
+                split_unit,
+                extra,
+            );
+        };
+
+        for &(altered, source, extra) in NAMED_STEM_ALLOMORPHS {
+            if altered == first {
+                lift(source.to_owned(), extra);
+            }
+        }
+        for class in ALLOMORPH_CLASSES
+            .iter()
+            .filter_map(|id| tables::closed_class(id))
+        {
+            for entry in class.oblique_map {
+                if entry.forms.contains(&first.as_str()) {
+                    lift(entry.stem.to_owned(), &[]);
+                }
+            }
+        }
+        let class_stems = |id| tables::closed_class(id).map_or(&[][..], |class| class.stems);
+        // 136: `X` < `Xமை`.
+        for stem in class_stems("panpuppeyar_mai_stems") {
+            if stem.strip_suffix("மை") == Some(first.as_str()) {
+                lift((*stem).to_owned(), CTX_ALVAZHI_PANPUTHOGAI);
+            }
+        }
+        // 172: `நிலவு`, verse `நில` < `நிலா`.
+        let short_aa = first.strip_suffix("வு").unwrap_or(&first);
+        for stem in class_stems("short_aa_172_stems") {
+            if stem.strip_suffix('\u{0BBE}') == Some(short_aa) {
+                lift((*stem).to_owned(), &[]);
+            }
+        }
+        // 196: `இருபத்து` < `இருபது` / `இருபஃது`.
+        if let Some(prefix) = first.strip_suffix("பத்து") {
+            for tail in ["பது", "பஃது"] {
+                let decade = format!("{prefix}{tail}");
+                if tables::in_closed_class("decade_numerals", &decade) {
+                    lift(decade, &[]);
+                }
+            }
+        }
+        // 202: `புன்னையம்` < `புன்னை`, `தாழம்` < `தாழை`.
+        if let Some(stem) = first.strip_suffix("யம்") {
+            if tables::in_closed_class("ai_retain_am_stems", stem) {
+                lift(stem.to_owned(), &[]);
+            }
+        }
+        if let Some(cut) = first.strip_suffix("ம்") {
+            let stem = format!("{cut}\u{0BC8}");
+            if tables::in_closed_class("ai_drop_am_stems", &stem) {
+                lift(stem, &[]);
+            }
+        }
+    }
 }
 
 /// Patterns 1-22 & 27-28: iterate every internal written-unit boundary `1 <= i < n`.
@@ -840,24 +1013,6 @@ fn propose_structural_splits(
                             split_byte,
                             split_unit,
                         );
-                        if prefix == "மே" {
-                            push_plain(
-                                proposals,
-                                "மேற்கு".to_owned(),
-                                n_second.clone(),
-                                split_byte,
-                                split_unit,
-                            );
-                        }
-                        if prefix == "தெ" {
-                            push_plain(
-                                proposals,
-                                "தெற்கு".to_owned(),
-                                n_second,
-                                split_byte,
-                                split_unit,
-                            );
-                        }
                     }
                 }
                 if mei == "ண்" && prev != "ண்" {
@@ -896,8 +1051,9 @@ fn propose_structural_splits(
                     if let Some((pm, prev_uyir)) = fast_split_uyirmei_nfc(prev) {
                         if prev_uyir == "இ" {
                             let pre_prev = slice_units_ref(surface_nfc, spans, 0, i - 1);
-                            // 6a (`93`): `கி/சி/டி/தி/பி/றி` -> `கு/சு/டு/து/பு/று` (plus `183` doubled `ட்டி/ற்றி -> டு/று`).
-                            if matches!(pm, "க்" | "ச்" | "ட்" | "த்" | "ப்" | "ற்")
+                            // 6a (`93`): `கி/சி/டி/தி/பி/றி` -> `கு/சு/டு/து/பு/று` (plus `183` doubled `ட்டி/ற்றி -> டு/று`),
+                            // and `வி -> வு` for the `164` stems `கதவு`, `செலவு`.
+                            if matches!(pm, "க்" | "ச்" | "ட்" | "த்" | "ப்" | "ற்" | "வ்")
                             {
                                 if let Some(pu) = fast_compose_uyirmei_nfc(pm, "உ") {
                                     push_plain(
@@ -1100,43 +1256,6 @@ fn propose_structural_splits(
                     split_unit,
                 );
             }
-            // 184 Menthodar->Vanthodar reverse (`மருத்துப்பை -> மருந்து + பை`).
-            for (van, men) in [
-                ("மருத்து", "மருந்து"),
-                ("சுருப்பு", "சுரும்பு"),
-                ("கருப்பு", "கரும்பு"),
-                ("கற்று", "கன்று"),
-                ("எற்பு", "என்பு"),
-                ("அற்பு", "அன்பு"),
-                ("குரக்கு", "குரங்கு"),
-            ] {
-                if prefix == van {
-                    push_plain(
-                        proposals,
-                        men.to_owned(),
-                        after_cur.to_owned(),
-                        split_byte,
-                        split_unit,
-                    );
-                }
-            }
-            // 185 `-ஐ` increment reverse (`பண்டைக்காலம் -> பண்டு + காலம்`).
-            for (ai_s, u_s) in [
-                ("பண்டை", "பண்டு"),
-                ("இற்றை", "இன்று"),
-                ("அற்றை", "அன்று"),
-                ("நேற்றை", "நேற்று"),
-            ] {
-                if prefix == ai_s {
-                    push_plain(
-                        proposals,
-                        u_s.to_owned(),
-                        after_cur.to_owned(),
-                        split_byte,
-                        split_unit,
-                    );
-                }
-            }
         }
 
         // Pattern 9 (Doubled nasal/approximant `ஞ்ஞ / ந்ந / ம்ம / ய்ய / வ்வ / ங்ங` + Sutra 163 `அ/இ/உ/எ + ய -> வ்ய`):
@@ -1225,52 +1344,6 @@ fn propose_structural_splits(
                 split_unit,
                 CTX_ALVAZHI_PANPUTHOGAI,
             );
-            if prefix == "பை" {
-                push_with_ctx(
-                    proposals,
-                    "பசுமை".to_owned(),
-                    after_cur.to_owned(),
-                    split_byte,
-                    split_unit,
-                    CTX_ALVAZHI_PANPUTHOGAI,
-                );
-            }
-            if prefix == "பன" {
-                push_plain(
-                    proposals,
-                    "பனை".to_owned(),
-                    after_cur.to_owned(),
-                    split_byte,
-                    split_unit,
-                );
-            }
-            if prefix == "தே" {
-                push_plain(
-                    proposals,
-                    "தேன்".to_owned(),
-                    after_cur.to_owned(),
-                    split_byte,
-                    split_unit,
-                );
-            }
-            if prefix == "புன்னைய" {
-                push_plain(
-                    proposals,
-                    "புன்னை".to_owned(),
-                    after_cur.to_owned(),
-                    split_byte,
-                    split_unit,
-                );
-            }
-            if prefix == "தாழ" {
-                push_plain(
-                    proposals,
-                    "தாழை".to_owned(),
-                    after_cur.to_owned(),
-                    split_byte,
-                    split_unit,
-                );
-            }
         }
 
         // Pattern 11 (`ற்ற` -> `ல்/ன் + த` & `மேற்கு + திசை`):
@@ -1291,9 +1364,6 @@ fn propose_structural_splits(
                     split_byte,
                     split_unit,
                 );
-                if prefix == "மே" {
-                    push_plain(proposals, "மேற்கு".to_owned(), t_sec, split_byte, split_unit);
-                }
             }
         }
 
@@ -1329,9 +1399,6 @@ fn propose_structural_splits(
                     split_byte,
                     split_unit,
                 );
-                if prefix == "தெ" {
-                    push_plain(proposals, "தெற்கு".to_owned(), t_sec, split_byte, split_unit);
-                }
             }
         }
 
@@ -1366,9 +1433,6 @@ fn propose_structural_splits(
                     split_byte,
                     split_unit,
                 );
-                if prefix == "தெ" {
-                    push_plain(proposals, "தெற்கு".to_owned(), n_sec, split_byte, split_unit);
-                }
             }
         }
         if cur == "ண்" && next_mei == Some("ண்") {
@@ -1410,15 +1474,6 @@ fn propose_structural_splits(
                 split_byte,
                 split_unit,
             );
-            if prefix == "நா" {
-                push_plain(
-                    proposals,
-                    "நான்கு".to_owned(),
-                    after_cur.to_owned(),
-                    split_byte,
-                    split_unit,
-                );
-            }
         }
         if cur == "ட்"
             && matches!(next_mei, Some("க்" | "ச்" | "ப்"))
@@ -1500,6 +1555,16 @@ fn propose_structural_splits(
             }
         }
     }
+}
+
+/// Boundary after `எல்லார்` / `எல்லீர்`: `எல்லார்|தம்மையும்`, or at the fused unit in `எல்லா|ரையும்`.
+fn ellaar_boundary(spans: &[UnitSpan<'_>]) -> usize {
+    let after_stem = if spans.get(3).is_some_and(|unit| unit.text == "ர்") {
+        4
+    } else {
+        3
+    };
+    after_stem.min(spans.len() - 1)
 }
 
 /// Patterns 23-26: Chariyai + case + `உம்`, oblique pronouns, and closed-class/poetic stems.
@@ -1594,23 +1659,30 @@ fn propose_chariyai_and_closed_class(
     if surface.starts_with("எல்லா") && surface.ends_with("உம்")
         || surface.starts_with("எல்லா") && surface.ends_with("ம்")
     {
-        let sb = spans[2.min(last_internal)].byte_start;
-        let su = 2.min(last_internal);
+        // `எல்லா|வற்றையும்`.
+        let su = 3.min(last_internal);
+        let su_ar = ellaar_boundary(spans);
         for &cs in &case_suffixes {
             push_with_ctx(
                 proposals,
                 "எல்லாம்".to_owned(),
                 cs.to_owned(),
-                sb,
+                spans[su].byte_start,
                 su,
                 CTX_ELLAAM_RAT_NONRAT,
             );
-            push_plain(proposals, "எல்லாரும்".to_owned(), cs.to_owned(), sb, su);
+            push_plain(
+                proposals,
+                "எல்லாரும்".to_owned(),
+                cs.to_owned(),
+                spans[su_ar].byte_start,
+                su_ar,
+            );
         }
     }
-    if surface.starts_with("எல்லீர்") {
-        let sb = spans[2.min(last_internal)].byte_start;
-        let su = 2.min(last_internal);
+    if surface.starts_with("எல்லீர") {
+        let su = ellaar_boundary(spans);
+        let sb = spans[su].byte_start;
         for &cs in &case_suffixes {
             push_plain(proposals, "எல்லீரும்".to_owned(), cs.to_owned(), sb, su);
         }
@@ -1636,7 +1708,12 @@ fn propose_chariyai_and_closed_class(
     ];
     for &(pfx, stems) in stem_prefixes {
         if surface.starts_with(pfx) {
-            let su = 1.min(last_internal);
+            let su = if matches!(stems, ["பல"] | ["சில"]) {
+                2
+            } else {
+                1
+            }
+            .min(last_internal);
             let sb = spans[su].byte_start;
             for &st in stems {
                 for &cs in &case_suffixes {
@@ -1830,250 +1907,56 @@ fn propose_chariyai_and_closed_class(
         let _ = su;
     }
 
-    // Pattern 25 (`247, 238` Oblique pronouns):
-    let pronoun_inverses: &[(&str, &[&str])] = &[
-        ("என", &["யான்", "நான்"]),
-        ("என்", &["யான்", "நான்"]),
-        ("தன", &["தான்"]),
-        ("தன்", &["தான்"]),
-        ("நின", &["நீ"]),
-        ("நின்", &["நீ"]),
-        ("உன", &["நீ"]),
-        ("உன்", &["நீ"]),
-        ("எம", &["யாம்"]),
-        ("எம்", &["யாம்"]),
-        ("தம", &["தாம்"]),
-        ("தம்", &["தாம்"]),
-        ("நம", &["நாம்"]),
-        ("நம்", &["நாம்"]),
-        ("நும", &["நீர்"]),
-        ("நும்", &["நீர்"]),
-        ("உம", &["நீர்"]),
-        ("உம்", &["நீர்"]),
-    ];
-    for &(ob, noms) in pronoun_inverses {
-        if let Some(rem) = surface.strip_prefix(ob) {
-            let su = 2.min(last_internal);
-            let sb = spans[su].byte_start;
-            for &nom in noms {
-                for &cs in &case_suffixes {
-                    push_plain(proposals, nom.to_owned(), cs.to_owned(), sb, su);
-                }
-                if !rem.is_empty() && !rem.starts_with('\u{0BCD}') {
-                    push_plain(proposals, nom.to_owned(), rem.to_owned(), sb, su);
-                }
-            }
-        }
-    }
-
-    // Pattern 26 (Closed-class exact & prefix-mapped compounds: `136, 168-174, 180, 186-199, 203, 222, 233`):
-    let exact_match: Option<(&str, &str, &'static [PunarchiContext])> = match surface {
-        "தொண்ணூறு" => Some(("ஒன்பது", "பத்து", &[])),
-        "தொள்ளாயிரம்" => Some(("ஒன்பது", "நூறு", &[])),
-        "பன்னிரண்டு" => Some(("பத்து", "இரண்டு", CTX_ALVAZHI_UMMAITHOGAI)),
-        "தேங்காய்" => Some(("தெங்கு", "காய்", &[])),
-        "தெங்கங்காய்" => Some(("தெங்கு", "காய்", &[])),
-        "நாடுரி" => Some(("நாழி", "உரி", &[])),
-        "பனாட்டு" => Some(("பனை", "அட்டு", &[])),
-        "அங்கை" => Some(("அகம்", "கை", &[])),
-        "அஞ்செவி" => Some(("அகம்", "செவி", &[])),
-        "அஞ்சிறை" => Some(("அகம்", "சிறை", &[])),
-        "அதான்று" => Some(("அது", "அன்று", &[])),
+    // Pattern 26 (whole-word closed-class compounds `136, 170, 174, 177, 180, 187, 194-195, 199, 203, 222`):
+    // `(first, second, boundary unit, extra contexts)`.
+    let whole_word: Option<(&str, &str, usize, &'static [PunarchiContext])> = match surface {
+        "தொண்ணூறு" => Some(("ஒன்பது", "பத்து", 2, &[])),
+        "தொள்ளாயிரம்" => Some(("ஒன்பது", "நூறு", 2, &[])),
+        "தேங்காய்" => Some(("தெங்கு", "காய்", 2, &[])),
+        "தெங்கங்காய்" => Some(("தெங்கு", "காய்", 3, &[])),
+        "நாடுரி" => Some(("நாழி", "உரி", 1, &[])),
+        "ஆப்பி" => Some(("ஆ", "பீ", 1, &[])),
+        "பனாட்டு" => Some(("பனை", "அட்டு", 1, &[])),
+        "அங்கை" => Some(("அகம்", "கை", 1, &[])),
+        "அஞ்செவி" => Some(("அகம்", "செவி", 2, &[])),
+        "அஞ்சிறை" => Some(("அகம்", "சிறை", 2, &[])),
+        "அதான்று" => Some(("அது", "அன்று", 1, &[])),
+        "சேதா" => Some(("செம்மை", "ஆ", 1, CTX_ALVAZHI_PANPUTHOGAI)),
+        "சேதாம்பல்" => Some(("செம்மை", "ஆம்பல்", 1, CTX_ALVAZHI_PANPUTHOGAI)),
         "பலபல" | "பலப்பல" | "பற்பல" | "பல்பல" => {
-            Some(("பல", "பல", &[]))
+            Some(("பல", "பல", 2, &[]))
         }
         "சிலசில" | "சிலச்சில" | "சிற்சில" | "சில்சில" => {
-            Some(("சில", "சில", &[]))
+            Some(("சில", "சில", 2, &[]))
         }
-        "ஒவ்வொன்று" => Some(("ஒன்று", "ஒன்று", CTX_ALVAZHI_DISTRIBUTIVE)),
-        "இவ்விரண்டு" => Some(("இரண்டு", "இரண்டு", CTX_ALVAZHI_DISTRIBUTIVE)),
-        "மும்மூன்று" => Some(("மூன்று", "மூன்று", CTX_ALVAZHI_DISTRIBUTIVE)),
-        "நந்நான்கு" => Some(("நான்கு", "நான்கு", CTX_ALVAZHI_DISTRIBUTIVE)),
-        "ஐவைந்து" => Some(("ஐந்து", "ஐந்து", CTX_ALVAZHI_DISTRIBUTIVE)),
-        "அவ்வாறு" => Some(("ஆறு", "ஆறு", CTX_ALVAZHI_DISTRIBUTIVE)),
-        "எவ்வேழு" => Some(("ஏழு", "ஏழு", CTX_ALVAZHI_DISTRIBUTIVE)),
-        "எவ்வெட்டு" => Some(("எட்டு", "எட்டு", CTX_ALVAZHI_DISTRIBUTIVE)),
-        "பப்பத்து" => Some(("பத்து", "பத்து", CTX_ALVAZHI_DISTRIBUTIVE)),
-        "ஒருபது" | "ஒருபஃது" => Some(("ஒன்று", "பத்து", &[])),
-        "இருபது" | "இருபஃது" => Some(("இரண்டு", "பத்து", &[])),
-        "முப்பது" => Some(("மூன்று", "பத்து", &[])),
-        "நாற்பது" => Some(("நான்கு", "பத்து", &[])),
-        "ஐம்பது" => Some(("ஐந்து", "பத்து", &[])),
-        "அறுபது" => Some(("ஆறு", "பத்து", &[])),
-        "எழுபது" => Some(("ஏழு", "பத்து", &[])),
-        "எண்பது" => Some(("எட்டு", "பத்து", &[])),
-        "சிற்றூர்" => Some(("சிறுமை", "ஊர்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "வெற்றிலை" => Some(("வெறுமை", "இலை", CTX_ALVAZHI_PANPUTHOGAI)),
-        "கரியன்" => Some(("கருமை", "அன்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "பெரியன்" => Some(("பெருமை", "அன்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "சேதாம்பல்" => Some(("செம்மை", "ஆம்பல்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "பாசடை" => Some(("பசுமை", "அடை", CTX_ALVAZHI_PANPUTHOGAI)),
-        "நல்லன்" => Some(("நன்மை", "அன்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "வல்லன்" => Some(("வன்மை", "அன்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "மூதூர்" => Some(("முதுமை", "ஊர்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "புத்தூர்" => Some(("புதுமை", "ஊர்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "செம்மலர்" => Some(("செம்மை", "மலர்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "செந்நீர்" => Some(("செம்மை", "நீர்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "வெம்மதி" => Some(("வெம்மை", "மதி", CTX_ALVAZHI_PANPUTHOGAI)),
-        "பழந்தமிழ்" => Some(("பழமை", "தமிழ்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "அருங்கடல்" => Some(("அருமை", "கடல்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "இளந்தமிழ்" => Some(("இளமை", "தமிழ்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "கடுஞ்சொல்" => Some(("கடுமை", "சொல்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "நற்றமிழ்" => Some(("நன்மை", "தமிழ்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "நற்குணம்" => Some(("நன்மை", "குணம்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "தண்டமிழ்" => Some(("தண்மை", "தமிழ்", CTX_ALVAZHI_PANPUTHOGAI)),
-        "மென்பூ" => Some(("மென்மை", "பூ", CTX_ALVAZHI_PANPUTHOGAI)),
-        "பேரூர்" => Some(("பெருமை", "ஊர்", CTX_ALVAZHI_PANPUTHOGAI)),
+        "ஒவ்வொன்று" => Some(("ஒன்று", "ஒன்று", 2, CTX_ALVAZHI_DISTRIBUTIVE)),
+        "இவ்விரண்டு" => Some(("இரண்டு", "இரண்டு", 2, CTX_ALVAZHI_DISTRIBUTIVE)),
+        "மும்மூன்று" => Some(("மூன்று", "மூன்று", 2, CTX_ALVAZHI_DISTRIBUTIVE)),
+        "நந்நான்கு" => Some(("நான்கு", "நான்கு", 2, CTX_ALVAZHI_DISTRIBUTIVE)),
+        "ஐவைந்து" => Some(("ஐந்து", "ஐந்து", 1, CTX_ALVAZHI_DISTRIBUTIVE)),
+        "அவ்வாறு" => Some(("ஆறு", "ஆறு", 2, CTX_ALVAZHI_DISTRIBUTIVE)),
+        "எவ்வேழு" => Some(("ஏழு", "ஏழு", 2, CTX_ALVAZHI_DISTRIBUTIVE)),
+        "எவ்வெட்டு" => Some(("எட்டு", "எட்டு", 2, CTX_ALVAZHI_DISTRIBUTIVE)),
+        "பப்பத்து" => Some(("பத்து", "பத்து", 2, CTX_ALVAZHI_DISTRIBUTIVE)),
+        "ஒருபது" | "ஒருபஃது" => Some(("ஒன்று", "பத்து", 2, &[])),
+        "இருபது" | "இருபஃது" => Some(("இரண்டு", "பத்து", 2, &[])),
+        "முப்பது" | "முப்பஃது" => Some(("மூன்று", "பத்து", 2, &[])),
+        "நாற்பது" | "நாற்பஃது" => Some(("நான்கு", "பத்து", 2, &[])),
+        "ஐம்பது" | "ஐம்பஃது" => Some(("ஐந்து", "பத்து", 2, &[])),
+        "அறுபது" | "அறுபஃது" => Some(("ஆறு", "பத்து", 2, &[])),
+        "எழுபது" | "எழுபஃது" => Some(("ஏழு", "பத்து", 2, &[])),
+        "எண்பது" | "எண்பஃது" => Some(("எட்டு", "பத்து", 2, &[])),
         _ => None,
     };
-    if let Some((f, s, extra)) = exact_match {
-        let su = (n / 2).max(1).min(last_internal);
-        let sb = spans[su].byte_start;
-        push_with_ctx(proposals, f.to_owned(), s.to_owned(), sb, su, extra);
-    }
-
-    // Prefix-based closed-class stems (Directions `186`, Numerals `188-197`, `168-174`, `233`):
-    let prefix_maps: &[(&str, &str)] = &[
-        ("வட", "வடக்கு"),
-        ("குட", "குடக்கு"),
-        ("குண", "குணக்கு"),
-        ("தென்", "தெற்கு"),
-        ("மேல்", "மேற்கு"),
-        ("கீழ்", "கிழக்கு"),
-        ("உரிய", "உரி"),
-        ("வாழி", "வாழிய"),
-        ("நிலவு", "நிலா"),
-        ("நில", "நிலா"),
-        ("அன்று", "அன்றி"),
-        ("இன்று", "இன்றி"),
-        ("ஒருபத்த", "ஒருபஃது"),
-        ("ஒருபத்த", "ஒருபது"),
-        ("இருபத்த", "இருபஃது"),
-        ("இருபத்த", "இருபது"),
-        ("முப்பத்த", "முப்பஃது"),
-        ("முப்பத்த", "முப்பது"),
-        ("நாற்பத்த", "நாற்பஃது"),
-        ("நாற்பத்த", "நாற்பது"),
-        ("ஐம்பத்த", "ஐம்பஃது"),
-        ("ஐம்பத்த", "ஐம்பது"),
-        ("அறுபத்த", "அறுபஃது"),
-        ("அறுபத்த", "அறுபது"),
-        ("எழுபத்த", "எழுபஃது"),
-        ("எழுபத்த", "எழுபது"),
-        ("எண்பத்த", "எண்பஃது"),
-        ("எண்பத்த", "எண்பது"),
-        ("ஒருபத்து", "ஒருபஃது"),
-        ("ஒருபத்து", "ஒருபது"),
-        ("இருபத்து", "இருபஃது"),
-        ("இருபத்து", "இருபது"),
-        ("முப்பத்து", "முப்பஃது"),
-        ("முப்பத்து", "முப்பது"),
-        ("நாற்பத்து", "நாற்பஃது"),
-        ("நாற்பத்து", "நாற்பது"),
-        ("ஐம்பத்து", "ஐம்பஃது"),
-        ("ஐம்பத்து", "ஐம்பது"),
-        ("அறுபத்து", "அறுபஃது"),
-        ("அறுபத்து", "அறுபது"),
-        ("எழுபத்து", "எழுபஃது"),
-        ("எழுபத்து", "எழுபது"),
-        ("எண்பத்து", "எண்பஃது"),
-        ("எண்பத்து", "எண்பது"),
-        ("பதின்", "பத்து"),
-        ("பதிற்ற", "பத்து"),
-        ("பதின", "பத்து"),
-        ("நால்", "நான்கு"),
-        ("நான்", "நான்கு"),
-        ("ஒரு", "ஒன்று"),
-        ("இரு", "இரண்டு"),
-        ("அறு", "ஆறு"),
-        ("எழு", "ஏழு"),
-        ("எண்", "எட்டு"),
-    ];
-    for &(pfx, orig) in prefix_maps {
-        if surface.starts_with(pfx) {
-            let pfx_units = FastLetters::new(pfx).count();
-            if pfx_units >= 1 && pfx_units < n {
-                let sb = spans[pfx_units].byte_start;
-                let rem = slice_units_ref(surface, spans, pfx_units, n);
-                push_plain(proposals, orig.to_owned(), rem.to_owned(), sb, pfx_units);
-                if pfx == "கீழ்" {
-                    if let Some(rem_after_stop) = rem
-                        .strip_prefix("க்")
-                        .or_else(|| rem.strip_prefix("ச்"))
-                        .or_else(|| rem.strip_prefix("த்"))
-                        .or_else(|| rem.strip_prefix("ப்"))
-                    {
-                        if !rem_after_stop.is_empty() {
-                            push_plain(
-                                proposals,
-                                orig.to_owned(),
-                                rem_after_stop.to_owned(),
-                                sb,
-                                pfx_units,
-                            );
-                        }
-                    }
-                }
-                // Handle fused vowel right after `பதின்`/`ஒருபத்த`..`எண்பத்த`/`பதிற்ற` (`பதினொன்று`, `இருபத்தொன்று`, `முப்பத்தைந்து`).
-                if matches!(
-                    pfx,
-                    "ஒருபத்த"
-                        | "இருபத்த"
-                        | "முப்பத்த"
-                        | "நாற்பத்த"
-                        | "ஐம்பத்த"
-                        | "அறுபத்த"
-                        | "எழுபத்த"
-                        | "எண்பத்த"
-                        | "பதிற்ற"
-                        | "பதின"
-                ) {
-                    for num_u in [
-                        "ஒன்று",
-                        "இரண்டு",
-                        "மூன்று",
-                        "நான்கு",
-                        "ஐந்து",
-                        "ஆறு",
-                        "ஏழு",
-                        "எட்டு",
-                        "ஒன்பது",
-                        "ஆயிரம்",
-                    ] {
-                        push_plain(proposals, orig.to_owned(), num_u.to_owned(), sb, pfx_units);
-                    }
-                }
-            }
-        }
-    }
-    // Fused `நால் + V` (`நாலடி -> நான்கு + அடி`), `நான் + ந்` (`நானாழி -> நான்கு + நாழி`), `ஏழ் + V` (`ஏழாயிரம் -> ஏழு + ஆயிரம்`):
-    if n >= 2 {
-        if spans[0].text == "நா" {
-            if let Some((mei, uyir)) = fast_split_uyirmei_nfc(spans[1].text) {
-                if matches!(mei, "ல்" | "ன்") {
-                    let tail = slice_units_ref(surface, spans, 2, n);
-                    let sb = spans[1].byte_start;
-                    let second = if mei == "ல்" {
-                        format!("{uyir}{tail}")
-                    } else if let Some(na_u) = fast_compose_uyirmei_nfc("ந்", uyir) {
-                        format!("{na_u}{tail}")
-                    } else {
-                        String::new()
-                    };
-                    if !second.is_empty() {
-                        push_plain(proposals, "நான்கு".to_owned(), second, sb, 1);
-                    }
-                }
-            }
-        } else if spans[0].text == "ஏ" {
-            if let Some((mei, uyir)) = fast_split_uyirmei_nfc(spans[1].text) {
-                if mei == "ழ்" {
-                    let tail = slice_units_ref(surface, spans, 2, n);
-                    let sb = spans[1].byte_start;
-                    push_plain(proposals, "ஏழு".to_owned(), format!("{uyir}{tail}"), sb, 1);
-                }
-            }
-        }
+    if let Some((first, second, su, extra)) = whole_word {
+        push_with_ctx(
+            proposals,
+            first.to_owned(),
+            second.to_owned(),
+            spans[su].byte_start,
+            su,
+            extra,
+        );
     }
 }
 

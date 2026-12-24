@@ -23,7 +23,7 @@ This guide walks through installing and enabling the phonotactically verified Ta
 2. Navigate to the top menu: **Tools** > **Extension Manager...** (or press `Ctrl+Alt+E`).
 3. Click the **Add...** button.
 4. Browse and select `tamil-hyphenation.oxt` (located in your downloads or project `dist/` directory).
-5. If prompted with the license dialogue, review the MIT/LGPL/GPL terms and click **Accept**.
+5. If prompted with the license dialogue, review the Apache-2.0 and MIT terms and click **Accept**.
 6. The extension **"Tamil Syllabic Hyphenation Dictionary"** will now appear in your Extension Manager with an enabled status.
 7. Click **Close** and restart LibreOffice when prompted.
 
@@ -39,8 +39,8 @@ To enable automatic Tamil hyphenation for justified or publication-quality parag
 4. Switch to the **Text Flow** tab.
 5. Under the **Hyphenation** group:
    - Check **Automatically**.
-   - Set **Characters at line begin**: `2` (enforces `LEFTHYPHENMIN 2`).
-   - Set **Characters at line end**: `2` (enforces `RIGHTHYPHENMIN 2`).
+   - Set **Characters at line begin**: `3` (matches `LEFTHYPHENMIN 3`).
+   - Set **Characters at line end**: `3` (matches `RIGHTHYPHENMIN 3`).
    - (Optional) Set **Maximum number of consecutive hyphens**: `2` or `3` to avoid hyphen ladders.
 6. Click **OK**.
 

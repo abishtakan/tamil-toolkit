@@ -1,6 +1,7 @@
-//! Lossless Tamil orthographic romanization (ISO 15919, Madras Lexicon, ITRANS,
+//! Bidirectional Tamil orthographic romanization (ISO 15919, Madras Lexicon, ITRANS,
 //! Harvard-Kyoto) and deterministic offline input (Tamil99, Anjal phonetic,
-//! Suratha Bamini, rule-based Phonetic/Tanglish v1).
+//! Suratha Bamini, rule-based Phonetic/Tanglish v1). ISO 15919 and ITRANS round-trip any
+//! Tamil letter sequence; the other two merge some adjacent letters.
 //! See `docs/specs/translit-v0.1.md` for the normative contract.
 #![forbid(unsafe_code)]
 
@@ -160,6 +161,41 @@ impl Scheme {
             _ => "",
         }
     }
+
+    /// The scheme's own mark for keeping two adjacent letters from reading as one.
+    fn separator(self) -> Option<char> {
+        match self {
+            Self::Iso15919 => Some(tables::SEPARATOR_ISO),
+            Self::Itrans => Some(tables::SEPARATOR_ITRANS),
+            _ => None,
+        }
+    }
+
+    /// Whether `next` written straight after `prev` would read as part of the same letter.
+    fn merges(self, prev: LatinUnit, next: LatinUnit) -> bool {
+        let extends = |token: &str, start: &str, rest: &str| {
+            token
+                .strip_prefix(start)
+                .is_some_and(|tail| !tail.is_empty() && rest.starts_with(tail))
+        };
+        match (prev, next) {
+            (LatinUnit::Consonant(_), LatinUnit::Vowel(_)) => true,
+            (LatinUnit::Vowel(_), LatinUnit::Consonant(_)) => false,
+            (LatinUnit::Vowel(a), LatinUnit::Vowel(b)) => tables::VOWELS
+                .iter()
+                .any(|v| extends(self.vowel_token(v), a, b)),
+            (LatinUnit::Consonant(a), LatinUnit::Consonant(b)) => tables::CONSONANTS
+                .iter()
+                .any(|c| extends(self.consonant_token(c), a, b)),
+        }
+    }
+}
+
+/// A romanized token next to a letter boundary: a vowel, or a consonant with no vowel.
+#[derive(Clone, Copy)]
+enum LatinUnit {
+    Vowel(&'static str),
+    Consonant(&'static str),
 }
 
 impl Direction {
@@ -235,45 +271,67 @@ fn find_consonant(ch: char) -> Option<&'static ConsonantEntry> {
     tables::CONSONANTS.iter().find(|c| c.tamil == ch)
 }
 
+/// Separate `next` from the previous letter when the two would read as one.
+///
+/// Literal separators already between them would be taken for that mark, so they need one
+/// more in front as well.
+fn separate(out: &mut String, prev: Option<(LatinUnit, usize)>, next: LatinUnit, scheme: Scheme) {
+    if let (Some(separator), Some((prev, end))) = (scheme.separator(), prev) {
+        if scheme.merges(prev, next) && out[end..].chars().all(|c| c == separator) {
+            out.push(separator);
+        }
+    }
+}
+
 fn tamil_to_latin(text: &str, scheme: Scheme) -> String {
     let normalized = normalize_nfc(text);
     let chars: Vec<char> = normalized.chars().collect();
     let mut out = String::with_capacity(normalized.len());
     let mut i = 0;
     let mut at_word_start = true;
+    // The last romanized letter's final unit and where it ends in `out`.
+    let mut prev: Option<(LatinUnit, usize)> = None;
     while i < chars.len() {
         let ch = chars[i];
         if let Some(cons) = find_consonant(ch) {
-            if scheme == Scheme::PhoneticV1
+            let token = if scheme == Scheme::PhoneticV1
                 && ch == '\u{0BA8}'
                 && (at_word_start
                     || (chars.get(i + 1) == Some(&tables::PULLI)
                         && chars.get(i + 2) == Some(&'\u{0BA4}')))
             {
-                out.push('n');
+                "n"
             } else {
-                out.push_str(scheme.consonant_token(cons));
-            }
+                scheme.consonant_token(cons)
+            };
+            separate(&mut out, prev, LatinUnit::Consonant(token), scheme);
+            out.push_str(token);
             i += 1;
             at_word_start = false;
-            if let Some(&next) = chars.get(i) {
-                if next == tables::PULLI {
-                    i += 1;
-                } else if let Some(v) = find_vowel_by_dep(next) {
-                    out.push_str(scheme.vowel_token(v));
-                    i += 1;
-                } else {
-                    out.push('a');
-                }
+            let next = chars.get(i).copied();
+            let unit = if next == Some(tables::PULLI) {
+                i += 1;
+                LatinUnit::Consonant(token)
+            } else if let Some(v) = next.and_then(find_vowel_by_dep) {
+                i += 1;
+                LatinUnit::Vowel(scheme.vowel_token(v))
             } else {
-                out.push('a');
+                LatinUnit::Vowel("a")
+            };
+            if let LatinUnit::Vowel(vowel) = unit {
+                out.push_str(vowel);
             }
+            prev = Some((unit, out.len()));
         } else if let Some(v) = find_vowel_by_ind(ch) {
+            let unit = LatinUnit::Vowel(scheme.vowel_token(v));
+            separate(&mut out, prev, unit, scheme);
             out.push_str(scheme.vowel_token(v));
+            prev = Some((unit, out.len()));
             i += 1;
             at_word_start = false;
         } else if ch == tables::AYTHAM {
             out.push_str(scheme.aytham_token());
+            prev = None;
             i += 1;
             at_word_start = false;
         } else {
@@ -307,13 +365,38 @@ fn match_longest_consonant(tail: &str, scheme: Scheme) -> Option<(usize, &'stati
     best
 }
 
+/// The vowel or consonant token that starts `tail`.
+fn leading_unit(tail: &str, scheme: Scheme) -> Option<LatinUnit> {
+    let vowel = match_longest_vowel(tail, scheme);
+    match match_longest_consonant(tail, scheme) {
+        Some((len, cons)) if vowel.is_none_or(|(vowel_len, _)| len >= vowel_len) => {
+            Some(LatinUnit::Consonant(scheme.consonant_token(cons)))
+        }
+        _ => vowel.map(|(_, v)| LatinUnit::Vowel(scheme.vowel_token(v))),
+    }
+}
+
 fn scholarly_latin_to_tamil(text: &str, scheme: Scheme) -> String {
     let normalized = normalize_nfc(text);
     let mut out = String::with_capacity(normalized.len() * 2);
     let mut i = 0;
     let bytes = normalized.as_bytes();
+    // The unit that ends exactly at `i`, if any.
+    let mut prev: Option<LatinUnit> = None;
     while i < bytes.len() {
         let tail = &normalized[i..];
+        if let (Some(separator), Some(unit)) = (scheme.separator(), prev.take()) {
+            let rest = tail.trim_start_matches(separator);
+            if rest.len() < tail.len() {
+                let mut literal = &tail[..tail.len() - rest.len()];
+                if leading_unit(rest, scheme).is_some_and(|next| scheme.merges(unit, next)) {
+                    literal = &literal[separator.len_utf8()..];
+                }
+                out.push_str(literal);
+                i += tail.len() - rest.len();
+                continue;
+            }
+        }
         let ay_tok = scheme.aytham_token();
         let cons_match = match_longest_consonant(tail, scheme);
         let vowel_match = match_longest_vowel(tail, scheme);
@@ -336,13 +419,16 @@ fn scholarly_latin_to_tamil(text: &str, scheme: Scheme) -> String {
                     out.push(dep);
                 }
                 i += vlen;
+                prev = Some(LatinUnit::Vowel(scheme.vowel_token(v)));
             } else {
                 out.push(tables::PULLI);
+                prev = Some(LatinUnit::Consonant(scheme.consonant_token(cons)));
             }
         } else if best_vowel_len > 0 && best_vowel_len >= best_ay_len {
             let (vlen, v) = vowel_match.unwrap();
             out.push(v.independent);
             i += vlen;
+            prev = Some(LatinUnit::Vowel(scheme.vowel_token(v)));
         } else if best_ay_len > 0 {
             out.push(tables::AYTHAM);
             i += best_ay_len;
@@ -357,62 +443,65 @@ fn scholarly_latin_to_tamil(text: &str, scheme: Scheme) -> String {
 
 fn tamil99_to_tamil(text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 2);
-    // Track whether the immediately preceding emitted char is a bare Tamil consonant.
-    let mut prev_cons: Option<char> = None;
+    // The consonant symbol just typed, and whether the next stroke may add its pulli
+    // automatically. Rules 5 and 7 rest that feature for one stroke after each use.
+    let mut prev_cons: Option<(&str, bool)> = None;
     for ch in text.chars() {
-        if ch == tables::T99_PULLI_KEY {
-            if prev_cons.is_some() {
-                out.push(tables::PULLI);
-                prev_cons = None;
-            } else {
+        if let Some(&(_, cons)) = tables::T99_CONSONANTS.iter().find(|&&(k, _)| k == ch) {
+            let auto_pulli = prev_cons.is_some_and(|(prev, ready)| {
+                ready && (prev == cons || tables::T99_HOMORGANIC.contains(&(prev, cons)))
+            });
+            if auto_pulli {
                 out.push(tables::PULLI);
             }
+            out.push_str(cons);
+            prev_cons = Some((cons, !auto_pulli));
             continue;
         }
-        if ch == tables::T99_AYTHAM_KEY {
+        let after_cons = prev_cons.take().is_some();
+        if ch == tables::T99_PULLI_KEY {
+            out.push(tables::PULLI);
+        } else if ch == tables::T99_AYTHAM_KEY {
             out.push(tables::AYTHAM);
-            prev_cons = None;
-            continue;
-        }
-        if let Some(&(_, special)) = tables::T99_SPECIAL.iter().find(|&&(k, _)| k == ch) {
+        } else if let Some(&(_, special)) = tables::T99_SPECIAL.iter().find(|&&(k, _)| k == ch) {
             out.push_str(special);
-            prev_cons = None;
-            continue;
-        }
-        if let Some(&(_, ind, dep)) = tables::T99_VOWELS.iter().find(|&&(k, _, _)| k == ch) {
-            if prev_cons.is_some() {
-                // 'a' suppresses inherent-vowel continuation (prev_cons = None) without adding a sign.
-                if let Some(sign) = dep {
-                    out.push(sign);
-                }
-                prev_cons = None;
+        } else if let Some(&(_, ind, dep)) = tables::T99_VOWELS.iter().find(|&&(k, _, _)| k == ch) {
+            // Rule 6: 'a' after a consonant symbol only delinks it, so it adds no sign.
+            if after_cons {
+                out.extend(dep);
             } else {
                 out.push(ind);
             }
-            continue;
+        } else {
+            out.push(ch);
         }
-        if let Some(&(_, cons)) = tables::T99_CONSONANTS.iter().find(|&&(k, _)| k == ch) {
-            if let Some(prev) = prev_cons {
-                let is_geminate = prev == cons;
-                let is_homorganic = tables::T99_HOMORGANIC
-                    .iter()
-                    .any(|&(nasal, stop)| nasal == prev && stop == cons);
-                if is_geminate || is_homorganic {
-                    out.push(tables::PULLI);
-                }
-            }
-            out.push(cons);
-            prev_cons = Some(cons);
-            continue;
-        }
-        out.push(ch);
-        prev_cons = None;
     }
     normalize_nfc(&out)
 }
 
 fn suratha_bamini_to_tamil(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
+    let fixed_at = |index: usize| {
+        tables::SB_FIXED
+            .iter()
+            .find(|(keys, _)| chars[index.min(chars.len())..].starts_with(keys))
+    };
+    // 'h' is the AA sign unless a fixed pair makes it RA.
+    let aa_at =
+        |index: usize| chars.get(index) == Some(&tables::SB_POST_AA) && fixed_at(index).is_none();
+    // 's' is the AU length mark unless it carries a sign of its own, which makes it LLA.
+    let au_at = |index: usize| {
+        chars.get(index) == Some(&tables::SB_POST_AU)
+            && !matches!(
+                chars.get(index + 1),
+                Some(
+                    &tables::SB_PULLI_KEY
+                        | &tables::SB_POST_AA
+                        | &tables::SB_POST_I
+                        | &tables::SB_POST_II
+                )
+            )
+    };
     let mut out = String::with_capacity(text.len() * 2);
     let mut i = 0;
     while i < chars.len() {
@@ -427,7 +516,7 @@ fn suratha_bamini_to_tamil(text: &str) -> String {
                         if chars.get(i) == Some(&tables::SB_POST_AA) {
                             out.push('\u{0BCA}');
                             i += 1;
-                        } else if chars.get(i) == Some(&tables::SB_POST_AU) {
+                        } else if au_at(i) {
                             out.push('\u{0BCC}');
                             i += 1;
                         } else {
@@ -447,6 +536,11 @@ fn suratha_bamini_to_tamil(text: &str) -> String {
                 }
             }
         }
+        if let Some(&(keys, tamil)) = fixed_at(i) {
+            out.push_str(tamil);
+            i += keys.len();
+            continue;
+        }
         if let Some(&(_, cons)) = tables::SB_CONSONANTS.iter().find(|&&(k, _)| k == ch) {
             out.push(cons);
             i += 1;
@@ -454,7 +548,7 @@ fn suratha_bamini_to_tamil(text: &str) -> String {
                 if post == tables::SB_PULLI_KEY {
                     out.push(tables::PULLI);
                     i += 1;
-                } else if post == tables::SB_POST_AA {
+                } else if aa_at(i) {
                     out.push('\u{0BBE}');
                     i += 1;
                 } else if post == tables::SB_POST_I {
@@ -470,11 +564,25 @@ fn suratha_bamini_to_tamil(text: &str) -> String {
         if let Some(&(_, pre_u)) = tables::SB_PRECOMPOSED_U.iter().find(|&&(k, _)| k == ch) {
             out.push_str(pre_u);
             i += 1;
+            if chars
+                .get(i)
+                .is_some_and(|k| tables::SB_UU_SUFFIXES.contains(k))
+                && fixed_at(i).is_none()
+            {
+                out.pop();
+                out.push('\u{0BC2}');
+                i += 1;
+            }
             continue;
         }
         if let Some(&(_, v)) = tables::SB_VOWELS.iter().find(|&&(k, _)| k == ch) {
-            out.push(v);
             i += 1;
+            if v == '\u{0B92}' && au_at(i) {
+                out.push('\u{0B94}');
+                i += 1;
+            } else {
+                out.push(v);
+            }
             continue;
         }
         out.push(ch);
@@ -857,6 +965,11 @@ fn mayangoli_variants(tamil_text: &str, limit: usize) -> Vec<String> {
     out
 }
 
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -907,6 +1020,141 @@ mod tests {
         assert!(transliterate_suggest("vanakkam", Scheme::PhoneticV1, 0).is_err());
     }
 
+    fn typed(keys: &str, scheme: Scheme) -> String {
+        transliterate(keys, scheme, Direction::ToTamil).unwrap()
+    }
+
+    #[test]
+    fn suratha_bamini_types_every_layout_key() {
+        for (keys, tamil) in [
+            // Dedicated keys.
+            ("$", "கூ"),
+            ("%", "மூ"),
+            ("&", "ரூ"),
+            ("^", "டூ"),
+            ("#", "சூ"),
+            ("b", "டி"),
+            ("B", "டீ"),
+            ("=", "ஸ்ரீ"),
+            ("/", "ஃ"),
+            ("H", "ர்"),
+            ("> @ |", ", ; '"),
+            // A ு key takes any of three ூ keys.
+            ("G+", "பூ"),
+            ("J}", "தூ"),
+            ("Sh", "ளூ"),
+            ("Ntg;G+", "வேப்பூ"),
+            // Grantha consonants have their own ு and ூ keys.
+            ("[{ [_", "ஜு ஜூ"),
+            ("`{ `_", "ஹு ஹூ"),
+            // The ா glyph doubles as ர before pulli, ி, and ீ.
+            ("mth;", "அவர்"),
+            ("ghhp", "பாரி"),
+            ("Fh;", "குர்"),
+            // Unchanged: ordinary ா, ு, and literal text.
+            ("mk;kh", "அம்மா"),
+            ("F{ 1+1", "கு{ 1+1"),
+        ] {
+            assert_eq!(typed(keys, Scheme::SurathaBamini), tamil, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn suratha_bamini_reads_s_as_la_when_a_sign_follows() {
+        for (keys, tamil) in [
+            ("ntsp", "வெளி"),
+            ("nts;sp", "வெள்ளி"),
+            ("ntsPL", "வெளீடு"),
+            ("nfsh", "கெளா"),
+            ("nfs", "கௌ"),
+            ("nfsuT", "கௌரவு"),
+            ("xsp", "ஒளி"),
+            ("xs;", "ஒள்"),
+            ("xsit", "ஔவை"),
+        ] {
+            assert_eq!(typed(keys, Scheme::SurathaBamini), tamil, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn tamil99_ksha_behaves_as_a_consonant_symbol() {
+        for (keys, tamil) in [
+            ("jTs", "பக்ஷி"),
+            ("Tq", "க்ஷா"),
+            ("Ta", "க்ஷ"),
+            ("Taq", "க்ஷஆ"),
+            ("Tf", "க்ஷ்"),
+            ("TT", "க்ஷ்க்ஷ"),
+            ("TW", "க்ஷஷ"),
+            ("Ys", "ஸ்ரீஇ"),
+        ] {
+            assert_eq!(typed(keys, Scheme::Tamil99), tamil, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn tamil99_automatic_pulli_rests_for_one_stroke() {
+        for (keys, tamil) in [
+            // Rule 5.
+            ("hh", "க்க"),
+            ("hhh", "க்கக"),
+            ("hhhh", "க்கக்க"),
+            // Rule 6.
+            ("has", "கஇ"),
+            ("hah", "கக"),
+            ("hahh", "கக்க"),
+            // Rule 7.
+            ("bh", "ங்க"),
+            (";ll", "ந்தத"),
+            (";lll", "ந்தத்த"),
+            (";al", "நத"),
+            (";all", "நத்த"),
+            // A vowel still joins the consonant after an automatic pulli.
+            ("[bhhqnkf", "சங்ககாலம்"),
+        ] {
+            assert_eq!(typed(keys, Scheme::Tamil99), tamil, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn separators_keep_adjacent_letters_apart() {
+        for (scheme, tamil, latin) in [
+            (Scheme::Iso15919, "அஇஅதிமுக", "a:iatimuka"),
+            (Scheme::Iso15919, "மஇகா", "ma:ik\u{101}"),
+            (Scheme::Iso15919, "எம்எல்ஏ", "em:el:\u{113}"),
+            (Scheme::Itrans, "அஇஅதிமுக", "a_iatimuka"),
+            (Scheme::Itrans, "எம்எல்ஏ", "em_el_E"),
+            (Scheme::Itrans, "கஈ", "ka_ii"),
+            (Scheme::Itrans, "பிஇ", "pi_i"),
+            (Scheme::Itrans, "இஸ்ஹாக்", "is_haak"),
+            // A literal separator in such a place is itself separated.
+            (Scheme::Iso15919, "பெயர்:அருண்", "peyar::aru\u{1E47}"),
+            (Scheme::Itrans, "தமிழ்_அகராதி", "tamizh__akaraati"),
+            // Anywhere else it is plain text.
+            (Scheme::Iso15919, "மணி: 10:30", "ma\u{1E47}i: 10:30"),
+            (Scheme::Itrans, "தமிழ்_மொழி", "tamizh_mozhi"),
+            (Scheme::Itrans, "_இ_ ", "_i_ "),
+        ] {
+            assert_eq!(
+                transliterate(tamil, scheme, Direction::ToLatin).unwrap(),
+                latin
+            );
+            assert_eq!(typed(latin, scheme), tamil);
+        }
+    }
+
+    #[test]
+    fn schemes_without_a_sourced_separator_merge_adjacent_letters() {
+        for scheme in [Scheme::MadrasLexicon, Scheme::HarvardKyoto] {
+            assert_eq!(
+                transliterate("மஇ", scheme, Direction::ToLatin).unwrap(),
+                "mai"
+            );
+            assert_eq!(typed("mai", scheme), "மை");
+            assert_eq!(typed("ma:i", scheme), "ம:இ");
+        }
+    }
+
     const SCHOLARLY: [Scheme; 4] = [
         Scheme::Iso15919,
         Scheme::MadrasLexicon,
@@ -933,6 +1181,33 @@ mod tests {
                 let _ = transliterate(&text, scheme, Direction::ToTamil);
                 let _ = transliterate(&text, scheme, Direction::ToLatin);
             }
+        }
+        #[test]
+        fn schemes_with_a_separator_roundtrip_any_letter_sequence(
+            units in prop::collection::vec((0usize..29, 0usize..13), 0..24),
+            itrans in any::<bool>(),
+        ) {
+            let scheme = if itrans { Scheme::Itrans } else { Scheme::Iso15919 };
+            let mut tamil = String::new();
+            for (unit, vowel) in units {
+                match unit {
+                    // Consonant with each vowel sign, the inherent vowel, or a pulli.
+                    0..=22 => {
+                        tamil.push(tables::CONSONANTS[unit].tamil);
+                        match tables::VOWELS.get(vowel) {
+                            Some(v) => tamil.extend(v.dependent),
+                            None => tamil.push(tables::PULLI),
+                        }
+                    }
+                    23..=25 => tamil.push(tables::VOWELS[vowel % 12].independent),
+                    26 => tamil.push(tables::AYTHAM),
+                    27 => tamil.push(if itrans { '_' } else { ':' }),
+                    _ => tamil.push(' '),
+                }
+            }
+            let latin = transliterate(&tamil, scheme, Direction::ToLatin).unwrap();
+            let back = transliterate(&latin, scheme, Direction::ToTamil).unwrap();
+            prop_assert_eq!(back, normalize_nfc(&tamil), "{}", latin);
         }
         #[test]
         fn scholarly_schemes_roundtrip_valid_tamil_words(

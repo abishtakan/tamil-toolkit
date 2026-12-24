@@ -4,6 +4,7 @@ use tamil_core::{
 };
 use tamil_norm::normalize_nfc;
 
+use crate::text::is_tamil_char;
 use crate::types::{HyphenationConfig, HyphenationPoint, HyphenationResult};
 
 #[inline]
@@ -11,8 +12,12 @@ fn contains_joiner(s: &str) -> bool {
     s.chars().any(|c| matches!(u32::from(c), 0x200c | 0x200d))
 }
 
+/// Removes earlier break marks from a Tamil word. Those in other words are not this crate's.
 #[inline]
 fn strip_existing_hyphens(s: &str) -> String {
+    if !s.chars().any(is_tamil_char) {
+        return s.to_string();
+    }
     s.chars()
         .filter(|&c| !matches!(c, '\u{00AD}' | '\u{001F}' | '\u{200B}'))
         .collect()
@@ -288,29 +293,34 @@ pub fn hyphenation_points(
 
         // Step 4b: Current-Line Head Merge (< left_min)
         // Eliminates 2-letter leading stubs (பல்-, பள்-, மட்-)
-        while asais.len() > 1 && asais[0].letter_count() < cfg.left_min {
-            let head = asais.remove(0);
-            asais[0].start_letter_idx = head.start_letter_idx;
-        }
+        let head = asais
+            .iter()
+            .position(|asai| asai.end_letter_idx >= cfg.left_min)
+            .unwrap_or(asais.len() - 1);
+        asais.drain(..head);
+        asais[0].start_letter_idx = 0;
 
         // Step 4c: Internal Segment Merge (< min_seg)
-        let mut s_idx = 1;
-        while s_idx + 1 < asais.len() {
-            if asais[s_idx].letter_count() < min_seg {
-                let prev_has_coda = asais[s_idx - 1].has_coda;
-                let cur_has_coda = asais[s_idx].has_coda;
-                if !prev_has_coda && cur_has_coda {
-                    let cur = asais.remove(s_idx);
-                    asais[s_idx - 1].end_letter_idx = cur.end_letter_idx;
-                    asais[s_idx - 1].has_coda = cur.has_coda;
-                } else {
-                    let cur = asais.remove(s_idx);
-                    asais[s_idx].start_letter_idx = cur.start_letter_idx;
+        let last = asais.len() - 1;
+        let mut merged: Vec<AsaiSegment> = Vec::with_capacity(asais.len());
+        let mut next_start = 0;
+        for (s_idx, mut cur) in asais.into_iter().enumerate() {
+            cur.start_letter_idx = next_start;
+            next_start = cur.end_letter_idx;
+            match merged.last_mut() {
+                Some(prev) if s_idx < last && cur.letter_count() < min_seg => {
+                    if !prev.has_coda && cur.has_coda {
+                        prev.end_letter_idx = cur.end_letter_idx;
+                        prev.has_coda = true;
+                    } else {
+                        // Joins the following segment.
+                        next_start = cur.start_letter_idx;
+                    }
                 }
-            } else {
-                s_idx += 1;
+                _ => merged.push(cur),
             }
         }
+        asais = merged;
     }
 
     // Step 5: Emit valid break points between adjacent Asai segments

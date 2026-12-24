@@ -252,6 +252,11 @@ pub fn audit_tamil_text_light(text: &str) -> TextAudit {
     }
 }
 
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,9 +1,10 @@
 use super::drik::{
     thirukanitham_aparahna_tithi_dates, thirukanitham_ayudha_puja_date,
     thirukanitham_krishna_jayanthi_dates, thirukanitham_nakshatra_observance_dates,
-    thirukanitham_nava_pradosham_dates, thirukanitham_sankatahara_chaturthi_dates,
-    thirukanitham_sri_vaishnava_ekadashi_dates, thirukanitham_tamil_to_gregorian_date,
-    thirukanitham_tithi_observance_dates, thirukanitham_vijayadashami_date, ThirukanithamContext,
+    thirukanitham_nava_pradosham_dates, thirukanitham_query_tithi_transitions,
+    thirukanitham_sankatahara_chaturthi_dates, thirukanitham_sri_vaishnava_ekadashi_dates,
+    thirukanitham_tamil_to_gregorian_date, thirukanitham_tithi_observance_dates,
+    thirukanitham_vijayadashami_date, ThirukanithamContext,
 };
 use crate::tables::{
     CalendarObservanceSourceData, CALENDAR_OBSERVANCES_ASTRONOMY_NOTE,
@@ -88,6 +89,7 @@ pub fn thirukanitham_observances(
         .iter()
         .map(|rule| rule.0)
         .collect::<Vec<_>>();
+    let tithi_transitions = thirukanitham_query_tithi_transitions(gregorian_year, month, context)?;
     let mut events = Vec::new();
 
     for rule in CALENDAR_OBSERVANCES_RULES {
@@ -123,9 +125,12 @@ pub fn thirukanitham_observances(
                 }
             }
             "tithi_aparahna_then_sunrise" => {
-                for date in
-                    thirukanitham_aparahna_tithi_dates(gregorian_year, month, rule.7, context)?
-                {
+                for date in thirukanitham_aparahna_tithi_dates(
+                    gregorian_year,
+                    rule.7,
+                    &tithi_transitions,
+                    context,
+                )? {
                     if month.is_some_and(|month| date.month() != u32::from(month)) {
                         continue;
                     }
@@ -202,9 +207,12 @@ pub fn thirukanitham_observances(
                 }
             }
             "tithi_moonrise_first_if_repeated_else_second" => {
-                for date in
-                    thirukanitham_sankatahara_chaturthi_dates(gregorian_year, month, context)?
-                {
+                for date in thirukanitham_sankatahara_chaturthi_dates(
+                    gregorian_year,
+                    month,
+                    &tithi_transitions,
+                    context,
+                )? {
                     events.push(ThirukanithamObservanceEvent {
                         event_id: rule.0,
                         display_name: rule.1,
@@ -222,6 +230,7 @@ pub fn thirukanitham_observances(
                     month,
                     rule.7,
                     rule.8,
+                    &tithi_transitions,
                     context,
                 )? {
                     events.push(ThirukanithamObservanceEvent {
@@ -237,7 +246,7 @@ pub fn thirukanitham_observances(
             }
             "tithi_arunodaya_defer" => {
                 for (date, tithi_index) in
-                    thirukanitham_sri_vaishnava_ekadashi_dates(gregorian_year, month, context)?
+                    thirukanitham_sri_vaishnava_ekadashi_dates(&tithi_transitions, context)?
                 {
                     if date.year() != gregorian_year
                         || month.is_some_and(|month| date.month() != u32::from(month))
@@ -257,7 +266,7 @@ pub fn thirukanitham_observances(
             }
             "tithi_pradosha_sunset_window" => {
                 for (date, tithi_index) in
-                    thirukanitham_nava_pradosham_dates(gregorian_year, month, context)?
+                    thirukanitham_nava_pradosham_dates(gregorian_year, &tithi_transitions, context)?
                 {
                     if date.year() != gregorian_year
                         || month.is_some_and(|month| date.month() != u32::from(month))

@@ -543,6 +543,18 @@ fn main() {
     }
     writeln!(out, "];").unwrap();
 
+    let nganam_triggers = rules
+        .closed_class
+        .iter()
+        .find(|cc| cc.class_id == "bound_nganam_triggers")
+        .expect("closed_class bound_nganam_triggers");
+    writeln!(
+        out,
+        "pub const NGANAM_TRIGGERS: &[&str] = &{:?};",
+        nganam_triggers.stems
+    )
+    .unwrap();
+
     writeln!(
         out,
         "pub(crate) fn closed_class_index(id: &str) -> Option<usize> {{"

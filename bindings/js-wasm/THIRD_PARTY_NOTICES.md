@@ -9,6 +9,7 @@ Unicode 17 and CLDR 49 data: https://www.unicode.org/ and https://cldr.unicode.o
 Bamini mapping sources: https://github.com/ag-sanjjeev/app-tamil-fonts-unicode-converter
 and https://github.com/Pakeetharan/unicode-bamini-converter
 TSCII mapping source: https://github.com/mayooresan/Android-TamilUtil
+Tamil hyphenation patterns revise the SMC patterns: https://github.com/smc/hyphenation
 LT-TM, Vanavil, Senthamil, Shree-Tam, Softview, and TBO mapping references:
 Azhagi+ Portable configurations; source digests and scope are recorded in
 docs/specs/codec-lt-tm.md, docs/specs/codec-vanavil.md, and
@@ -27,10 +28,8 @@ Tamil calendar display labels are extracted as short factual name lists from
 Tamil Virtual Academy's educational page; its reuse terms were not stated, so
 no license or permission is asserted and no prose or page/table image is copied.
 Tamil Gregorian weekday labels are from CLDR 49 under Unicode data terms.
-The Latin transliterations of the seven weekday names are from Vidya Mohan and
-Rajiv Ranjan, *Basic Tamil* (2024), chapter 6.1, under CC BY-NC 4.0; attribution
-and the noncommercial condition remain applicable. No images or surrounding
-text from the book are included.
+The Latin transliterations of the seven weekday names are derived from those
+CLDR names with this project's phonetic-v1 scheme.
 Historical Vakyakarana solar-transit, Bhupadi correction, and Candra-vakya
 values are transcribed as mathematical facts from *Vakyakarana with
 Sundararaja's Laghuprakashika*, eds. T. S. Kuppanna Sastri and K. V. Sarma,
@@ -207,6 +206,31 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+## SMC Tamil hyphenation patterns (MIT)
+
+```text
+Copyright (C) 2018 Santhosh Thottingal (santhosh dot thottingal at gmail dot com)
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ## Wiktionary Dictionary Data Packs (CC-BY-SA-4.0)

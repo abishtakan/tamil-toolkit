@@ -25,13 +25,17 @@ For a hard permission boundary, run roles in separate sandboxes with read-only
 fixture/data mounts. Do not describe Markdown path lists as filesystem ACLs.
 
 Post-edit checks are incremental but not guaranteed to finish in two seconds.
-The Stop gate rebuilds bindings before parity and may take minutes from a cold
-cache. Missing tools or build failures block it rather than silently skipping.
+The Stop gate rebuilds bindings before parity and may take many minutes from a
+cold cache. Missing tools or build failures block it rather than silently
+skipping. Because a hook the client times out blocks nothing, the adapter has
+its own deadline (3000 s for Stop, 170 s for post-edit) below the configured
+hook timeout; on expiry it kills the gate's process tree and exits 2. Tests that
+skip for a missing local input are listed with their reason.
 
-Normal CI runs the small Ubuntu Rust/Unicode gate, release-policy regressions,
-and workflow lint. Full harness and cross-runtime/Dart checks remain local;
-the explicit distribution workflow checks release archives on supported
-platforms. A passing normal CI run is not evidence that local parity ran.
+CI runs the Rust, Unicode, release-policy, harness, Python/WASM/Dart parity,
+Playground, extension and Word add-in checks on Ubuntu for every push and pull
+request. The explicit distribution workflow checks release archives on
+supported platforms.
 PostgreSQL remains planned because it needs a PostgreSQL/pgrx toolchain and
 reviewed morphology/search semantics.
 

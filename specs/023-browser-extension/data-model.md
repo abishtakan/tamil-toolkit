@@ -4,7 +4,7 @@
 **Date**: 2026-11-22  
 **Spec**: [spec.md](spec.md)
 
-All state is stored strictly locally in browser extension storage (`storage.local` for persistent user settings, `storage.session` for transient tab/handoff state). Zero data leaves the device.
+All state is stored strictly locally in browser extension storage (`storage.local` for persistent user settings, `storage.session` for the single-use handoff). Live typing state is held by the page itself. Zero data leaves the device.
 
 ## 1. UserPreferences (`storage.local["prefs_v1"]`)
 
@@ -19,6 +19,7 @@ Persistent user configuration shared across the side panel, background worker, a
 | `currency` | `"INR" \| "LKR"` | `"INR"` | Paired with `numeralLocale` (`INR` default for `TN`, `LKR` for `SL`). |
 | `sortProfile` | `"agara-v1" \| "uyirmei-first-v1"` | `"agara-v1"` | Maps directly to `tamil-collate` profile IDs. |
 | `showMicroCounter` | `boolean` | `true` | Controls optional live `எழுத்து · சொல்` counter in the floating pill. |
+| `lexiconManifestUrl` | `string` | `https://tamil-toolkit-playground.vercel.app/lexicon-packs/MANIFEST.json` | `http(s)` URL. A stored copy of the first default, a GitHub release address that browsers cannot read, is replaced with this one. |
 
 ## 2. PerSitePermissionRecord (`storage.local["site_rules_v1"]`)
 
@@ -35,17 +36,18 @@ Tracks user-opted-in hostnames (`Map<hostname, SiteRule>`), always reconciled ag
 - `Unregistered` → `Active` (requires explicit user gesture + `permissions.request({ origins: [originPattern] })` approval).
 - `Active` → `Revoked` (removes injected CSS via `scripting.removeCSS`, unregisters dynamic script if neither flag remains, calls `permissions.remove`, and deletes the record).
 
-## 3. ActiveCompositionSession (In-Memory per Tab + `storage.session["tab_state_<tabId>"]`)
+## 3. ActiveCompositionSession (In-Memory in the Page)
 
-Transient per-tab typing state managed by the background coordinator and mirrored in the tab's content script.
+Transient typing state held by the content script, which is the only copy. The background worker can stop at any time, so it asks the page (`PING_CONTENT` → `live: true | false | null`) instead of keeping its own record. `null` means a new document in which nothing has been set, and only then may "Always on for this site" switch typing on.
 
 | Field | Type | Constraints |
 | :--- | :--- | :--- |
-| `tabId` | `number` | Valid active browser tab ID. |
 | `enabled` | `boolean` | `true` when Live Tamil Typing is toggled ON for this tab (`த` badge shown). |
 | `layout` | `TypingLayout` | Synced from `UserPreferences.layout`; switchable live from pill or panel. |
 | `commitMode` | `"word-boundary" \| "instant-keystroke"` | Derived deterministically: `"word-boundary"` for `phonetic-v1` and `anjal-phonetic`; `"instant-keystroke"` for `tamil99` and `suratha-bamini`. |
+| `typedRun` | `string` | Latin letters typed since the last caret move, paste, undo, focus change, or commit. Only these are ever converted. |
 | `rawBuffer` | `string` | Current uncommitted Latin word/sequence before caret (cleared on Space/Enter/blur/Escape). |
+| `held` | `HeldKey[]` | Keys typed while a conversion waits for the engine. They are applied in order afterwards, or typed as they are if the conversion is interrupted or takes over 5 seconds. |
 | `previewText` | `string` | Latest Rust/WASM transliteration preview for `rawBuffer`. |
 | `escapedCurrentWord` | `boolean` | `true` after user presses `Escape`, preventing transliteration until next word boundary. |
 | `editorKind` | `"native-input" \| "contenteditable" \| "canvas-fallback" \| "none"` | Determines whether inline replacement runs directly or falls back to Quick-Compose scratchpad. |
@@ -74,7 +76,8 @@ Short-lived single-use payload for cold-start right-click actions ("Convert to T
 | Field | Type | Constraints |
 | :--- | :--- | :--- |
 | `requestId` | `string` | Unique monotonic/UUID token so each handoff is consumed exactly once. |
-| `tabId` | `number` | Originating tab ID (for optional in-place replacement). |
+| `tabId` | `number` | Originating tab ID. Only a panel showing this tab takes the payload, and replacing works only there. |
+| `frameId` | `number` | Frame that was right-clicked; replacing goes back to it. |
 | `action` | `"convert" \| "inspect"` | Target side-panel tab to activate on open. |
 | `text` | `string` | Selected text captured from context menu or content script. |
 | `editable` | `boolean` | Whether the selection originated inside an editable field. |

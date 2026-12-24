@@ -12,7 +12,7 @@ import { getLineStartError } from "../components/public-tools/HyphenatorTool";
 describe("T010: Syllabic Hyphenator & Line Wrapper", () => {
   describe("Word Syllabification & Hyphenation", () => {
     it("deconstructs multi-syllable Tamil words into syllables", () => {
-      const res = hyphenateWord("தமிழ்நாடு", { delimiter: "-" });
+      const res = hyphenateWord("தமிழ்நாடு", { delimiter: "-", left_min: 2, right_min: 2 });
       expect(res.syllables).toBeDefined();
       expect(res.syllables.length).toBe(4);
       // Letters: த, மி, ழ், நா, டு -> syllables: த, மிழ், நா, டு
@@ -65,11 +65,17 @@ describe("T010: Syllabic Hyphenator & Line Wrapper", () => {
       expect(resDefault.length).toBeGreaterThan(0);
     });
 
+    it("defaults to the 3/3 margins the tool shows", () => {
+      expect(hyphenateWord("\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1", { delimiter: "-" }).hyphenated).toBe(
+        "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1"
+      );
+    });
+
     it("supports custom syllable delimiters", () => {
-      const bullet = hyphenateWord("தமிழ்நாடு", { delimiter: "·" });
+      const bullet = hyphenateWord("தமிழ்நாடு", { delimiter: "·", left_min: 2, right_min: 2 });
       expect(bullet.hyphenated).toContain("·");
 
-      const slash = hyphenateWord("தமிழ்நாடு", { delimiter: "/" });
+      const slash = hyphenateWord("தமிழ்நாடு", { delimiter: "/", left_min: 2, right_min: 2 });
       expect(slash.hyphenated).toContain("/");
     });
 

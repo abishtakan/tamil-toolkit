@@ -9,10 +9,8 @@ tva_reuse_terms_status = "not stated; limited lexical facts only; no license ass
 cldr_source_url = "https://github.com/unicode-org/cldr/blob/release-49/common/main/ta.xml"
 cldr_source_sha256 = "69ca3f6a2792ed1ce1cc01a708462ae30d5fc25e25e026b73c1fa3b1fb63c626"
 cldr_weekday_locator = "CLDR 49 Gregorian calendar, format dayWidth wide"
-msu_weekday_source_url = "https://openbooks.lib.msu.edu/basictamil/chapter/chapter-6-1/"
-msu_weekday_source_sha256 = "d8dfe164fa37b207813346e866f52b2cea467889205cc9cd069aa7135e91bff1"
-msu_weekday_source_locator = "Basic Tamil by Vidya Mohan and Rajiv Ranjan (2024), chapter 6.1, Tamil Weekdays table, Transliteration column"
-msu_weekday_source_license = "CC BY-NC 4.0"
+weekday_romanization_locator = "CLDR 49 Gregorian calendar, format dayWidth wide, romanized with this project's phonetic-v1 to_latin scheme (docs/specs/translit-v0.1.md), lower-cased with an initial capital"
+weekday_romanization_license = "Unicode-3.0"
 cycle_romanized_source_id = "south-indian-solar-60-year-cycle-1889"
 cycle_romanized_source_sha256 = "11130caa3fee257f77ca11a7aff482518e6a47cc32fe70c4397d49a37e504a23"
 cycle_tamil_crosscheck_url = "https://www.cict.in/pdf/cyclic%20list%20of%20tamil%20year.pdf"
@@ -24,7 +22,7 @@ months_tamil = [
   "ஐப்பசி", "கார்த்திகை", "மார்கழி", "தை", "மாசி", "பங்குனி"
 ]
 weekdays_tamil = ["ஞாயிறு", "திங்கள்", "செவ்வாய்", "புதன்", "வியாழன்", "வெள்ளி", "சனி"]
-weekdays_romanized = ["Nyaayitru-kizhamai", "Thingat-kizhamai", "Sevvaai-kizhamai", "Budhan-kizhamai", "Vyaazha-kizhamai", "Velli-kizhamai", "Sani-kizhamai"]
+weekdays_romanized = ["Njaayiru", "Thingkal", "Chevvaay", "Puthan", "Viyaazhan", "Velli", "Chani"]
 tithi_names_tamil = [
   "பிரதமை", "த்விதியை", "த்ருதியை", "சதுர்த்தி", "பஞ்சமி", "சஷ்டி",
   "சப்தமி", "அஷ்டமி", "நவமி", "தசமி", "ஏகாதசி", "துவாதசி",

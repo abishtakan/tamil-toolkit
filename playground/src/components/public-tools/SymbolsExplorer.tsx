@@ -122,12 +122,13 @@ export function SymbolsExplorer() {
           <div className="inline-flex rounded-lg border border-[var(--border-line)] p-0.5 bg-[var(--bg-canvas)]">
             {(["TN", "SL"] as const).map((loc) => (
               <button
+                aria-pressed={fracLocale === loc}
                 key={loc}
                 type="button"
                 onClick={() => setFracLocale(loc)}
                 className={`px-2.5 py-0.5 rounded-md text-xs font-medium cursor-pointer ${
                   fracLocale === loc
-                    ? "bg-[var(--color-semman)] text-[#faf7f2] font-semibold"
+                    ? "bg-[var(--color-semman-fill)] text-[#faf7f2] font-semibold"
                     : "text-[var(--color-muted)]"
                 }`}
               >
@@ -240,12 +241,13 @@ export function SymbolsExplorer() {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
           {categories.map((cat) => (
             <button
+              aria-pressed={selectedCategory === cat.id}
               key={cat.id}
               type="button"
               onClick={() => setSelectedCategory(cat.id)}
               className={`px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-medium whitespace-nowrap transition-colors border cursor-pointer ${
                 selectedCategory === cat.id
-                  ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
+                  ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
                   : "bg-[var(--bg-surface)] border-[var(--border-line)] text-[var(--color-muted)] hover:border-[var(--color-semman)] hover:text-[var(--color-mai)]"
               }`}
             >
@@ -268,6 +270,7 @@ export function SymbolsExplorer() {
               const isSelected = selectedSymbol.glyph === sym.glyph;
               return (
                 <button
+                  aria-pressed={isSelected}
                   key={sym.codepoint}
                   type="button"
                   onClick={() => setSelectedSymbol(sym)}

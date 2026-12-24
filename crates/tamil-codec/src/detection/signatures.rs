@@ -1,6 +1,12 @@
 //! Signature patterns, n-grams, and heuristic guards for Tamil encodings.
 #![forbid(unsafe_code)]
 
+use std::cmp::Ordering;
+
+mod tables {
+    include!(concat!(env!("OUT_DIR"), "/detection_tables.rs"));
+}
+
 /// Common English stop words used to penalize typewriter layouts on pure English text.
 pub const ENGLISH_WORDS: &[&[u8]] = &[
     b"the", b"and", b"that", b"have", b"for", b"not", b"with", b"you", b"this", b"but", b"his",
@@ -301,4 +307,169 @@ pub fn tamil_orthographic_quality(text: &str) -> f64 {
         score = 0.98;
     }
     score
+}
+
+fn is_tamil_block(c: char) -> bool {
+    ('\u{0B80}'..='\u{0BFF}').contains(&c)
+}
+
+/// Whether text holds any scalar from the Tamil block.
+pub(crate) fn contains_tamil(text: &str) -> bool {
+    text.chars().any(is_tamil_block)
+}
+
+fn is_consonant(c: char) -> bool {
+    ('\u{0B95}'..='\u{0BB9}').contains(&c)
+}
+
+fn is_grantha(c: char) -> bool {
+    matches!(c, 'ஜ' | 'ஶ' | 'ஷ' | 'ஸ' | 'ஹ')
+}
+
+fn is_vowel_letter(c: char) -> bool {
+    ('\u{0B85}'..='\u{0B94}').contains(&c)
+}
+
+fn is_vowel_sign(c: char) -> bool {
+    ('\u{0BBE}'..='\u{0BCC}').contains(&c)
+}
+
+/// Whether a consonant with pulli may stand before another consonant inside a word.
+/// The pairs and their sources are in `lexicon/codec-detection.toml`.
+fn is_native_cluster(first: char, second: char) -> bool {
+    tables::CLUSTERS
+        .iter()
+        .any(|&(base, after)| base == first && after.contains(second))
+}
+
+/// What decoded text shows for and against being Tamil. Reading another language
+/// through a Tamil font table yields Tamil letters too, so letters alone prove nothing;
+/// the way consonants join does.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct TamilEvidence {
+    words: usize,
+    /// Words that mix scripts or break Tamil word structure.
+    malformed: usize,
+    support: usize,
+    /// Syllables that are all but absent from Tamil: ஙி, ஞி and long ī after the first
+    /// syllable. The LT-TM and Vanavil tables swap these with common short-i syllables.
+    unlikely_syllables: usize,
+}
+
+impl TamilEvidence {
+    /// Support a text needs, however short, before any legacy profile may claim it.
+    const MIN_SUPPORT: usize = 3;
+
+    pub(crate) fn of(text: &str) -> Self {
+        let mut evidence = Self::default();
+        let mut open_vallinam = None;
+        for word in text
+            .split(is_word_separator)
+            .filter(|word| !word.is_empty())
+        {
+            let letters: Vec<char> = word.chars().collect();
+            if !letters.iter().copied().any(is_tamil_block) {
+                open_vallinam = None;
+                continue;
+            }
+            evidence.add_word(&letters);
+            // Sandhi doubles க ச த ப across a word boundary: உலகத் தமிழ்.
+            if open_vallinam == Some(letters[0]) {
+                evidence.support += 2;
+            }
+            open_vallinam = match letters[..] {
+                [.., last @ ('க' | 'ச' | 'த' | 'ப'), '\u{0BCD}'] => Some(last),
+                _ => None,
+            };
+            evidence.support += usize::from(COMMON_TAMIL_WORDS.contains(&word));
+        }
+        evidence
+    }
+
+    fn add_word(&mut self, word: &[char]) {
+        self.words += 1;
+        let mut well_formed = word.iter().copied().all(is_tamil_block)
+            && !tables::NEVER_INITIAL.contains(word[0])
+            && word[0] != '\u{0BCD}'
+            && !is_vowel_sign(word[0])
+            // No native word begins with a consonant that has pulli.
+            && (word.get(1) != Some(&'\u{0BCD}') || is_grantha(word[0]));
+        let mut support = 0;
+        let mut syllables = 0;
+        for (index, &letter) in word.iter().enumerate() {
+            let previous = index.checked_sub(1).map(|at| word[at]);
+            let next = word.get(index + 1).copied();
+            if letter == '\u{0BCD}' {
+                let (Some(base), following) = (previous, next) else {
+                    continue;
+                };
+                match following {
+                    Some(second) if base == second && is_native_cluster(base, second) => {
+                        support += 2;
+                    }
+                    Some(second) if is_native_cluster(base, second) => support += 1,
+                    // Loan clusters say nothing either way.
+                    Some(second) if is_grantha(base) || is_grantha(second) => {}
+                    Some(_) => well_formed = false,
+                    None if matches!(base, 'ண' | 'ம' | 'ய' | 'ர' | 'ல' | 'ழ' | 'ள' | 'ன') =>
+                    {
+                        support += 1;
+                    }
+                    None => {}
+                }
+            } else if is_vowel_letter(letter) {
+                // A vowel letter inside a word is only poetic lengthening: தூஉம்.
+                well_formed &= previous.is_none_or(|sign| {
+                    is_vowel_sign(sign) && matches!(letter, 'அ' | 'இ' | 'உ' | 'எ' | 'ஒ')
+                });
+                syllables += 1;
+            } else if is_consonant(letter) && next != Some('\u{0BCD}') {
+                syllables += 1;
+                self.unlikely_syllables += usize::from(match next {
+                    Some('\u{0BBF}') => matches!(letter, 'ங' | 'ஞ'),
+                    Some('\u{0BC0}') => syllables > 1,
+                    _ => false,
+                });
+            }
+        }
+        if well_formed {
+            self.support += support;
+        } else {
+            self.malformed += 1;
+        }
+    }
+
+    /// Enough well-formed Tamil, and little enough that is not.
+    pub(crate) fn is_tamil(&self) -> bool {
+        self.support >= Self::MIN_SUPPORT
+            && self.support * 2 >= self.words
+            && self.malformed * 6 <= self.words
+    }
+
+    /// Orders two decodings of the same input by how well each one reads as Tamil.
+    pub(crate) fn compare(&self, other: &Self) -> Ordering {
+        let against = |evidence: &Self| evidence.malformed + evidence.unlikely_syllables;
+        (self.support + against(other)).cmp(&(other.support + against(self)))
+    }
+}
+
+fn is_word_separator(c: char) -> bool {
+    c.is_whitespace()
+        || c.is_ascii_punctuation()
+        || c.is_ascii_digit()
+        // Soft hyphen, zero-width space and joiners, and general punctuation.
+        || matches!(u32::from(c), 0x00AD | 0x200B..=0x200D | 0x2010..=0x2026)
+}
+
+/// Longest prefix of a sample that does not cut its last word, since half a glyph
+/// sequence can decode to something the text does not say.
+pub(crate) fn whole_words<T: Copy + PartialEq>(input: &[T], limit: usize, space: T) -> &[T] {
+    if input.len() <= limit {
+        return input;
+    }
+    let sample = &input[..limit];
+    match sample.iter().rposition(|&unit| unit == space) {
+        Some(end) if end > 0 => &sample[..end],
+        _ => sample,
+    }
 }

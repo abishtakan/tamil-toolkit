@@ -807,11 +807,18 @@ def test_rust_orchestration_accepts_scoped_facade_and_separates_profile_outputs(
                 _write_targz(fake_repo / "target/package" / f"{name}-{VERSION}.crate", _valid_crate_files(name))
             return None
         if args[:2] == ("cargo", "run"):
+            consumers.append(((cwd / "Cargo.toml").read_text(encoding="utf-8"), env["TAMIL_LEXICON_PROFILE"]))
             return None
         raise AssertionError(f"Unexpected command: {args}")
 
+    consumers: list[tuple[str, str]] = []
     monkeypatch.setattr(release, "run", fake_run)
     release.rust(profile="core")
+
+    # The crate archive holds no dictionary, so enabling the feature must still give the default runtime.
+    [(consumer_manifest, runtime_profile)] = consumers
+    assert 'features = ["lexicon-core"]' in consumer_manifest
+    assert runtime_profile == "default"
 
     core_rust = out_dir / "profiles/core/rust"
     assert (core_rust / f"tamil-toolkit-{VERSION}.crate").is_file()

@@ -198,7 +198,7 @@ pub enum MoodTag {
 - **`AnalyzeResult`**:
   - `profile: MorphProfile`, `surface: String`, `truncated: bool`, `analyses: Vec<MorphAnalysis>`
 - **`StemResult`**:
-  - `profile: MorphProfile`, `surface: String`, `lemma: String`, `pos: PosTag`, `stem_source: StemSource`, `stripped_suffixes: Vec<String>`, `changed: bool` (`true` iff `lemma != surface` after NFC normalization)
+  - `profile: MorphProfile`, `surface: String`, `lemma: String`, `pos: PosTag`, `stem_source: StemSource`, `stripped_suffixes: Vec<String>`, `changed: bool` (`true` iff `lemma != surface` after NFC normalization), `truncated: bool` (`true` when a work budget ran out)
 - **`CompoundConstituent` & `CompoundBoundary` & `CompoundSplitResult`**:
   - `CompoundConstituent`: `lemma`, `surface`, `pos: Option<PosTag>`, `lexicon_verified: bool`, `inflection_stripped: Vec<String>`, `start_byte`, `end_byte`, `start_unit`, `end_unit`.
   - `CompoundBoundary`: `rule_id: String`, `sutra: u16`, `projectable_break: bool` (`false` when sandhi fuses across a written unit like `கல்+அடி → கல்லடி` or recursive restoration prevents exact original-surface alignment), `break_byte: Option<usize>`, `break_unit: Option<usize>`.
@@ -206,7 +206,7 @@ pub enum MoodTag {
   - `CompoundSplitResult`: `profile`, `surface`, `whole_word_attested: Option<bool>` (`None` when no lexicon store was consulted), `truncated: bool`, `splits: Vec<CompoundSplit>`.
 - **`GenerateRequest` / `GenerateResult`**:
   - `GenerateRequest`: `lemma`, `pos`, `verb_class: Option<VerbSubClass>`, `features: GrammaticalFeatures`, `profile`.
-  - `GenerateResult`: `profile`, `surface`, `alternatives: Vec<String>`, `segments: Vec<MorphemeSegment>`, `punarchi_rules: Vec<String>`, `verb_class_used: Option<VerbClassInfo>`, `verb_class_source: Option<StemSource>`.
+  - `GenerateResult`: `profile`, `surface`, `alternatives: Vec<String>`, `truncated: bool` (`true` when alternatives were cut), `segments: Vec<MorphemeSegment>`, `punarchi_rules: Vec<String>`, `verb_class_used: Option<VerbClassInfo>`, `verb_class_source: Option<StemSource>`.
 - **`MorphError`**:
   - `UnknownProfile(String)`, `InputTooLong { bytes: usize, max_bytes: usize }`, `EmptyInput`, `IncompatibleFeatures(String)`, `InvalidVerbClass(String)`, `UnsupportedInflection(String)`.
   - At the unified `tamil-toolkit` dispatcher boundary, errors format as deterministic strings matching the existing dispatcher convention (and disabled operations return `unsupported operation: <op>`).
@@ -216,12 +216,13 @@ pub enum MoodTag {
 ## 3. Deterministic Total Ranking Key & Deduplication
 
 1. **Deduplication identity (`MorphAnalysis`)**: `(lemma, pos, features.construction, features.verb_class, features.number, features.case_number, features.case, features.tense, features.polarity, features.mood, features.png, features.nominalizer, features.auxiliaries, features.postpositions, features.clitics)`. When two derivations produce the same identity, retain the one with the stronger `stem_source` and fewer segments.
-2. **Total Ranking Key (`MorphAnalysis`)** (descending priority):
-   1. `stem_source` precedence: `LexiconVerified` (with exact POS match) > `ClosedClass` > `CuratedVerbTable` > `LexiconVerified` (headword match, non-matching POS) > `RuleInferred` > `Passthrough`
-   2. `analysis_only == false` before `analysis_only == true`
-   3. Exact irregular/construction match before generic fallback
-   4. Fewer affix/auxiliary layers (minimal morphological complexity)
-   5. Lexicographic tie-break on `(lemma, pos, canonical_feature_key)` — guarantees 100% deterministic ordering across platforms and runtimes.
+2. **Total Ranking Key (`MorphAnalysis`, and candidate selection in `morph_stem`)** (descending priority):
+   1. `analysis_only == false` before `analysis_only == true`
+   2. `stem_source` precedence: `LexiconVerified` (with exact POS match) > `ClosedClass` > `CuratedVerbTable` > `LexiconVerified` (headword match, non-matching POS) > `RuleInferred` > `Passthrough`
+   3. Structural evidence across parts of speech: attested or listed lemma, bound postposition, inflected or doubled-consonant clitic host, case-marked clitic host, finite or conditional verb, other inflection, bare suffix match
+   4. Exact irregular/construction match before generic fallback
+   5. Fewer affix/auxiliary layers (minimal morphological complexity)
+   6. Lexicographic tie-break on `(lemma, pos, canonical_feature_key)` — guarantees 100% deterministic ordering across platforms and runtimes.
 3. **Total Ranking Key (`CompoundSplit`)** (descending priority):
    1. `all_lexicon_verified == true` > partial > none
    2. Count of `lexicon_verified` content-word constituents

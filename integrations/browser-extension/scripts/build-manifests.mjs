@@ -56,6 +56,9 @@ export function createManifest(target, version = "0.1.0") {
       {
         resources: ["fonts/*.woff2"],
         matches: ["https://*/*", "http://*/*"],
+        // Serves the fonts from a per-session address, so a page cannot look for the store ID.
+        // Firefox does not know the key and already gives every installation its own random address.
+        ...(isFirefox ? {} : { use_dynamic_url: true }),
       },
     ],
   };

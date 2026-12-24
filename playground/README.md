@@ -9,8 +9,24 @@ Run `just playground-dev`, then open http://localhost:5173/?tool=lexicon (or sel
 The start/build scripts prepare the optimized browser WASM with core, names/taxa
 and regional packs. The first build can take several minutes; later starts reuse
 verified build outputs. The complete browser bundle is about 46 MiB, including
-source provenance, and is precached for offline use in production. Rust's default
-Cargo data features remain off.
+source provenance. Rust's default Cargo data features remain off.
+
+### Offline use
+
+The production service worker precaches the app shell, scripts and fonts. The
+WASM engine (up to 64 MiB) and JSON data (up to 16 MiB per file, 200 files) are
+cached the first time they are loaded while the worker is active, normally from
+the second visit. Lexicon packs you have loaded stay in the browser's Cache
+Storage. Anything never loaded is unavailable offline, and the browser may evict
+any of these caches. A new version is applied only after you accept the reload
+prompt.
+
+### Deployment headers
+
+`vercel.json` sets a Content-Security-Policy limited to this origin. If you set
+`VITE_LEXICON_BASE_URL` to another host, add that origin to `connect-src`.
+`/lexicon-packs/*` is readable cross-origin for the extension, Word add-in and
+npm loader.
 
 The explorer provides exact lookup, pack selection, region/register filters,
 sourced examples, homographs, senses, provenance and raw request/response views.

@@ -1,20 +1,36 @@
 import { getBrowserApi } from "../../shared/browser-api.js";
 import type { UiStrings } from "../../shared/i18n.js";
-import type { InspectionSnapshot, InspectionSource } from "../../shared/messages.js";
+import {
+  LIVE_INSPECT_PORT,
+  type InspectionSnapshot,
+  type InspectionSource,
+  type LiveInspectUpdate,
+  type NoticeId,
+  type SelectionHandoffPayload,
+} from "../../shared/messages.js";
 
 export interface InspectTabContext {
   strings: () => UiStrings;
   getActiveTabId: () => Promise<number | undefined>;
+  notify: (notice?: NoticeId) => void;
 }
 
 export function mountInspectTab(container: HTMLElement, ctx: InspectTabContext): {
-  refresh: (handoffText?: string, handoffEditable?: boolean) => Promise<void>;
+  refresh: () => Promise<void>;
+  loadHandoff: (handoff: SelectionHandoffPayload) => Promise<void>;
+  followActiveTab: () => Promise<void>;
+  afterNavigation: (tabId: number) => Promise<void>;
+  stopFollowing: () => void;
   rerenderLabels: () => void;
 } {
   const api = getBrowserApi();
   let currentText = "";
   let currentSource: InspectionSource = "manual";
   let currentEditable = false;
+  /** Where the text on show came from. Repairs go back there or nowhere. */
+  let origin: { tabId: number; frameId: number } | null = null;
+  let livePort: { disconnect(): void } | null = null;
+  let followedTab: number | null = null;
 
   function renderShell(): void {
     const s = ctx.strings();
@@ -78,6 +94,7 @@ export function mountInspectTab(container: HTMLElement, ctx: InspectTabContext):
       currentText = manualTa.value;
       currentSource = "manual";
       currentEditable = false;
+      origin = null;
       void runInspect(currentText, "manual", false);
     });
 
@@ -171,75 +188,100 @@ export function mountInspectTab(container: HTMLElement, ctx: InspectTabContext):
     }
   }
 
+  async function showText(
+    text: string,
+    source: InspectionSource,
+    editable: boolean,
+    from: { tabId: number; frameId: number } | null
+  ): Promise<void> {
+    currentText = text;
+    currentSource = source;
+    currentEditable = editable;
+    origin = from;
+    const manualTa = container.querySelector("#ins-manual") as HTMLTextAreaElement | null;
+    if (manualTa) manualTa.value = text;
+    await runInspect(text, source, editable);
+  }
+
   async function pullFromActiveTab(mode: "auto" | "visible-page"): Promise<void> {
     const tabId = await ctx.getActiveTabId();
-    try {
-      const res = await api.runtime.sendMessage({
-        type: "PANEL_GET_TAB_CONTEXT_TEXT",
-        tabId,
-        mode,
-      });
-      if (res?.ok && typeof res.text === "string") {
-        currentText = res.text;
-        currentSource = res.source ?? "manual";
-        currentEditable = Boolean(res.editable);
-        const manualTa = container.querySelector("#ins-manual") as HTMLTextAreaElement | null;
-        if (manualTa) manualTa.value = currentText;
-        await runInspect(currentText, currentSource, currentEditable);
-      }
-    } catch {
-      // Restricted page — keep manual mode
-    }
+    if (typeof tabId !== "number") return;
+    ctx.notify();
+    const res = await api.runtime
+      .sendMessage({ type: "PANEL_GET_TAB_CONTEXT_TEXT", tabId, mode })
+      .catch(() => undefined);
+    if (!res?.ok || typeof res.text !== "string") return; // Restricted page: the box still works by hand
+    await showText(res.text, res.source ?? "manual", Boolean(res.editable), { tabId, frameId: 0 });
+    follow(tabId);
+  }
+
+  /** The page sends what is typed or selected for as long as this port is open. */
+  function follow(tabId: number): void {
+    stopFollowing();
+    const port = api.tabs.connect(tabId, { name: LIVE_INSPECT_PORT, frameId: 0 });
+    livePort = port;
+    followedTab = tabId;
+    port.onDisconnect.addListener(() => {
+      void api.runtime.lastError; // Read so that a page without the script is not reported as an error
+      if (livePort === port) livePort = null;
+    });
+    port.onMessage.addListener((update: LiveInspectUpdate) => {
+      if (livePort !== port || document.activeElement === container.querySelector("#ins-manual")) return;
+      void showText(update.text, update.source, update.editable, { tabId, frameId: 0 });
+    });
+  }
+
+  function stopFollowing(): void {
+    livePort?.disconnect();
+    livePort = null;
+    followedTab = null;
   }
 
   async function repairInPlace(): Promise<void> {
-    const res = await api.runtime.sendMessage({ type: "ENGINE_REPAIR", text: currentText });
-    if (!res?.ok) return;
-    if (currentSource !== "manual" && currentEditable) {
-      const tabId = await ctx.getActiveTabId();
-      await api.runtime.sendMessage({
-        type: "PANEL_REPLACE_TAB_TEXT",
-        tabId,
-        text: res.text,
-        scope: currentSource === "selection" ? "selection" : "active-editor",
-      });
+    if (currentSource === "manual" || !currentEditable || !origin) {
+      const res = await api.runtime.sendMessage({ type: "ENGINE_REPAIR", text: currentText });
+      if (res?.ok) await showText(res.text, currentSource, currentEditable, origin);
+      return;
     }
-    currentText = res.text;
-    const manualTa = container.querySelector("#ins-manual") as HTMLTextAreaElement | null;
-    if (manualTa) manualTa.value = currentText;
-    await runInspect(currentText, currentSource, currentEditable);
+    if ((await ctx.getActiveTabId()) !== origin.tabId) {
+      ctx.notify("other-tab");
+      return;
+    }
+    const res = await api.runtime.sendMessage({
+      type: "PANEL_REPAIR_TAB_TEXT",
+      tabId: origin.tabId,
+      frameId: origin.frameId,
+      expected: currentText,
+      scope: currentSource === "selection" ? "selection" : "active-editor",
+    });
+    if (res?.replaced) await pullFromActiveTab("auto");
+    else ctx.notify(res?.reason ?? "unreachable");
+  }
+
+  async function followActiveTab(): Promise<void> {
+    stopFollowing();
+    // Text the user typed or pasted here stays; text from the previous page does not.
+    if (currentSource === "manual" && currentText) return;
+    await showText("", "manual", false, null);
+    await pullFromActiveTab("auto");
   }
 
   renderShell();
 
-  // Live stream updates from the active web page as the user types or highlights text
-  if (api?.runtime?.onMessage) {
-    api.runtime.onMessage.addListener((msg: any) => {
-      if (msg?.type !== "LIVE_INSPECT_UPDATE") return false;
-      const manualTa = container.querySelector("#ins-manual") as HTMLTextAreaElement | null;
-      if (manualTa && document.activeElement === manualTa) return false;
-      currentText = typeof msg.text === "string" ? msg.text : "";
-      currentSource = msg.source ?? "active-editor";
-      currentEditable = Boolean(msg.editable);
-      if (manualTa) manualTa.value = currentText;
-      void runInspect(currentText, currentSource, currentEditable);
-      return false;
-    });
-  }
-
   return {
-    async refresh(handoffText?: string, handoffEditable?: boolean) {
-      if (typeof handoffText === "string" && handoffText.length > 0) {
-        currentText = handoffText;
-        currentSource = "selection";
-        currentEditable = Boolean(handoffEditable);
-        const manualTa = container.querySelector("#ins-manual") as HTMLTextAreaElement | null;
-        if (manualTa) manualTa.value = currentText;
-        await runInspect(currentText, currentSource, currentEditable);
-      } else {
-        await pullFromActiveTab("auto");
-      }
+    refresh: () => pullFromActiveTab("auto"),
+    followActiveTab,
+    /** A new document ends the connection to the old one. Navigation inside a page does not. */
+    async afterNavigation(tabId: number) {
+      if (followedTab === tabId && !livePort) await followActiveTab();
     },
+    async loadHandoff(handoff: SelectionHandoffPayload) {
+      await showText(handoff.text, "selection", handoff.editable, {
+        tabId: handoff.tabId,
+        frameId: handoff.frameId,
+      });
+    },
+    stopFollowing,
     rerenderLabels() {
       renderShell();
       void runInspect(currentText, currentSource, currentEditable);

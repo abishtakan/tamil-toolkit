@@ -335,8 +335,8 @@ impl AnalysisEvidence {
     ) -> Ordering {
         let key = |evidence: Self, form: &MorphAnalysis| {
             (
-                source_rank(form.stem_source, evidence.exact_pos_match),
                 evidence.analysis_only,
+                source_rank(form.stem_source, evidence.exact_pos_match),
                 !evidence.exact_construction,
                 evidence.affix_layers,
             )
@@ -345,6 +345,23 @@ impl AnalysisEvidence {
             .cmp(&key(other, candidate))
             .then_with(|| analysis.compare_identity(candidate))
             .then_with(|| self.compare_duplicate(analysis, other, candidate))
+    }
+
+    /// Order readings by the leading ranking keys: classical forms last, then `stem_source`.
+    #[cfg(feature = "analyze")]
+    pub(crate) fn compare_source(
+        self,
+        analysis: &MorphAnalysis,
+        other: Self,
+        candidate: &MorphAnalysis,
+    ) -> Ordering {
+        let key = |evidence: Self, form: &MorphAnalysis| {
+            (
+                evidence.analysis_only,
+                source_rank(form.stem_source, evidence.exact_pos_match),
+            )
+        };
+        key(self, analysis).cmp(&key(other, candidate))
     }
 
     /// Order derivations with identical grammatical identity by evidence and segment count.
@@ -385,6 +402,9 @@ pub struct StemResult {
     pub stem_source: StemSource,
     pub stripped_suffixes: Vec<String>,
     pub changed: bool,
+    /// True when a search or lookup budget ended before every reading was checked.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -501,6 +521,9 @@ pub struct GenerateResult {
     pub profile: MorphProfile,
     pub surface: String,
     pub alternatives: Vec<String>,
+    /// True when an alternative was dropped at the join limit.
+    #[serde(default)]
+    pub truncated: bool,
     pub segments: Vec<MorphemeSegment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub punarchi_rules: Vec<String>,

@@ -382,20 +382,21 @@ def test_vakya_civil_typed_convenience_apis():
     context = {"reference_station": "ujjain", "time_zone": "Asia/Kolkata"}
     definition = tamil.VAKYA_CIVIL_DEFINITION
     assert tamil.calendar_profile_info(definition)["day_boundary"] == "ujjain_mean_sunrise"
+    # docs/specs/calendar-vakya-civil-v1.md: the 24th ends at the mean sunrise of 11 October.
     date = {"year": 1947, "month": 10, "day": 11}
     converted = tamil.gregorian_to_tamil_date(date, context, definition)
     assert converted["tamil_date"] == {
-        "solar_year": 1947, "month": 6, "month_name": "Purattasi", "day": 24,
+        "solar_year": 1947, "month": 6, "month_name": "Purattasi", "day": 25,
     }
     assert tamil.tamil_to_gregorian_date(converted["tamil_date"], context, definition)["gregorian_date"] == date
-    assert tamil.tamil_month_info(1947, 6, context, definition)["days"] == 30
+    assert tamil.tamil_month_info(1947, 6, context, definition)["days"] == 31
     year = tamil.tamil_year_info(1947, context, definition)
     assert year["days"] == 365 and len(year["months"]) == 12
     assert year["reference_station"] == "ujjain"
     assert year["year_cycle"]["cycle_name"] == "Sarvajit"
     assert tamil.tamil_year_cycle_info(1947, context, definition)["cycle_index"] == 21
     assert tamil.add_tamil_date(
-        {"solar_year": 1947, "month": 6, "day": 24}, "days", 1,
+        {"solar_year": 1947, "month": 6, "day": 25}, "days", 1,
         context, definition_id=definition,
     )["gregorian_date"] == {"year": 1947, "month": 10, "day": 12}
     at = tamil.panchangam_at(-701391788, context, definition)
@@ -450,10 +451,26 @@ def test_vanavil_convenience_apis():
         tamil.unicode_to_vanavil_text("\u0bb6\u0bcd\u0bb0\u0bc0")
 
 
+def test_detection_accepts_font_codes():
+    # tests/golden/codec_detection.jsonl: detect_and_decode_lt_tm_codes.
+    codes = [106, 196, 339, 32, 116, 104, 339, 102, 32, 116, 115, 174, 102]
+    assert tamil.detect_encoding(codes)["encoding"] == "lt-tm-cid-v1"
+    assert tamil.detect_and_decode(codes) == (
+        "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd \u0bb5\u0bbe\u0bb4\u0bcd\u0b95 \u0bb5\u0bb3\u0bb0\u0bcd\u0b95"
+    )
+
+
 def test_hyphen_convenience_apis():
-    res = tamil.hyphenate_word("தமிழ்நாடு")
-    assert res["hyphenated"] == "தமிழ்\u00adநாடு"
-    assert tamil.hyphenate_text("வணக்கம் தமிழ்நாடு") == "வணக்\u00adகம் தமிழ்\u00adநாடு"
+    # docs/specs/hyphen-v0.1.md section 2: 3/3 margins leave words under six letters whole.
+    word = "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u0ba8\u0bbe\u0b9f\u0bc1"
+    broken = "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd\u00ad\u0ba8\u0bbe\u0b9f\u0bc1"
+    assert tamil.hyphenate_word(word)["hyphenated"] == word
+    assert tamil.hyphenation_points(word) == []
+    assert tamil.hyphenate_text(word) == word
+    assert tamil.wrap_text(word, 4)["broken_words_count"] == 0
+    assert tamil.hyphenate_word(word, left_min=2, right_min=2)["hyphenated"] == broken
+    assert tamil.hyphenate_text(word, left_min=2, right_min=2) == broken
+    assert tamil.wrap_text(word, 4, left_min=2, right_min=2)["broken_words_count"] == 1
 
 
 def test_process_docx_convenience_api(tmp_path):
@@ -469,7 +486,8 @@ def test_process_docx_convenience_api(tmp_path):
             "<w:document><w:body><w:p><w:r><w:t>தமிழ்நாடு</w:t></w:r></w:p></w:body></w:document>".encode("utf-8"),
         )
 
-    stats = tamil.process_docx(str(docx_in), str(docx_out))
+    assert tamil.process_docx(str(docx_in), str(docx_out))["soft_hyphens_inserted"] == 0
+    stats = tamil.process_docx(str(docx_in), str(docx_out), left_min=2, right_min=2)
     assert stats["parts_updated"] == 1
     assert stats["paragraphs_processed"] == 1
     assert stats["words_hyphenated"] >= 1

@@ -1,7 +1,8 @@
 //! Compact block-compressed `.tlpack` v2 (`TMLPACK2`) binary format: builder and safe reader.
 //!
 //! Designed for 100k–300k+ word Tamil lexicons across native Rust, Python, Dart, and WASM:
-//! - Deterministic little-endian header (`224` bytes) with full-file SHA-256 verification.
+//! - Deterministic little-endian header (`224` bytes) with a full-file SHA-256 that detects
+//!   corruption. It is not a signature: anyone can write a pack with a matching checksum.
 //! - `fst` 0.4.7 exact NFC FST (headwords + `variant` forms) for O(key_len) exact & prefix search.
 //! - Optional *Mayangoli*-folded FST (`tamil_norm::fold_for_search(..., FoldingProfile::Mayangoli)`).
 //! - Pure-Rust raw-deflate 32 KiB compressed entry blocks (`flate2` / `miniz_oxide`, zero `unsafe`,
@@ -15,12 +16,17 @@ use std::sync::{Arc, OnceLock, RwLock};
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 use flate2::Compression;
-use fst::{Automaton, IntoStreamer, Map, MapBuilder, Streamer};
+use fst::{automaton::Str, Automaton, IntoStreamer, Map, MapBuilder, Streamer};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tamil_norm::{fold_for_search, normalize_nfc, FoldingProfile};
 
+use crate::budget::{
+    json_decode_cost, KeyBudget, QueryBudget, KEY_DECODE_BYTES, KEY_INFLATE_BYTES,
+};
+use crate::fuzzy::{fuzzy_keys, FuzzyMatch, MAX_DISTANCE};
 use crate::v1::{read_u32_le, read_u64_le};
+use crate::validate::{check_block_spans, check_fst, check_key_index, MAX_BLOCK_BYTES};
 
 /// Magic header identifying the compact binary lexicon pack format v2.
 pub const PACK_MAGIC_V2: [u8; 8] = *b"TMLPACK2";
@@ -73,8 +79,45 @@ pub fn extract_english_tokens(text: &str) -> Vec<String> {
     extract_english_tokens_inner(text, 2, true)
 }
 
-fn extract_english_words_fallback(text: &str) -> Vec<String> {
-    extract_english_tokens_inner(text, 1, false)
+/// Words under which an English gloss or definition is indexed: its ordinary words or, when it
+/// has none, every word, so that glosses such as `this`, `to be`, and `I` can be found.
+pub(crate) fn english_index_words(text: &str) -> Vec<String> {
+    let tokens = extract_english_tokens(text);
+    if tokens.is_empty() {
+        extract_english_tokens_inner(text, 1, false)
+    } else {
+        tokens
+    }
+}
+
+/// Most distinct words of an English query that are looked up.
+const MAX_ENGLISH_QUERY_WORDS: usize = 32;
+
+/// The words of an English query, chosen as [`english_index_words`] chooses them.
+pub(crate) struct EnglishQuery {
+    pub(crate) words: Vec<String>,
+    /// Every word is a stopword, so only whole words match: `this` must not find `thistle`.
+    whole_words: bool,
+    /// The query had more than [`MAX_ENGLISH_QUERY_WORDS`] words.
+    pub(crate) truncated: bool,
+}
+
+impl EnglishQuery {
+    pub(crate) fn parse(query: &str) -> Self {
+        let is_stopword = |word: &String| ENGLISH_STOPWORDS.contains(&word.as_str());
+        let mut words = english_index_words(query);
+        let whole_words = words.iter().all(is_stopword);
+        if !whole_words {
+            words.retain(|word| !is_stopword(word));
+        }
+        let truncated = words.len() > MAX_ENGLISH_QUERY_WORDS;
+        words.truncate(MAX_ENGLISH_QUERY_WORDS);
+        Self {
+            words,
+            whole_words,
+            truncated,
+        }
+    }
 }
 
 fn extract_english_tokens_inner(text: &str, min_len: usize, filter_stopwords: bool) -> Vec<String> {
@@ -113,9 +156,6 @@ fn extract_english_tokens_inner(text: &str, min_len: usize, filter_stopwords: bo
 /// Target uncompressed payload size per compressed block (32 KiB).
 const TARGET_BLOCK_RAW_BYTES: usize = 32 * 1024;
 
-/// Hard upper bound on any single decompressed block (8 MiB) to defend against crafted bombs.
-const MAX_DECOMPRESSED_BLOCK_BYTES: usize = 8 * 1024 * 1024;
-
 /// Provenance & rights classification tier for a compiled lexicon pack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -132,6 +172,29 @@ impl PackTier {
             Self::VerifiedOpen => "verified_open",
             Self::LocalHistorical => "local_historical",
         }
+    }
+}
+
+/// Rejects rights fields that contradict the tier. The tier stays a claim by whoever built the
+/// pack: nothing in the file proves it.
+fn check_rights(tier: PackTier, rights_status: &str, license: &str) -> Result<(), String> {
+    let unresolved = rights_status == "unresolved";
+    let consistent = match tier {
+        PackTier::VerifiedOpen => {
+            !unresolved
+                && !rights_status.trim().is_empty()
+                && !license.trim().is_empty()
+                && !license.starts_with("UNRESOLVED")
+        }
+        PackTier::LocalHistorical => unresolved,
+    };
+    if consistent {
+        Ok(())
+    } else {
+        Err(format!(
+            "pack v2: rights_status '{rights_status}' and license '{license}' contradict pack_tier '{}'",
+            tier.as_str()
+        ))
     }
 }
 
@@ -364,6 +427,16 @@ struct EntryLoc {
     byte_len: u32,
 }
 
+impl EntryLoc {
+    fn slice<'a>(&self, block: &'a [u8]) -> Result<&'a [u8], String> {
+        let start = self.offset_in_block as usize;
+        start
+            .checked_add(self.byte_len as usize)
+            .and_then(|end| block.get(start..end))
+            .ok_or_else(|| "pack v2 item slice out of bounds".to_owned())
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct BlockIndexEntry {
     compressed_offset: u64,
@@ -379,6 +452,7 @@ pub fn build_compact_pack(input: &CompactPackInput) -> Result<Vec<u8>, String> {
     if input.entries.is_empty() && input.relations.is_empty() {
         return Err("pack v2 build: pack must contain at least one entry or relation".to_owned());
     }
+    check_rights(input.pack_tier, &input.rights_status, &input.license)?;
 
     // 1. Canonicalize & deterministically sort entries by (entry_id) for stable entry ordinals.
     let mut entries = input.entries.clone();
@@ -469,7 +543,7 @@ pub fn build_compact_pack(input: &CompactPackInput) -> Result<Vec<u8>, String> {
             source_ids.insert(entry.source_id.clone());
         }
         if let Some(sci) = entry.scientific_name.as_deref().filter(|s| !s.is_empty()) {
-            for tok in extract_english_tokens(sci) {
+            for tok in english_index_words(sci) {
                 en_postings.entry(tok).or_default().insert(ord);
             }
         }
@@ -491,7 +565,7 @@ pub fn build_compact_pack(input: &CompactPackInput) -> Result<Vec<u8>, String> {
                 .flatten()
                 .filter(|x| !x.is_empty())
             {
-                for tok in extract_english_tokens(text) {
+                for tok in english_index_words(text) {
                     en_postings.entry(tok).or_default().insert(ord);
                 }
             }
@@ -525,6 +599,8 @@ pub fn build_compact_pack(input: &CompactPackInput) -> Result<Vec<u8>, String> {
     let mut blocks_bytes = Vec::new();
     let mut current_block: Vec<u8> = Vec::with_capacity(TARGET_BLOCK_RAW_BYTES);
     let mut block_count: u32 = 0;
+    // `(block, decoded size)` per entry.
+    let mut entry_costs: Vec<(u32, u64)> = Vec::with_capacity(entries.len());
 
     let flush_block = |raw: &mut Vec<u8>,
                        block_index: &mut Vec<u8>,
@@ -570,6 +646,7 @@ pub fn build_compact_pack(input: &CompactPackInput) -> Result<Vec<u8>, String> {
         let byte_len =
             u32::try_from(serialized.len()).map_err(|_| "pack v2 build: entry exceeds u32")?;
         current_block.extend_from_slice(&serialized);
+        entry_costs.push((block_count, json_decode_cost(&serialized)));
         entry_loc_bytes.extend_from_slice(&block_count.to_le_bytes());
         entry_loc_bytes.extend_from_slice(&offset_in_block.to_le_bytes());
         entry_loc_bytes.extend_from_slice(&byte_len.to_le_bytes());
@@ -580,6 +657,9 @@ pub fn build_compact_pack(input: &CompactPackInput) -> Result<Vec<u8>, String> {
         &mut blocks_bytes,
         &mut block_count,
     )?;
+    for (key, ids) in exact_postings.iter().chain(&folded_postings) {
+        check_key_is_readable(key, ids, &entry_costs, &block_index_bytes)?;
+    }
 
     // 5. Build optional folded FST section.
     let mut flags = V2_FLAG_DEFLATE_BLOCKS;
@@ -734,6 +814,28 @@ pub fn build_compact_pack(input: &CompactPackInput) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Rejects a key whose entries together exceed what one lookup may read.
+fn check_key_is_readable(
+    key: &str,
+    ids: &BTreeSet<u32>,
+    entry_costs: &[(u32, u64)],
+    block_index: &[u8],
+) -> Result<(), String> {
+    let costs = ids.iter().map(|&id| entry_costs[id as usize]);
+    let decoded: u64 = costs.clone().map(|(_, cost)| cost).sum();
+    let blocks: BTreeSet<u32> = costs.map(|(block, _)| block).collect();
+    let mut inflated = 0u64;
+    for block in blocks {
+        inflated += u64::from(read_u32_le(block_index, block as usize * 16 + 12)?);
+    }
+    if decoded > KEY_DECODE_BYTES || inflated > KEY_INFLATE_BYTES {
+        return Err(format!(
+            "pack v2 build: entries of '{key}' exceed the decoding limit of one lookup"
+        ));
+    }
+    Ok(())
+}
+
 struct BuiltFstIndex {
     fst_bytes: Vec<u8>,
     ranges_bytes: Vec<u8>,
@@ -746,6 +848,12 @@ struct SubIndexSections<'a> {
     fst: &'a [u8],
     ranges: &'a [u8],
     postings: &'a [u8],
+}
+
+impl<'a> SubIndexSections<'a> {
+    fn map(&self) -> Result<Map<&'a [u8]>, String> {
+        Map::new(self.fst).map_err(|err| format!("pack v2 fst error: {err}"))
+    }
 }
 
 fn encode_sub_index_section(
@@ -854,6 +962,7 @@ fn build_relations_section(relations: &[CompactRelation]) -> Result<Vec<u8>, Str
             .map_err(|err| format!("pack v2 build: relation fst error: {err}"))?;
         let serialized = serde_json::to_vec(list)
             .map_err(|err| format!("pack v2 build: relation serialize error: {err}"))?;
+        KeyBudget::new().decode(json_decode_cost(&serialized))?;
         if !current_block.is_empty()
             && current_block.len() + serialized.len() > TARGET_BLOCK_RAW_BYTES
         {
@@ -897,6 +1006,12 @@ fn build_relations_section(relations: &[CompactRelation]) -> Result<Vec<u8>, Str
 }
 
 fn deflate_bytes(raw: &[u8]) -> Result<Vec<u8>, String> {
+    if raw.len() > MAX_BLOCK_BYTES {
+        return Err(format!(
+            "pack v2 build: {} byte item exceeds the {MAX_BLOCK_BYTES} byte block limit",
+            raw.len()
+        ));
+    }
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(6));
     encoder
         .write_all(raw)
@@ -909,9 +1024,9 @@ fn deflate_bytes(raw: &[u8]) -> Result<Vec<u8>, String> {
 fn inflate_bytes(compressed: &[u8], expected_raw_len: u32) -> Result<Vec<u8>, String> {
     let expected =
         usize::try_from(expected_raw_len).map_err(|_| "pack v2 inflate: raw_len exceeds usize")?;
-    if expected > MAX_DECOMPRESSED_BLOCK_BYTES {
+    if expected > MAX_BLOCK_BYTES {
         return Err(format!(
-            "pack v2 inflate: block raw_len {expected} exceeds safety limit {MAX_DECOMPRESSED_BLOCK_BYTES}"
+            "pack v2 inflate: block raw_len {expected} exceeds safety limit {MAX_BLOCK_BYTES}"
         ));
     }
     let decoder = DeflateDecoder::new(compressed);
@@ -929,8 +1044,10 @@ fn inflate_bytes(compressed: &[u8], expected_raw_len: u32) -> Result<Vec<u8>, St
     Ok(out)
 }
 
-/// Maximum number of decompressed 32 KiB payload blocks cached per `CompactPackView` (~1 MiB).
+/// Limits on the decompressed payload blocks cached per `CompactPackView`: normal blocks are
+/// 32 KiB, but a block holding one large entry may be [`MAX_BLOCK_BYTES`] long.
 const BLOCK_CACHE_CAPACITY: usize = 32;
+const BLOCK_CACHE_BYTES: usize = 2 << 20;
 
 /// First Tamil independent vowel (`அ`, `U+0B85`), used as default browse start on empty prefix.
 pub(crate) const TAMIL_LETTER_START: &str = "\u{0B85}";
@@ -943,6 +1060,71 @@ pub type PrefixEntryMatches = Vec<(String, Vec<CompactEntry>)>;
 /// Paginated FST prefix scan output: `(matched_rows, has_more)`.
 pub type PrefixPageResult = (PrefixEntryMatches, bool);
 
+/// Decides whether an entry belongs in a result, charging any entries it reads to the budget.
+pub(crate) type EntryFilter<'a> =
+    dyn FnMut(&CompactEntry, &mut KeyBudget) -> Result<bool, String> + 'a;
+
+/// Consecutive index keys read from one pack.
+#[derive(Debug, Default)]
+pub(crate) struct PrefixScan {
+    pub(crate) rows: PrefixEntryMatches,
+    /// A limit stopped the scan. Continuing after `last_key` misses nothing.
+    pub(crate) has_more: bool,
+    pub(crate) last_key: String,
+}
+
+impl PrefixScan {
+    /// Rows of an unfiltered lookup, which has no cursor to report a work limit with.
+    pub(crate) fn into_complete_rows(self, limit: usize) -> Result<PrefixEntryMatches, String> {
+        if self.has_more && self.rows.len() < limit {
+            return Err("lexicon: prefix lookup exceeds the work limit of one query".to_owned());
+        }
+        Ok(self.rows)
+    }
+}
+
+/// Reads keys in order until `limit` of them hold a wanted entry, `max_keys` were read, or the
+/// budget is spent. At least one key is always read, so repeated calls make progress.
+pub(crate) fn scan_keys<A: Automaton>(
+    mut keys: fst::map::Stream<'_, A>,
+    limit: usize,
+    max_keys: usize,
+    budget: &mut QueryBudget,
+    mut entries_of_key: impl FnMut(u64, &mut KeyBudget) -> Result<Vec<CompactEntry>, String>,
+    keep: &mut EntryFilter<'_>,
+) -> Result<PrefixScan, String> {
+    let mut scan = PrefixScan::default();
+    let mut keys_read = 0usize;
+    while let Some((key, ordinal)) = keys.next() {
+        if keys_read >= max_keys || (keys_read > 0 && budget.is_spent()) {
+            scan.has_more = true;
+            break;
+        }
+        let key = std::str::from_utf8(key)
+            .map_err(|err| format!("lexicon: index key is not UTF-8: {err}"))?;
+        budget.scan(key.len() + 32);
+        let mut key_budget = KeyBudget::new();
+        let mut wanted = Vec::new();
+        for entry in entries_of_key(ordinal, &mut key_budget)? {
+            if keep(&entry, &mut key_budget)? {
+                wanted.push(entry);
+            }
+        }
+        budget.charge(&key_budget);
+        if !wanted.is_empty() {
+            if scan.rows.len() >= limit {
+                scan.has_more = true;
+                break;
+            }
+            scan.rows.push((key.to_owned(), wanted));
+        }
+        keys_read += 1;
+        scan.last_key.clear();
+        scan.last_key.push_str(key);
+    }
+    Ok(scan)
+}
+
 /// Safe, `Send + Sync + Clone` view over an in-memory `TMLPACK2` binary image.
 #[derive(Debug, Clone)]
 pub struct CompactPackView {
@@ -953,7 +1135,9 @@ pub struct CompactPackView {
 }
 
 impl CompactPackView {
-    /// Parses and cryptographically/structurally validates a `TMLPACK2` binary image.
+    /// Parses a `TMLPACK2` image and validates its structure, so that no later query can read out
+    /// of bounds or fail to terminate. The checksum detects corruption only; it does not show who
+    /// built the pack.
     pub fn parse(bytes: impl Into<Arc<[u8]>>) -> Result<Self, String> {
         let bytes: Arc<[u8]> = bytes.into();
         if bytes.len() < HEADER_SIZE_V2 {
@@ -1057,15 +1241,27 @@ impl CompactPackView {
             block_cache: Arc::new(RwLock::new(VecDeque::with_capacity(BLOCK_CACHE_CAPACITY))),
         };
 
-        // Validate FSTs and parse metadata immediately so corrupt packs fail on load.
-        let map = view.fst_map()?;
-        if map.len() != usize::try_from(view.header.key_count).unwrap_or(usize::MAX) {
-            return Err(format!(
-                "pack v2: fst key_count {} != header {}",
-                map.len(),
-                view.header.key_count
-            ));
-        }
+        let exact = view.exact_sections()?;
+        let (key_count, entry_count) = (view.header.key_count, view.header.entry_count);
+        check_key_index(
+            exact.fst,
+            exact.ranges,
+            exact.postings,
+            key_count,
+            entry_count,
+            "pack v2 exact index",
+        )?;
+        let header = &view.header;
+        check_block_spans(
+            slice_section(
+                &view.bytes,
+                header.block_index_offset,
+                header.block_index_len,
+            )?,
+            slice_section(&view.bytes, header.blocks_offset, header.blocks_len)?.len(),
+            slice_section(&view.bytes, header.entry_loc_offset, header.entry_loc_len)?,
+            "pack v2 entries",
+        )?;
         let meta = view.metadata_ref()?;
         if meta.entry_count != view.header.entry_count {
             return Err(format!(
@@ -1079,11 +1275,33 @@ impl CompactPackView {
                 meta.relation_count, view.header.relation_count
             ));
         }
-        if view.has_folded_index() {
-            let _ = view.folded_sections()?;
+        check_rights(meta.pack_tier, &meta.rights_status, &meta.license)?;
+        if view.header.flags & V2_FLAG_HAS_FOLDED_INDEX != 0 {
+            let folded = view.folded_sections()?;
+            check_key_index(
+                folded.fst,
+                folded.ranges,
+                folded.postings,
+                view.header.folded_key_count,
+                entry_count,
+                "pack v2 folded index",
+            )?;
+        } else if view.header.folded_len != 0 || view.header.folded_key_count != 0 {
+            return Err("pack v2: unexpected folded index without flag".to_owned());
         }
-        if view.has_relations() {
-            let _ = view.relation_sections()?;
+        if view.header.flags & V2_FLAG_HAS_RELATIONS != 0 {
+            let relations = view.relation_sections()?;
+            let key_count = u32::try_from(relations.loc_table.len() / 12)
+                .map_err(|_| "pack v2 relations: too many keys")?;
+            check_fst(relations.fst, key_count, "pack v2 relations")?;
+            check_block_spans(
+                relations.block_index,
+                relations.blocks.len(),
+                relations.loc_table,
+                "pack v2 relations",
+            )?;
+        } else if view.header.relations_len != 0 {
+            return Err("pack v2: unexpected relations without flag".to_owned());
         }
         if view.header.flags & V2_FLAG_HAS_ENGLISH_INDEX != 0 {
             let expected_off = view
@@ -1101,18 +1319,14 @@ impl CompactPackView {
                 return Err("pack v2: metadata en_index bounds mismatch".to_owned());
             }
             let en_sec = view.en_sections()?;
-            let en_map =
-                Map::new(en_sec.fst).map_err(|err| format!("pack v2 english fst error: {err}"))?;
-            if en_map.len() != usize::try_from(meta.en_key_count).unwrap_or(usize::MAX) {
-                return Err(format!(
-                    "pack v2: english fst key_count {} != metadata {}",
-                    en_map.len(),
-                    meta.en_key_count
-                ));
-            }
-            if en_sec.ranges.len() != en_map.len().saturating_mul(8) {
-                return Err("pack v2: english ranges_len mismatch".to_owned());
-            }
+            check_key_index(
+                en_sec.fst,
+                en_sec.ranges,
+                en_sec.postings,
+                meta.en_key_count,
+                entry_count,
+                "pack v2 english index",
+            )?;
         } else if meta.en_index_offset.is_some() || meta.en_index_len.is_some() {
             return Err("pack v2: unexpected en_index metadata without flag".to_owned());
         }
@@ -1124,7 +1338,7 @@ impl CompactPackView {
         self.bytes.len()
     }
 
-    /// Returns the hex SHA-256 checksum from the verified header.
+    /// Returns the hex SHA-256 content checksum, which identifies these bytes but not their author.
     pub fn checksum_hex(&self) -> String {
         self.header
             .checksum_sha256
@@ -1198,45 +1412,32 @@ impl CompactPackView {
 
     /// Looks up all entries matching an exact NFC key (or variant form).
     pub fn lookup_exact(&self, query: &str) -> Result<Vec<CompactEntry>, String> {
-        if self.header.key_count == 0 {
-            return Ok(Vec::new());
-        }
-        let key = normalize_nfc(query);
-        let map = self.fst_map()?;
-        let Some(ord) = map.get(key.as_bytes()) else {
-            return Ok(Vec::new());
-        };
-        let ranges = slice_section(
-            &self.bytes,
-            self.header.ranges_offset,
-            self.header.ranges_len,
-        )?;
-        let postings = slice_section(
-            &self.bytes,
-            self.header.postings_offset,
-            self.header.postings_len,
-        )?;
-        let entry_ords = read_postings_for_ord(ranges, postings, ord, self.header.entry_count)?;
-        self.decode_entries(&entry_ords)
+        self.lookup_within(query, false, &mut KeyBudget::new())
     }
 
     /// Looks up all entries matching a *Mayangoli*-folded query.
     pub fn lookup_folded(&self, query: &str) -> Result<Vec<CompactEntry>, String> {
-        if !self.has_folded_index() {
-            return Ok(Vec::new());
-        }
-        let folded_key = fold_for_search(query, FoldingProfile::Mayangoli);
-        if folded_key.is_empty() {
-            return Ok(Vec::new());
-        }
-        let folded = self.folded_sections()?;
-        let map = Map::new(folded.fst).map_err(|err| format!("pack v2 folded fst error: {err}"))?;
-        let Some(ord) = map.get(folded_key.as_bytes()) else {
+        self.lookup_within(query, true, &mut KeyBudget::new())
+    }
+
+    pub(crate) fn lookup_within(
+        &self,
+        query: &str,
+        folded: bool,
+        budget: &mut KeyBudget,
+    ) -> Result<Vec<CompactEntry>, String> {
+        let (index, key) = if !folded {
+            (self.exact_sections()?, normalize_nfc(query))
+        } else if self.has_folded_index() {
+            let key = fold_for_search(query, FoldingProfile::Mayangoli);
+            (self.folded_sections()?, key)
+        } else {
             return Ok(Vec::new());
         };
-        let entry_ords =
-            read_postings_for_ord(folded.ranges, folded.postings, ord, self.header.entry_count)?;
-        self.decode_entries(&entry_ords)
+        match index.map()?.get(key.as_bytes()) {
+            Some(ordinal) => self.entries_of_key(&index, ordinal, budget),
+            None => Ok(Vec::new()),
+        }
     }
 
     /// Streams up to `limit` distinct FST keys matching `prefix` (exact NFC or *Mayangoli*-folded),
@@ -1247,15 +1448,16 @@ impl CompactPackView {
         limit: usize,
         folded: bool,
     ) -> Result<Vec<(String, Vec<CompactEntry>)>, String> {
-        let (rows, _) = self.prefix_lookup_filtered(
+        self.scan_prefix(
             prefix,
             None,
             limit,
-            limit.saturating_mul(2).max(16),
+            usize::MAX,
             folded,
-            |_| true,
-        )?;
-        Ok(rows)
+            &mut QueryBudget::new(),
+            &mut |_, _| Ok(true),
+        )?
+        .into_complete_rows(limit)
     }
 
     /// Streams up to `limit` matching FST keys with optional cursor pagination (`after_key`),
@@ -1266,7 +1468,8 @@ impl CompactPackView {
     ///   punctuation/ASCII/Aytham keys do not starve default dictionary browsing.
     /// - `prefix == "#"` browses keys strictly before `U+0B85` (punctuation, ASCII, digits, `ஃ`).
     ///
-    /// Returns `(matched_rows, has_more)`.
+    /// Returns `(matched_rows, has_more)`. `has_more` is also set when the scan reached the work
+    /// limit of one query before it found `limit` rows.
     pub fn prefix_lookup_filtered<F>(
         &self,
         prefix: &str,
@@ -1279,188 +1482,135 @@ impl CompactPackView {
     where
         F: FnMut(&CompactEntry) -> bool,
     {
-        if limit == 0 || self.header.entry_count == 0 {
-            return Ok((Vec::new(), false));
+        let scan = self.scan_prefix(
+            prefix,
+            after_key,
+            limit,
+            max_scan,
+            folded,
+            &mut QueryBudget::new(),
+            &mut |entry, _| Ok(predicate(entry)),
+        )?;
+        Ok((scan.rows, scan.has_more))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn scan_prefix(
+        &self,
+        prefix: &str,
+        after_key: Option<&str>,
+        limit: usize,
+        max_keys: usize,
+        folded: bool,
+        budget: &mut QueryBudget,
+        keep: &mut EntryFilter<'_>,
+    ) -> Result<PrefixScan, String> {
+        if limit == 0 || (folded && !self.has_folded_index()) {
+            return Ok(PrefixScan::default());
         }
-        if folded {
-            if !self.has_folded_index() {
-                return Ok((Vec::new(), false));
-            }
-            let norm_prefix = fold_for_search(prefix, FoldingProfile::Mayangoli);
-            let fsec = self.folded_sections()?;
-            let map =
-                Map::new(fsec.fst).map_err(|err| format!("pack v2 folded fst error: {err}"))?;
-            self.stream_prefix_filtered(
-                &map,
-                fsec.ranges,
-                fsec.postings,
-                &norm_prefix,
-                after_key,
-                limit,
-                max_scan,
-                false,
-                &mut predicate,
-            )
+        let (index, prefix) = if folded {
+            let prefix = fold_for_search(prefix, FoldingProfile::Mayangoli);
+            (self.folded_sections()?, prefix)
         } else {
-            if self.header.key_count == 0 {
-                return Ok((Vec::new(), false));
-            }
-            let norm_prefix = normalize_nfc(prefix);
-            let map = self.fst_map()?;
-            let ranges = slice_section(
-                &self.bytes,
-                self.header.ranges_offset,
-                self.header.ranges_len,
-            )?;
-            let postings = slice_section(
-                &self.bytes,
-                self.header.postings_offset,
-                self.header.postings_len,
-            )?;
-            let non_tamil_bucket = norm_prefix == "#";
-            let effective_prefix = if non_tamil_bucket { "" } else { &norm_prefix };
-            self.stream_prefix_filtered(
-                &map,
-                ranges,
-                postings,
-                effective_prefix,
-                after_key,
-                limit,
-                max_scan,
-                non_tamil_bucket,
-                &mut predicate,
-            )
+            (self.exact_sections()?, normalize_nfc(prefix))
+        };
+        let non_tamil_bucket = !folded && prefix == "#";
+        let prefix = if non_tamil_bucket { "" } else { &prefix };
+
+        let map = index.map()?;
+        let mut keys = map.search(Str::new(prefix).starts_with());
+        if let Some(cursor) = after_key.filter(|s| !s.is_empty()) {
+            keys = keys.gt(cursor.as_bytes());
+        } else if prefix.is_empty() && !non_tamil_bucket {
+            keys = keys.ge(TAMIL_LETTER_START.as_bytes());
         }
+        if non_tamil_bucket {
+            keys = keys.lt(TAMIL_LETTER_START.as_bytes());
+        }
+        scan_keys(
+            keys.into_stream(),
+            limit,
+            max_keys,
+            budget,
+            |ordinal, budget| self.entries_of_key(&index, ordinal, budget),
+            keep,
+        )
     }
 
     /// Returns all exact FST keys that are char-boundary prefixes of `word`, ordered longest-first.
     /// Zero block decompression — pure O(len) FST probes for morphological stemmers & splitters.
     pub fn longest_prefix_matches(&self, word: &str) -> Result<Vec<String>, String> {
-        if self.header.key_count == 0 || word.is_empty() {
-            return Ok(Vec::new());
-        }
         let nfc = normalize_nfc(word);
         let map = self.fst_map()?;
-        let mut boundaries: Vec<usize> = nfc.char_indices().map(|(i, _)| i).skip(1).collect();
-        boundaries.push(nfc.len());
+        let fst = map.as_fst();
+        let mut node = fst.root();
+        let mut budget = QueryBudget::new();
         let mut out = Vec::new();
-        for &end in boundaries.iter().rev() {
-            let candidate = &nfc[..end];
-            if map.get(candidate.as_bytes()).is_some() {
-                out.push(candidate.to_owned());
+        for (at, byte) in nfc.bytes().enumerate() {
+            let Some(transition) = node.find_input(byte) else {
+                break;
+            };
+            node = fst.node(node.transition_addr(transition));
+            let end = at + 1;
+            if node.is_final() && nfc.is_char_boundary(end) {
+                if !budget.scan(end) {
+                    return Err(
+                        "lexicon: prefix matches exceed the work limit of one query".to_owned()
+                    );
+                }
+                out.push(nfc[..end].to_owned());
             }
         }
+        out.reverse();
         Ok(out)
     }
 
     /// Bounded Damerau-Levenshtein fuzzy search (`max_distance` in `1..=2`) over exact NFC FST keys.
-    /// Zero block decompression during candidate scanning; only decodes final top-`limit` hits.
+    ///
+    /// Returns the `limit` nearest keys, ties in key order. The search itself decompresses
+    /// nothing; only the returned keys' entries are decoded.
     pub fn fuzzy_lookup(
         &self,
         word: &str,
         max_distance: u32,
         limit: usize,
     ) -> Result<Vec<(String, u32, Vec<CompactEntry>)>, String> {
-        if self.header.key_count == 0 || word.is_empty() || limit == 0 {
-            return Ok(Vec::new());
+        let mut budget = QueryBudget::new();
+        let (matches, complete) = self.fuzzy_matches(word, max_distance, &mut budget)?;
+        let limit_error = "lexicon: fuzzy lookup exceeds the work limit of one query";
+        if !complete {
+            return Err(limit_error.to_owned());
         }
-        let max_dist = max_distance.clamp(1, 2) as usize;
-        let nfc = normalize_nfc(word);
-        let target_chars: Vec<char> = nfc.chars().collect();
-        if target_chars.is_empty() {
-            return Ok(Vec::new());
-        }
-        let target_len = target_chars.len();
-        let target_folded = fold_for_search(&nfc, FoldingProfile::Mayangoli);
-
-        let map = self.fst_map()?;
-        let ranges = slice_section(
-            &self.bytes,
-            self.header.ranges_offset,
-            self.header.ranges_len,
-        )?;
-        let postings = slice_section(
-            &self.bytes,
-            self.header.postings_offset,
-            self.header.postings_len,
-        )?;
-
-        // Collect candidate FST prefixes so we never scan unrelated letters:
-        // first scalar, second scalar (deletion of first char), and folded first scalar.
-        let mut seed_prefixes: BTreeSet<String> = BTreeSet::new();
-        let c0 = target_chars[0];
-        seed_prefixes.insert(c0.to_string());
-        if target_len >= 2 {
-            seed_prefixes.insert(target_chars[1].to_string());
-        }
-        if let Some(fc0) = target_folded.chars().next() {
-            seed_prefixes.insert(fc0.to_string());
-        }
-        // Common Mayangoli initial confusions (ல/ள/ழ, ந/ன/ண, ர/ற, ச/ஸ).
-        for alt in mayangoli_initial_alternatives(c0) {
-            seed_prefixes.insert(alt.to_string());
-        }
-
-        let mut scored: BTreeMap<String, (u32, u64)> = BTreeMap::new();
-        // Fast path: include any folded-index exact matches first (often dist 1-2 across Mayangoli).
-        if self.has_folded_index() && !target_folded.is_empty() {
-            if let Ok(folded_entries) = self.lookup_folded(&nfc) {
-                for entry in folded_entries {
-                    let cand_chars: Vec<char> = entry.headword.chars().collect();
-                    let d = damerau_levenshtein(&target_chars, &cand_chars, max_dist);
-                    if d <= max_dist {
-                        if let Some(ord) = map.get(entry.headword.as_bytes()) {
-                            scored.entry(entry.headword).or_insert((d as u32, ord));
-                        }
-                    }
-                }
+        let mut results = Vec::new();
+        for (distance, key, ordinal) in matches.into_iter().take(limit) {
+            if !budget.can_decode() {
+                return Err(limit_error.to_owned());
             }
-        }
-
-        for pfx in &seed_prefixes {
-            let matcher = fst::automaton::Str::new(pfx).starts_with();
-            let mut stream = map.search(matcher).into_stream();
-            while let Some((key_bytes, ord)) = stream.next() {
-                let Ok(key_str) = std::str::from_utf8(key_bytes) else {
-                    continue;
-                };
-                // Quick byte-length bound before char decoding (each Tamil char is 3 UTF-8 bytes).
-                let byte_diff = key_str.len().abs_diff(nfc.len());
-                if byte_diff > max_dist * 4 + 3 {
-                    continue;
-                }
-                let cand_chars: Vec<char> = key_str.chars().collect();
-                if cand_chars.len().abs_diff(target_len) > max_dist {
-                    continue;
-                }
-                let dist = damerau_levenshtein(&target_chars, &cand_chars, max_dist);
-                if dist <= max_dist {
-                    scored
-                        .entry(key_str.to_owned())
-                        .and_modify(|(prev_d, _)| {
-                            if (dist as u32) < *prev_d {
-                                *prev_d = dist as u32;
-                            }
-                        })
-                        .or_insert((dist as u32, ord));
-                }
-            }
-        }
-
-        let mut ranked: Vec<(String, u32, u64)> = scored
-            .into_iter()
-            .map(|(k, (d, ord))| (k, d, ord))
-            .collect();
-        ranked.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        ranked.truncate(limit);
-
-        let mut results = Vec::with_capacity(ranked.len());
-        for (key_str, dist, ord) in ranked {
-            let entry_ords = read_postings_for_ord(ranges, postings, ord, self.header.entry_count)?;
-            let entries = self.decode_entries(&entry_ords)?;
-            results.push((key_str, dist, entries));
+            let mut key_budget = KeyBudget::new();
+            let entries = self.entries_of_exact_key(ordinal, &mut key_budget)?;
+            budget.charge(&key_budget);
+            results.push((key, distance, entries));
         }
         Ok(results)
+    }
+
+    /// Returns the exact keys near `word`, nearest first, and whether the search was complete.
+    pub(crate) fn fuzzy_matches(
+        &self,
+        word: &str,
+        max_distance: u32,
+        budget: &mut QueryBudget,
+    ) -> Result<(Vec<FuzzyMatch>, bool), String> {
+        let word: Vec<char> = normalize_nfc(word).chars().collect();
+        if word.is_empty() {
+            return Ok((Vec::new(), true));
+        }
+        Ok(fuzzy_keys(
+            self.fst_map()?.as_fst(),
+            &word,
+            max_distance.clamp(1, MAX_DISTANCE),
+            budget,
+        ))
     }
 
     /// Searches the reverse English gloss/definition FST index for entries matching `query`.
@@ -1468,128 +1618,133 @@ impl CompactPackView {
     /// Returns up to `max_candidates` matching `CompactEntry` records. Single-token queries
     /// prioritize exact token matches followed by prefix matches; multi-token queries intersect
     /// per-token postings and fall back to overlap-ranked union if the intersection is empty.
+    /// A query made only of stopwords matches whole tokens only. Words after the 32nd are ignored.
     pub fn search_english(
         &self,
         query: &str,
         max_candidates: usize,
     ) -> Result<Vec<CompactEntry>, String> {
-        if !self.has_english_index() || max_candidates == 0 || query.trim().is_empty() {
-            return Ok(Vec::new());
+        let mut budget = QueryBudget::new();
+        let query = EnglishQuery::parse(query);
+        let (entries, _) = self.english_candidates(&query, max_candidates, &mut budget)?;
+        if budget.is_spent() {
+            return Err("lexicon: English lookup exceeds the work limit of one query".to_owned());
         }
-        let mut tokens = extract_english_tokens(query);
-        if tokens.is_empty() {
-            tokens = extract_english_words_fallback(query);
-        }
-        if tokens.is_empty() {
-            return Ok(Vec::new());
-        }
+        Ok(entries)
+    }
 
-        let en_sec = self.en_sections()?;
-        let map =
-            Map::new(en_sec.fst).map_err(|err| format!("pack v2 english fst error: {err}"))?;
-        let entry_count = self.header.entry_count;
-
-        let selected_ords: Vec<u32> = if tokens.len() == 1 {
-            let tok = &tokens[0];
-            let mut ords = Vec::new();
-            let mut seen: BTreeSet<u32> = BTreeSet::new();
-            if let Some(ord) = map.get(tok.as_bytes()) {
-                for e_ord in
-                    read_postings_for_ord(en_sec.ranges, en_sec.postings, ord, entry_count)?
-                {
-                    if seen.insert(e_ord) {
-                        ords.push(e_ord);
-                        if ords.len() >= max_candidates {
-                            return self.decode_entries(&ords);
-                        }
-                    }
-                }
-            }
-            let matcher = fst::automaton::Str::new(tok).starts_with();
-            let mut stream = map.search(matcher).into_stream();
-            while let Some((key_bytes, ord)) = stream.next() {
-                if key_bytes == tok.as_bytes() {
-                    continue;
-                }
-                for e_ord in
-                    read_postings_for_ord(en_sec.ranges, en_sec.postings, ord, entry_count)?
-                {
-                    if seen.insert(e_ord) {
-                        ords.push(e_ord);
-                        if ords.len() >= max_candidates {
-                            return self.decode_entries(&ords);
-                        }
-                    }
-                }
-            }
-            ords
+    /// Returns up to `max_candidates` entries, and whether a limit left out any others.
+    pub(crate) fn english_candidates(
+        &self,
+        query: &EnglishQuery,
+        max_candidates: usize,
+        budget: &mut QueryBudget,
+    ) -> Result<(Vec<CompactEntry>, bool), String> {
+        if !self.has_english_index() || max_candidates == 0 || query.words.is_empty() {
+            return Ok((Vec::new(), false));
+        }
+        let index = self.en_sections()?;
+        let mut truncated = false;
+        let mut find = |word: &str, cap: usize| -> Result<Vec<u32>, String> {
+            let (found, cut) =
+                self.entries_with_english_word(&index, word, query.whole_words, cap, budget)?;
+            truncated |= cut;
+            Ok(found)
+        };
+        let ordinals = if let [word] = query.words.as_slice() {
+            find(word, max_candidates)?
         } else {
-            let per_token_cap = max_candidates.saturating_mul(16).max(1024);
-            let mut per_token_sets: Vec<BTreeSet<u32>> = Vec::with_capacity(tokens.len());
-            for tok in &tokens {
-                let mut set = BTreeSet::new();
-                if let Some(ord) = map.get(tok.as_bytes()) {
-                    for e_ord in
-                        read_postings_for_ord(en_sec.ranges, en_sec.postings, ord, entry_count)?
-                    {
-                        set.insert(e_ord);
-                    }
-                }
-                if set.len() < per_token_cap {
-                    let matcher = fst::automaton::Str::new(tok).starts_with();
-                    let mut stream = map.search(matcher).into_stream();
-                    while let Some((key_bytes, ord)) = stream.next() {
-                        if key_bytes == tok.as_bytes() {
-                            continue;
-                        }
-                        for e_ord in
-                            read_postings_for_ord(en_sec.ranges, en_sec.postings, ord, entry_count)?
-                        {
-                            set.insert(e_ord);
-                            if set.len() >= per_token_cap {
-                                break;
-                            }
-                        }
-                        if set.len() >= per_token_cap {
-                            break;
-                        }
-                    }
-                }
-                per_token_sets.push(set);
+            let per_word_cap = max_candidates.saturating_mul(16).max(1024);
+            let mut sets: Vec<BTreeSet<u32>> = Vec::with_capacity(query.words.len());
+            for word in &query.words {
+                sets.push(find(word, per_word_cap)?.into_iter().collect());
             }
-
-            let mut intersected = Vec::new();
-            if let Some((first, rest)) = per_token_sets.split_first() {
-                for &ord in first {
-                    if rest.iter().all(|s| s.contains(&ord)) {
-                        intersected.push(ord);
-                        if intersected.len() >= max_candidates {
-                            break;
-                        }
-                    }
-                }
-            }
-            if !intersected.is_empty() {
-                intersected
-            } else {
+            let mut selected: Vec<u32> = sets[0]
+                .iter()
+                .copied()
+                .filter(|ordinal| sets.iter().all(|set| set.contains(ordinal)))
+                .collect();
+            if selected.is_empty() {
                 let mut overlap: BTreeMap<u32, usize> = BTreeMap::new();
-                for set in &per_token_sets {
-                    for &ord in set {
-                        *overlap.entry(ord).or_insert(0) += 1;
-                    }
+                for &ordinal in sets.iter().flatten() {
+                    *overlap.entry(ordinal).or_insert(0) += 1;
                 }
                 let mut ranked: Vec<(u32, usize)> = overlap.into_iter().collect();
                 ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-                ranked.truncate(max_candidates);
-                ranked.into_iter().map(|(ord, _)| ord).collect()
+                selected = ranked.into_iter().map(|(ordinal, _)| ordinal).collect();
             }
+            truncated |= selected.len() > max_candidates;
+            selected.truncate(max_candidates);
+            selected
         };
 
-        self.decode_entries(&selected_ords)
+        let mut entries = Vec::with_capacity(ordinals.len());
+        for ordinal in ordinals {
+            if !budget.can_decode() {
+                truncated = true;
+                break;
+            }
+            let mut key_budget = KeyBudget::new();
+            entries.extend(self.decode_entries(&[ordinal], &mut key_budget)?);
+            budget.charge(&key_budget);
+        }
+        Ok((entries, truncated))
+    }
+
+    /// Returns up to `cap` ordinals of entries indexed under `word`, followed by those under
+    /// longer words unless `whole_word`, and whether a limit left out any others.
+    fn entries_with_english_word(
+        &self,
+        index: &SubIndexSections<'_>,
+        word: &str,
+        whole_word: bool,
+        cap: usize,
+        budget: &mut QueryBudget,
+    ) -> Result<(Vec<u32>, bool), String> {
+        let map = index.map()?;
+        let mut found = Vec::new();
+        let mut seen = BTreeSet::new();
+        // Returns `false` when a limit is reached.
+        let mut add = |ordinal: u64, key_len: usize| -> Result<bool, String> {
+            let entries = self.postings_of_key(index, ordinal)?;
+            if !budget.scan(key_len + 32 + entries.len()) {
+                return Ok(false);
+            }
+            for entry in entries {
+                if seen.insert(entry) {
+                    if found.len() >= cap {
+                        return Ok(false);
+                    }
+                    found.push(entry);
+                }
+            }
+            Ok(true)
+        };
+        let mut complete = match map.get(word) {
+            Some(ordinal) => add(ordinal, word.len())?,
+            None => true,
+        };
+        if !whole_word {
+            let mut longer = map.search(Str::new(word).starts_with()).into_stream();
+            while let Some((key, ordinal)) = longer.next().filter(|_| complete) {
+                if key != word.as_bytes() {
+                    complete = add(ordinal, key.len())?;
+                }
+            }
+        }
+        Ok((found, !complete))
     }
 
     /// Looks up all indexed relations for `source_headword` (NFC-normalized).
     pub fn lookup_relations(&self, headword: &str) -> Result<Vec<CompactRelation>, String> {
+        self.lookup_relations_within(headword, &mut KeyBudget::new())
+    }
+
+    pub(crate) fn lookup_relations_within(
+        &self,
+        headword: &str,
+        budget: &mut KeyBudget,
+    ) -> Result<Vec<CompactRelation>, String> {
         if !self.has_relations() {
             return Ok(Vec::new());
         }
@@ -1599,79 +1754,11 @@ impl CompactPackView {
         let Some(ord) = map.get(key.as_bytes()) else {
             return Ok(Vec::new());
         };
-        let off = usize::try_from(ord)
-            .ok()
-            .and_then(|v| v.checked_mul(12))
-            .ok_or("pack v2 relation loc overflow")?;
-        let block_idx = read_u32_le(rsec.loc_table, off)?;
-        let offset_in_block = read_u32_le(rsec.loc_table, off + 4)?;
-        let byte_len = read_u32_le(rsec.loc_table, off + 8)?;
-        let raw_block = decode_block_from_slices(rsec.block_index, rsec.blocks, block_idx)?;
-        let start = offset_in_block as usize;
-        let end = start
-            .checked_add(byte_len as usize)
-            .ok_or("pack v2 relation slice overflow")?;
-        let slice = raw_block
-            .get(start..end)
-            .ok_or("pack v2 relation slice out of bounds")?;
-        serde_json::from_slice(slice).map_err(|err| format!("pack v2 relation decode error: {err}"))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn stream_prefix_filtered<F>(
-        &self,
-        map: &Map<&[u8]>,
-        ranges: &[u8],
-        postings: &[u8],
-        prefix: &str,
-        after_key: Option<&str>,
-        limit: usize,
-        max_scan: usize,
-        non_tamil_bucket: bool,
-        predicate: &mut F,
-    ) -> Result<PrefixPageResult, String>
-    where
-        F: FnMut(&CompactEntry) -> bool,
-    {
-        let mut results = Vec::new();
-        let mut scanned = 0usize;
-        let mut has_more = false;
-        let matcher = fst::automaton::Str::new(prefix).starts_with();
-        let mut builder = map.search(matcher);
-        if let Some(cursor) = after_key.filter(|s| !s.is_empty()) {
-            builder = builder.gt(cursor.as_bytes());
-        } else if non_tamil_bucket {
-            builder = builder.lt(TAMIL_LETTER_START.as_bytes());
-        } else if prefix.is_empty() {
-            builder = builder.ge(TAMIL_LETTER_START.as_bytes());
-        }
-        if non_tamil_bucket && after_key.is_some() {
-            builder = builder.lt(TAMIL_LETTER_START.as_bytes());
-        }
-
-        let mut stream = builder.into_stream();
-        while let Some((key_bytes, ord)) = stream.next() {
-            scanned += 1;
-            if scanned > max_scan {
-                has_more = true;
-                break;
-            }
-            let key_str = std::str::from_utf8(key_bytes)
-                .map_err(|err| format!("pack v2 fst utf8 error: {err}"))?
-                .to_owned();
-            let entry_ords = read_postings_for_ord(ranges, postings, ord, self.header.entry_count)?;
-            let decoded = self.decode_entries(&entry_ords)?;
-            let matched: Vec<CompactEntry> = decoded.into_iter().filter(&mut *predicate).collect();
-            if matched.is_empty() {
-                continue;
-            }
-            if results.len() >= limit {
-                has_more = true;
-                break;
-            }
-            results.push((key_str, matched));
-        }
-        Ok((results, has_more))
+        let loc = read_entry_loc(rsec.loc_table, ord)?;
+        let raw_block = decode_block(rsec.block_index, rsec.blocks, loc.block_idx, budget)?;
+        let json = loc.slice(&raw_block)?;
+        budget.decode(json_decode_cost(json))?;
+        serde_json::from_slice(json).map_err(|err| format!("pack v2 relation decode error: {err}"))
     }
 
     fn get_or_decode_block(
@@ -1679,6 +1766,7 @@ impl CompactPackView {
         block_index: &[u8],
         blocks: &[u8],
         block_idx: u32,
+        budget: &mut KeyBudget,
     ) -> Result<Arc<[u8]>, String> {
         if let Ok(mut cache) = self.block_cache.write() {
             if let Some(index) = cache.iter().position(|(idx, _)| *idx == block_idx) {
@@ -1688,19 +1776,60 @@ impl CompactPackView {
                 return Ok(bytes);
             }
         }
-        let raw: Arc<[u8]> = decode_block_from_slices(block_index, blocks, block_idx)?.into();
+        let raw: Arc<[u8]> = decode_block(block_index, blocks, block_idx, budget)?.into();
+        if raw.len() > BLOCK_CACHE_BYTES {
+            return Ok(raw);
+        }
         if let Ok(mut cache) = self.block_cache.write() {
-            if let Some(index) = cache.iter().position(|(idx, _)| *idx == block_idx) {
-                cache.remove(index);
-            } else if cache.len() >= BLOCK_CACHE_CAPACITY {
-                cache.pop_front();
-            }
+            cache.retain(|(idx, _)| *idx != block_idx);
             cache.push_back((block_idx, Arc::clone(&raw)));
+            let mut cached_bytes: usize = cache.iter().map(|(_, block)| block.len()).sum();
+            while cache.len() > BLOCK_CACHE_CAPACITY || cached_bytes > BLOCK_CACHE_BYTES {
+                let Some((_, oldest)) = cache.pop_front() else {
+                    break;
+                };
+                cached_bytes -= oldest.len();
+            }
         }
         Ok(raw)
     }
 
-    fn decode_entries(&self, entry_ords: &[u32]) -> Result<Vec<CompactEntry>, String> {
+    fn postings_of_key(
+        &self,
+        index: &SubIndexSections<'_>,
+        ordinal: u64,
+    ) -> Result<Vec<u32>, String> {
+        read_postings_for_ord(
+            index.ranges,
+            index.postings,
+            ordinal,
+            self.header.entry_count,
+        )
+    }
+
+    fn entries_of_key(
+        &self,
+        index: &SubIndexSections<'_>,
+        ordinal: u64,
+        budget: &mut KeyBudget,
+    ) -> Result<Vec<CompactEntry>, String> {
+        self.decode_entries(&self.postings_of_key(index, ordinal)?, budget)
+    }
+
+    /// Reads the entries of a key returned by [`Self::fuzzy_matches`].
+    pub(crate) fn entries_of_exact_key(
+        &self,
+        ordinal: u64,
+        budget: &mut KeyBudget,
+    ) -> Result<Vec<CompactEntry>, String> {
+        self.entries_of_key(&self.exact_sections()?, ordinal, budget)
+    }
+
+    fn decode_entries(
+        &self,
+        entry_ords: &[u32],
+        budget: &mut KeyBudget,
+    ) -> Result<Vec<CompactEntry>, String> {
         let entry_locs = slice_section(
             &self.bytes,
             self.header.entry_loc_offset,
@@ -1717,22 +1846,26 @@ impl CompactPackView {
             self.header.blocks_len,
         )?;
 
-        let mut out = Vec::with_capacity(entry_ords.len());
+        let mut out = Vec::new();
         for &ord in entry_ords {
-            let loc = read_entry_loc(entry_locs, ord)?;
-            let raw_block = self.get_or_decode_block(block_index, blocks, loc.block_idx)?;
-            let start = loc.offset_in_block as usize;
-            let end = start
-                .checked_add(loc.byte_len as usize)
-                .ok_or("pack v2 entry slice overflow")?;
-            let entry_bytes = raw_block
-                .get(start..end)
-                .ok_or("pack v2 entry slice out of bounds")?;
-            let entry: CompactEntry = serde_json::from_slice(entry_bytes)
+            let loc = read_entry_loc(entry_locs, u64::from(ord))?;
+            let raw_block = self.get_or_decode_block(block_index, blocks, loc.block_idx, budget)?;
+            let json = loc.slice(&raw_block)?;
+            budget.decode(json_decode_cost(json))?;
+            let entry: CompactEntry = serde_json::from_slice(json)
                 .map_err(|err| format!("pack v2 entry {ord} decode error: {err}"))?;
             out.push(entry);
         }
         Ok(out)
+    }
+
+    fn exact_sections(&self) -> Result<SubIndexSections<'_>, String> {
+        let header = &self.header;
+        Ok(SubIndexSections {
+            fst: slice_section(&self.bytes, header.fst_offset, header.fst_len)?,
+            ranges: slice_section(&self.bytes, header.ranges_offset, header.ranges_len)?,
+            postings: slice_section(&self.bytes, header.postings_offset, header.postings_len)?,
+        })
     }
 
     fn folded_sections(&self) -> Result<SubIndexSections<'_>, String> {
@@ -1790,7 +1923,7 @@ impl CompactPackView {
     }
 }
 
-fn read_entry_loc(table: &[u8], ord: u32) -> Result<EntryLoc, String> {
+fn read_entry_loc(table: &[u8], ord: u64) -> Result<EntryLoc, String> {
     let off = usize::try_from(ord)
         .ok()
         .and_then(|v| v.checked_mul(12))
@@ -1802,10 +1935,11 @@ fn read_entry_loc(table: &[u8], ord: u32) -> Result<EntryLoc, String> {
     })
 }
 
-fn decode_block_from_slices(
+fn decode_block(
     block_index: &[u8],
     blocks: &[u8],
     block_idx: u32,
+    budget: &mut KeyBudget,
 ) -> Result<Vec<u8>, String> {
     let off = usize::try_from(block_idx)
         .ok()
@@ -1821,6 +1955,7 @@ fn decode_block_from_slices(
         entry.compressed_offset,
         u64::from(entry.compressed_len),
     )?;
+    budget.inflate(u64::from(entry.raw_len))?;
     inflate_bytes(compressed, entry.raw_len)
 }
 
@@ -1958,57 +2093,6 @@ fn validate_v2_layout(header: &CompactPackHeader, total_len: usize) -> Result<()
     Ok(())
 }
 
-fn mayangoli_initial_alternatives(c: char) -> &'static [char] {
-    match c {
-        '\u{0BB2}' | '\u{0BB3}' | '\u{0BB4}' => &['\u{0BB2}', '\u{0BB3}', '\u{0BB4}'],
-        '\u{0BA8}' | '\u{0BA9}' | '\u{0BA3}' => &['\u{0BA8}', '\u{0BA9}', '\u{0BA3}'],
-        '\u{0BB0}' | '\u{0BB1}' => &['\u{0BB0}', '\u{0BB1}'],
-        '\u{0B9A}' | '\u{0BB8}' | '\u{0BB6}' => &['\u{0B9A}', '\u{0BB8}', '\u{0BB6}'],
-        _ => &[],
-    }
-}
-
-/// Optimal string alignment (restricted Damerau-Levenshtein) with early exit above `max_dist`.
-fn damerau_levenshtein(a: &[char], b: &[char], max_dist: usize) -> usize {
-    let m = a.len();
-    let n = b.len();
-    if m.abs_diff(n) > max_dist {
-        return max_dist + 1;
-    }
-    if m == 0 {
-        return n;
-    }
-    if n == 0 {
-        return m;
-    }
-    let inf = max_dist + 1;
-    let mut prev2 = vec![0usize; n + 1];
-    let mut prev1: Vec<usize> = (0..=n).collect();
-    let mut curr = vec![0usize; n + 1];
-
-    for i in 1..=m {
-        curr[0] = i;
-        let mut row_min = curr[0];
-        for j in 1..=n {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            let mut val = (prev1[j] + 1).min(curr[j - 1] + 1).min(prev1[j - 1] + cost);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                val = val.min(prev2[j - 2] + 1);
-            }
-            curr[j] = val;
-            if val < row_min {
-                row_min = val;
-            }
-        }
-        if row_min > max_dist {
-            return inf;
-        }
-        std::mem::swap(&mut prev2, &mut prev1);
-        std::mem::swap(&mut prev1, &mut curr);
-    }
-    prev1[n]
-}
-
 fn truncate_chars(s: &str, max_chars: usize) -> String {
     let mut chars = s.chars();
     let prefix: String = chars.by_ref().take(max_chars).collect();
@@ -2127,7 +2211,8 @@ mod tests {
             .write()
             .unwrap()
             .extend((1..=capacity).map(|id| (id, Arc::<[u8]>::from([0]))));
-        view.get_or_decode_block(&[], &[], 1).unwrap();
+        let mut budget = KeyBudget::new();
+        view.get_or_decode_block(&[], &[], 1, &mut budget).unwrap();
         let block_index = slice_section(
             &view.bytes,
             view.header.block_index_offset,
@@ -2140,7 +2225,8 @@ mod tests {
             view.header.blocks_len,
         )
         .unwrap();
-        view.get_or_decode_block(block_index, blocks, 0).unwrap();
+        view.get_or_decode_block(block_index, blocks, 0, &mut budget)
+            .unwrap();
         let cache = view.block_cache.read().unwrap();
         assert!(cache.iter().any(|(id, _)| *id == 1));
         assert!(!cache.iter().any(|(id, _)| *id == 2));

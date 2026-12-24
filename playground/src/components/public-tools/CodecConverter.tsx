@@ -1,10 +1,10 @@
 import { useState, useMemo, useRef, type ChangeEvent } from "react";
 import {
+  ansiTextToBytes,
+  bytesToAnsiText,
   bytesToHex,
   hexToBytes,
   isEngineReady,
-  latin1BytesToString,
-  stringToLatin1Bytes,
   tt,
 } from "../../lib/engine";
 import { extractPdfTextLayer, type PdfExtractionResult } from "../../lib/pdf-extract";
@@ -76,19 +76,19 @@ export function encodeSampleForProfile(profile: CodecProfile, hexMode: boolean):
       return BAMINI_SAMPLE;
     case "tscii-1.7-v1": {
       const bytes = tt.unicode_to_tscii_bytes(UNICODE_SAMPLE);
-      return hexMode ? bytesToHex(bytes) : latin1BytesToString(bytes);
+      return hexMode ? bytesToHex(bytes) : bytesToAnsiText(bytes);
     }
     case "tab-v1": {
       const bytes = tt.unicode_to_tab_bytes(UNICODE_SAMPLE);
-      return hexMode ? bytesToHex(bytes) : latin1BytesToString(bytes);
+      return hexMode ? bytesToHex(bytes) : bytesToAnsiText(bytes);
     }
     case "tam-v1": {
       const bytes = tt.unicode_to_tam_bytes(UNICODE_SAMPLE);
-      return hexMode ? bytesToHex(bytes) : latin1BytesToString(bytes);
+      return hexMode ? bytesToHex(bytes) : bytesToAnsiText(bytes);
     }
     case "anjal-v1": {
       const bytes = tt.unicode_to_anjal_bytes(UNICODE_SAMPLE);
-      return hexMode ? bytesToHex(bytes) : latin1BytesToString(bytes);
+      return hexMode ? bytesToHex(bytes) : bytesToAnsiText(bytes);
     }
     case "vanavil-avvaiyar-cid-v1":
       return tt.unicode_to_vanavil_text(UNICODE_SAMPLE);
@@ -107,14 +107,84 @@ export function encodeSampleForProfile(profile: CodecProfile, hexMode: boolean):
   }
 }
 
-function encodeInputBytes(text: string, hexMode: boolean): Uint8Array | null {
-  if (hexMode) {
-    return hexToBytes(text);
+type EncodingCandidate = { encoding: string; confidence: number };
+
+interface Decoded {
+  output: string;
+  /** Null when no encoding was recognised; the text is then left unconverted. */
+  detectedProfile: string | null;
+  confidence: number | null;
+  candidates: EncodingCandidate[];
+}
+
+/** Font text is seen either as characters or as the bytes behind them; the surer reading wins. */
+function detectPasted(text: string, bytes: Uint8Array | null) {
+  const byText = tt.detect_encoding(text);
+  if (!bytes) return byText;
+  const byBytes = tt.detect_encoding(bytes);
+  return !byBytes.encoding && (byText.confidence ?? 0) > (byBytes.confidence ?? 0) ? byText : byBytes;
+}
+
+/** Throws when the input cannot be read in the chosen encoding. */
+export function decodeLegacyText(
+  input: string,
+  profile: CodecProfile,
+  hexMode: boolean,
+  policy: "preserve" | "strict"
+): Decoded {
+  const bytes = hexMode ? hexToBytes(input) : ansiTextToBytes(input);
+  if (hexMode && !bytes) {
+    throw new Error("Invalid hex byte sequence (expected even count of 0-9 / a-f nibbles).");
   }
-  if (/[^\x00-\xff]/.test(text)) {
-    return new TextEncoder().encode(text);
+  const text = hexMode ? bytesToAnsiText(bytes!) : input;
+
+  let encoding: string = profile;
+  let confidence: number | null = 1.0;
+  let candidates: EncodingCandidate[] = [];
+  if (profile === "auto") {
+    const detection = detectPasted(text, bytes);
+    candidates = (detection.candidates ?? []).slice(0, 4) as EncodingCandidate[];
+    if (!detection.encoding) return { output: "", detectedProfile: null, confidence: null, candidates };
+    encoding = detection.encoding;
+    confidence = detection.confidence ?? null;
   }
-  return stringToLatin1Bytes(text);
+  return { output: decodeAs(encoding, text, bytes, policy), detectedProfile: encoding, confidence, candidates };
+}
+
+function decodeAs(encoding: string, text: string, bytes: Uint8Array | null, policy: "preserve" | "strict"): string {
+  if (BYTE_CODECS.has(encoding as CodecProfile) && !bytes) {
+    throw new Error("The text has characters that do not exist in this encoding.");
+  }
+  switch (encoding) {
+    case "utf-8":
+      return text;
+    case "bamini-v1":
+      return tt.bamini_to_unicode(text, policy);
+    case "tscii-1.7-v1":
+      return tt.tscii_bytes_to_unicode(bytes!);
+    case "tab-v1":
+      return tt.tab_bytes_to_unicode(bytes!);
+    case "tam-v1":
+      return tt.tam_bytes_to_unicode(bytes!);
+    case "anjal-v1":
+      return tt.anjal_bytes_to_unicode(bytes!);
+    case "vanavil-avvaiyar-cid-v1":
+      return tt.vanavil_text_to_unicode(text, policy);
+    case "lt-tm-cid-v1":
+      return tt.lt_tm_text_to_unicode(text, policy);
+    case "senthamil-cid-v1":
+      return tt.senthamil_text_to_unicode(text, policy);
+    case "shree-tam-cid-v1":
+      return tt.shree_tam_text_to_unicode(text, policy);
+    case "softview-amudham-cid-v1":
+      return tt.softview_text_to_unicode(text, policy);
+    case "tbo-tboomi-cid-v1":
+      return tt.tbo_text_to_unicode(text, policy);
+    case "bharathi-tamil-g1-v1":
+      return tt.braille_to_unicode(text, policy);
+    default:
+      throw new Error(`Unsupported encoding: ${encoding}`);
+  }
 }
 
 interface CodecConverterProps {
@@ -142,87 +212,15 @@ export function CodecConverter({ engineReady, initialProfile }: CodecConverterPr
         output: "",
         detectedProfile: null as string | null,
         confidence: null as number | null,
-        candidates: [] as { encoding: string; confidence: number }[],
+        candidates: [] as EncodingCandidate[],
         error: null as string | null,
       };
     }
 
     try {
       if (direction === "to_unicode") {
-        let activeProfile = selectedProfile;
-        let detectedProfile: string | null = selectedProfile;
-        let confidence: number | null = 1.0;
-        let candidates: { encoding: string; confidence: number }[] = [];
-
-        const inputBytes = encodeInputBytes(input, hexMode);
-        if (hexMode && !inputBytes) {
-          return {
-            output: "",
-            detectedProfile: null,
-            confidence: null,
-            candidates: [],
-            error: "Invalid hex byte sequence (expected even count of 0-9 / a-f nibbles).",
-          };
-        }
-
-        if (selectedProfile === "auto") {
-          const detection = tt.detect_encoding(inputBytes!);
-          if (detection && detection.encoding) {
-            activeProfile = detection.encoding as CodecProfile;
-            detectedProfile = detection.encoding;
-            confidence = detection.confidence;
-          } else {
-            activeProfile = "bamini-v1";
-            detectedProfile = "bamini-v1";
-            confidence = 0.5;
-          }
-          if (Array.isArray(detection?.candidates)) {
-            candidates = detection.candidates.slice(0, 4);
-          }
-        }
-
-        let res = "";
-        switch (activeProfile) {
-          case "bamini-v1":
-            res = tt.bamini_to_unicode(input, errorPolicy);
-            break;
-          case "tscii-1.7-v1":
-            res = tt.tscii_bytes_to_unicode(inputBytes!);
-            break;
-          case "tab-v1":
-            res = tt.tab_bytes_to_unicode(inputBytes!);
-            break;
-          case "tam-v1":
-            res = tt.tam_bytes_to_unicode(inputBytes!);
-            break;
-          case "anjal-v1":
-            res = tt.anjal_bytes_to_unicode(inputBytes!);
-            break;
-          case "vanavil-avvaiyar-cid-v1":
-            res = tt.vanavil_text_to_unicode(input, errorPolicy);
-            break;
-          case "lt-tm-cid-v1":
-            res = tt.lt_tm_text_to_unicode(input, errorPolicy);
-            break;
-          case "senthamil-cid-v1":
-            res = tt.senthamil_text_to_unicode(input, errorPolicy);
-            break;
-          case "shree-tam-cid-v1":
-            res = tt.shree_tam_text_to_unicode(input, errorPolicy);
-            break;
-          case "softview-amudham-cid-v1":
-            res = tt.softview_text_to_unicode(input, errorPolicy);
-            break;
-          case "tbo-tboomi-cid-v1":
-            res = tt.tbo_text_to_unicode(input, errorPolicy);
-            break;
-          case "bharathi-tamil-g1-v1":
-            res = tt.braille_to_unicode(input, errorPolicy);
-            break;
-          default:
-            res = tt.bamini_to_unicode(input, errorPolicy);
-        }
-        return { output: res, detectedProfile, confidence, candidates, error: null };
+        const decoded = decodeLegacyText(input, selectedProfile, hexMode, errorPolicy);
+        return { ...decoded, error: decoded.detectedProfile ? null : t.tools.batch.errors.undetected };
       } else {
         const activeProfile = selectedProfile === "auto" ? "bamini-v1" : selectedProfile;
         let res = "";
@@ -232,22 +230,22 @@ export function CodecConverter({ engineReady, initialProfile }: CodecConverterPr
             break;
           case "tscii-1.7-v1": {
             const bytes = tt.unicode_to_tscii_bytes(input);
-            res = hexMode ? bytesToHex(bytes) : latin1BytesToString(bytes);
+            res = hexMode ? bytesToHex(bytes) : bytesToAnsiText(bytes);
             break;
           }
           case "tab-v1": {
             const bytes = tt.unicode_to_tab_bytes(input);
-            res = hexMode ? bytesToHex(bytes) : latin1BytesToString(bytes);
+            res = hexMode ? bytesToHex(bytes) : bytesToAnsiText(bytes);
             break;
           }
           case "tam-v1": {
             const bytes = tt.unicode_to_tam_bytes(input);
-            res = hexMode ? bytesToHex(bytes) : latin1BytesToString(bytes);
+            res = hexMode ? bytesToHex(bytes) : bytesToAnsiText(bytes);
             break;
           }
           case "anjal-v1": {
             const bytes = tt.unicode_to_anjal_bytes(input);
-            res = hexMode ? bytesToHex(bytes) : latin1BytesToString(bytes);
+            res = hexMode ? bytesToHex(bytes) : bytesToAnsiText(bytes);
             break;
           }
           case "vanavil-avvaiyar-cid-v1":
@@ -285,7 +283,7 @@ export function CodecConverter({ engineReady, initialProfile }: CodecConverterPr
         error: err instanceof Error ? err.message : String(err),
       };
     }
-  }, [input, selectedProfile, direction, errorPolicy, hexMode, ready]);
+  }, [input, selectedProfile, direction, errorPolicy, hexMode, ready, t]);
 
   const effectiveProfile =
     selectedProfile === "auto"
@@ -434,13 +432,14 @@ export function CodecConverter({ engineReady, initialProfile }: CodecConverterPr
                   : selectedProfile === p.id;
               return (
                 <button
+                  aria-pressed={isActive}
                   key={p.id}
                   type="button"
                   onClick={() => setSelectedProfile(p.id)}
                   data-active={isActive}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors select-none border min-h-[36px] cursor-pointer ${
                     isActive
-                      ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
+                      ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
                       : "bg-[var(--bg-surface)] text-[var(--color-mai)] border-[var(--border-line)] hover:border-[var(--color-semman)]"
                   }`}
                 >
@@ -457,22 +456,24 @@ export function CodecConverter({ engineReady, initialProfile }: CodecConverterPr
                   {t.tools.codec.errorPolicyLabel}:
                 </span>
                 <button
+                  aria-pressed={errorPolicy === "preserve"}
                   type="button"
                   onClick={() => setErrorPolicy("preserve")}
                   className={`px-2 py-0.5 rounded text-xs cursor-pointer ${
                     errorPolicy === "preserve"
-                      ? "bg-[var(--color-semman)] text-[#faf7f2] font-semibold"
+                      ? "bg-[var(--color-semman-fill)] text-[#faf7f2] font-semibold"
                       : "text-[var(--color-muted)] hover:text-[var(--color-mai)]"
                   }`}
                 >
                   {t.tools.codec.policyPreserve}
                 </button>
                 <button
+                  aria-pressed={errorPolicy === "strict"}
                   type="button"
                   onClick={() => setErrorPolicy("strict")}
                   className={`px-2 py-0.5 rounded text-xs cursor-pointer ${
                     errorPolicy === "strict"
-                      ? "bg-[var(--color-semman)] text-[#faf7f2] font-semibold"
+                      ? "bg-[var(--color-semman-fill)] text-[#faf7f2] font-semibold"
                       : "text-[var(--color-muted)] hover:text-[var(--color-mai)]"
                   }`}
                 >
@@ -572,6 +573,7 @@ export function CodecConverter({ engineReady, initialProfile }: CodecConverterPr
             )}
           </div>
           <textarea
+            aria-label={t.tools.codec.inputPlaceholder}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={t.tools.codec.inputPlaceholder}
@@ -598,6 +600,7 @@ export function CodecConverter({ engineReady, initialProfile }: CodecConverterPr
             )}
           </div>
           <textarea
+            aria-label={t.tools.codec.outputPlaceholder}
             readOnly
             value={conversion.output}
             placeholder={t.tools.codec.outputPlaceholder}

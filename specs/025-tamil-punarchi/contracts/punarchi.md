@@ -104,6 +104,8 @@ Request:
 
 Response includes `{ "first": "கல்", "second": "அடி", "sutra": 205, "rule_id": "nannool_205_thanikkuril_otru", "transform": "thonral", "split_byte": 9, "split_unit": 2, ... }` alongside any other valid dual-pruned (phonotactically legal per `102–108` and forward-verified) rule-backed inversions.
 
+`split_byte` is a UTF-8 offset into the submitted `surface`, including decomposed (NFD) input, and never falls inside a written unit. `split_unit` counts written units and is the same for canonically equivalent input. Where fusion or alteration leaves no clean cut, the boundary precedes the fused or altered unit (`முக்கலம்` = `மூன்று + கலம்` at unit `1`).
+
 ## 2. Validation Order & Exact Error Messages
 
 Validate input object first, then required string fields, then optional `profile`, then optional `context`/`chapter`/`sutra`. One Rust validator owns every message across all bindings.

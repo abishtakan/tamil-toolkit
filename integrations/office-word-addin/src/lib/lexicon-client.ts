@@ -66,6 +66,9 @@ export interface UnifiedSearchResult {
 }
 
 export const DEFAULT_LEXICON_MANIFEST_URL =
+  "https://tamil-toolkit-playground.vercel.app/lexicon-packs/MANIFEST.json";
+// The earlier default sends no CORS header, so a saved copy of it is replaced.
+const RETIRED_MANIFEST_URL =
   "https://github.com/abishtakan/tamil-toolkit/releases/latest/download/MANIFEST.json";
 export const WORD_TLPACK_CACHE_NAME = "tamil-toolkit-tlpack-v2";
 
@@ -95,7 +98,7 @@ export function getSavedLexiconPrefs(): {
   let profile: LexiconMountProfile = "open-lite";
   try {
     const rawUrl = window.localStorage?.getItem(STORAGE_MANIFEST_KEY)?.trim();
-    if (rawUrl) {
+    if (rawUrl && rawUrl !== RETIRED_MANIFEST_URL) {
       const parsed = new URL(rawUrl);
       if (parsed.protocol === "https:" || parsed.protocol === "http:") {
         manifestUrl = parsed.toString();

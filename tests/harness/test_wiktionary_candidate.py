@@ -82,7 +82,13 @@ def test_candidate_idempotent_replay() -> None:
 
 def test_existing_main_workspace_remains_separate_and_untouched() -> None:
     """Separate namespace avoids mixing candidate IDs into data/curation/tamil-lexicon/."""
-    pilot_toml = (ROOT / "data/curation/tamil-lexicon/pilot-selection.toml").read_text(encoding="utf-8")
+    selection = ROOT / "data/curation/tamil-lexicon/pilot-selection.toml"
+    if not selection.is_file():
+        pytest.skip(
+            f"Missing {selection}; create it with `uv run --locked python tools/lexicon.py select-pilot "
+            "--selection data/curation/tamil-lexicon/pilot-selection.toml`"
+        )
+    pilot_toml = selection.read_text(encoding="utf-8")
     cand_toml = (CANDIDATE_DIR / "dataset.toml").read_text(encoding="utf-8")
     assert 'dataset_id = "wiktionary-en-tamil-candidate"' in cand_toml
     cand_ids = {r["entry_id"] for r in read_rows(CANDIDATE_DIR / "entries.csv", "entries")}
@@ -480,3 +486,13 @@ def test_canonical_parameter_isolates_small_pack_and_rejects_tamper(
         verify_reviewed_workspace(REVIEWED_DIR, canonical=bad_canon)
     with pytest.raises((ValueError, Exception)):
         verify_candidate_workspace(CANDIDATE_DIR, canonical=bad_canon)
+
+
+def test_main_workspace_check_skips_on_a_clean_checkout(tmp_path: Path, monkeypatch) -> None:
+    import sys
+
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    with pytest.raises(pytest.skip.Exception) as skipped:
+        test_existing_main_workspace_remains_separate_and_untouched()
+    assert "pilot-selection.toml" in str(skipped.value)
+    assert "tools/lexicon.py select-pilot" in str(skipped.value)

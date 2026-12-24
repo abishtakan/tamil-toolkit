@@ -37,7 +37,7 @@
 
 ## Phase 3: User Story 1 - Word-Level Syllabic Hyphenation (Priority: P1) 🎯 MVP
 
-**Goal**: Identify valid syllable break points in individual Tamil words, strictly bind Mei/Aytham codas to the preceding nucleus, and enforce configurable safe margins (`left_min = 2, right_min = 2` default).
+**Goal**: Identify valid syllable break points in individual Tamil words, strictly bind Mei/Aytham codas to the preceding nucleus, and enforce configurable safe margins (`left_min = 3, right_min = 3` default).
 
 **Independent Test**: Pass single Tamil words (`தமிழ்நாடு`, `பல்கலைக்கழகம்`, `துர்ப்பிரயோகம்`) to `hyphenate_word` and `hyphenation_points`; verify that segments never start with a Mei or Aytham and that `segments.join("") == original`.
 

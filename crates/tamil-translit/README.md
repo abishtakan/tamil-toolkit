@@ -2,7 +2,7 @@
 
 # tamil-translit
 
-**Lossless Tamil orthographic romanization (ISO 15919, Madras Lexicon, ITRANS, Harvard-Kyoto) and deterministic offline input (Tamil99, Anjal phonetic, Suratha Bamini, Phonetic v1).**
+**Bidirectional Tamil orthographic romanization (ISO 15919, Madras Lexicon, ITRANS, Harvard-Kyoto; lossless for ISO 15919 and ITRANS) and deterministic offline input (Tamil99, Anjal phonetic, Suratha Bamini, Phonetic v1).**
 
 [![crates.io version](https://img.shields.io/crates/v/tamil-translit?style=flat-square)](https://crates.io/crates/tamil-translit)
 [![crates.io downloads](https://img.shields.io/crates/d/tamil-translit?style=flat-square&label=downloads)](https://crates.io/crates/tamil-translit)
@@ -18,7 +18,7 @@
 
 | Area | Capabilities |
 | --- | --- |
-| **Scholarly Romanization** | Lossless bidirectional ISO 15919, Madras Lexicon, ITRANS, and Harvard-Kyoto transliteration (`transliterate`). |
+| **Scholarly Romanization** | Bidirectional ISO 15919, Madras Lexicon, ITRANS, and Harvard-Kyoto transliteration, lossless for ISO 15919 and ITRANS (`transliterate`). |
 | **Offline Input** | Deterministic Tamil99, Anjal phonetic, Suratha Bamini, and rule-based Phonetic/Tanglish v1 input (`transliterate`). |
 
 Release `0.4.0`. Public APIs follow semantic versioning. This package provides bounded APIs and does not
@@ -30,7 +30,7 @@ attempt complete Tamil linguistic coverage.
 cargo add tamil-translit@=0.4.0
 ```
 
-Or add the exact alpha dependency to `Cargo.toml`:
+Or add the exact dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]

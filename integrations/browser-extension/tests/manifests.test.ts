@@ -17,6 +17,8 @@ describe("Dual-browser MV3 manifests", () => {
     expect("sidebar_action" in m).toBe(false);
     expect(m.commands?.["toggle-live-typing"]?.suggested_key?.default).toBe("Alt+Shift+L");
     expect(m.content_security_policy?.extension_pages).toContain("'wasm-unsafe-eval'");
+    expect(m.web_accessible_resources).toHaveLength(1);
+    expect(m.web_accessible_resources[0]).toMatchObject({ resources: ["fonts/*.woff2"], use_dynamic_url: true });
   });
 
   it("Firefox manifest uses sidebar_action, non-persistent background scripts, and zero data collection", () => {
@@ -27,6 +29,7 @@ describe("Dual-browser MV3 manifests", () => {
     expect(m.permissions).not.toContain("offscreen");
     expect(m.sidebar_action?.default_panel).toBe("panel.html");
     expect(m.sidebar_action?.open_at_install).toBe(false);
+    expect("use_dynamic_url" in m.web_accessible_resources[0]).toBe(false);
     expect(m.background?.scripts).toEqual(["background.js"]);
     expect(m.browser_specific_settings?.gecko?.strict_min_version).toBe("140.0");
     expect(m.browser_specific_settings?.gecko?.data_collection_permissions?.required).toEqual(["none"]);

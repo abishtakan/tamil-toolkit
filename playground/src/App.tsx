@@ -1,5 +1,9 @@
 import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from "react";
 import { useLanguage } from "./lib/i18n";
+import * as Dialog from "@radix-ui/react-dialog";
+import { ErrorBoundary } from "./components/common/ErrorBoundary";
+import { UpdateBanner } from "./components/common/UpdateBanner";
+import { watchTamilText } from "./lib/tamil-lang";
 import { initializeEngine, isEngineReady } from "./lib/engine";
 import {
   TOOLS,
@@ -198,10 +202,26 @@ export function App() {
     }
   }, [isDark]);
 
-  useEffect(() => {
+  const [engineFailed, setEngineFailed] = useState(false);
+  const startEngine = useCallback(() => {
+    setEngineFailed(false);
     initializeEngine()
       .then(() => setEngineReady(true))
-      .catch((err) => console.error("Engine init error:", err));
+      .catch((err) => {
+        console.error("Engine init error:", err);
+        setEngineFailed(true);
+      });
+  }, []);
+  useEffect(startEngine, [startEngine]);
+
+  useEffect(() => watchTamilText(document.body), []);
+
+  // The drawer only exists below the desktop breakpoint.
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const close = () => desktop.matches && setMobileMenuOpen(false);
+    desktop.addEventListener("change", close);
+    return () => desktop.removeEventListener("change", close);
   }, []);
 
   // Sync browser back/forward navigation with /tools/<slug>/ and ?tool=...
@@ -486,7 +506,9 @@ export function App() {
       <div className="p-3 border-t border-[var(--border-line)] space-y-2.5 shrink-0 bg-[var(--bg-surface)]">
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2 text-xs text-[var(--color-muted)]">
-            {engineReady ? (
+            {engineFailed ? (
+              <span>{t.shell.engineFailed}</span>
+            ) : engineReady ? (
               <>
                 <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0" />
                 <span>{t.shell.engineReady}</span>
@@ -530,6 +552,7 @@ export function App() {
   );
 
   return (
+    <Dialog.Root open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--color-mai)] flex flex-col lg:flex-row">
       {/* Desktop Sticky Sidebar */}
       <aside className="hidden lg:flex lg:w-[264px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-[var(--border-line)] bg-[var(--bg-surface)] flex-col z-20">
@@ -539,14 +562,15 @@ export function App() {
       {/* Mobile & Tablet Top Header */}
       <header className="lg:hidden sticky top-0 z-30 h-14 border-b border-[var(--border-line)] bg-[var(--bg-surface)]/95 backdrop-blur-md px-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            aria-label={t.shell.openMenu}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[var(--color-mai)] hover:bg-[var(--bg-raised)] cursor-pointer shrink-0"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
+          <Dialog.Trigger asChild>
+            <button
+              type="button"
+              aria-label={t.shell.openMenu}
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[var(--color-mai)] hover:bg-[var(--bg-raised)] cursor-pointer shrink-0"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          </Dialog.Trigger>
           <button
             type="button"
             onClick={() => navigateToTool("home")}
@@ -555,7 +579,7 @@ export function App() {
             {activeTool === "home" ? (
               <BrandMark className="w-7 h-7 rounded-lg shrink-0 ring-1 ring-black/10 dark:ring-white/15" />
             ) : (
-              <div className="w-7 h-7 rounded-lg bg-[var(--color-semman)] text-[#faf7f2] flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-lg bg-[var(--color-semman-fill)] text-[#faf7f2] flex items-center justify-center shrink-0">
                 <ToolIcon icon={getToolMeta(activeTool).icon} className="w-3.5 h-3.5" />
               </div>
             )}
@@ -587,26 +611,30 @@ export function App() {
         </div>
       </header>
 
-      {/* Mobile Slide-Over Drawer */}
-      {mobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div
-            className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
-          <aside
-            aria-label="Mobile navigation"
-            className="relative w-[280px] max-w-[85vw] h-full bg-[var(--bg-surface)] border-r border-[var(--border-line)] shadow-xl z-10 flex flex-col"
-          >
-            {renderSidebarBody(mobileSearchRef)}
-          </aside>
-        </div>
-      )}
+      {/* Mobile Slide-Over Drawer: Radix traps focus, closes on Escape and restores focus */}
+      <Dialog.Portal>
+        <Dialog.Overlay className="lg:hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px]" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="lg:hidden fixed inset-y-0 left-0 z-50 w-[280px] max-w-[85vw] bg-[var(--bg-surface)] border-r border-[var(--border-line)] shadow-xl flex flex-col"
+        >
+          <Dialog.Title className="sr-only">{t.shell.openMenu}</Dialog.Title>
+          {renderSidebarBody(mobileSearchRef)}
+        </Dialog.Content>
+      </Dialog.Portal>
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-8 pb-24 lg:pb-12">
+          {engineFailed && (
+            <div role="alert" className="mb-4 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm flex flex-wrap items-center justify-between gap-3">
+              <span>{t.shell.engineFailed}</span>
+              <button type="button" onClick={startEngine} className="underline font-semibold cursor-pointer">
+                {t.shell.retry}
+              </button>
+            </div>
+          )}
+          <ErrorBoundary key={activeTool}>
           {activeTool === "home" && (
             <OverviewHub
               onSelectTool={navigateToTool}
@@ -648,7 +676,9 @@ export function App() {
             {activeTool === "codegen" && <CodeGenerator />}
             {activeTool === "batch" && <BatchProcessor />}
           </Suspense>
+          </ErrorBoundary>
         </main>
+        <UpdateBanner />
 
         {/* Quiet Footer */}
         <footer className="border-t border-[var(--border-line)] bg-[var(--bg-surface)]/50 py-4 mt-auto">
@@ -659,5 +689,6 @@ export function App() {
         </footer>
       </div>
     </div>
+    </Dialog.Root>
   );
 }

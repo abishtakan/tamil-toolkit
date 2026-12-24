@@ -1,6 +1,7 @@
 import { getBrowserApi } from "../../shared/browser-api.js";
 import type { UiStrings } from "../../shared/i18n.js";
-import type { LexiconMountProfile } from "../../shared/messages.js";
+import { escapeHtml } from "../../shared/html.js";
+import type { LexiconMountProfile, NoticeId } from "../../shared/messages.js";
 import {
   DEFAULT_LEXICON_MANIFEST_URL,
   getPreferences,
@@ -19,15 +20,7 @@ import { renderLexiconMeaningRights, renderLexiconSourceAttribution } from "../.
 export interface DictionaryTabContext {
   strings: () => UiStrings;
   getActiveTabId: () => Promise<number | undefined>;
-}
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+  notify?: (notice?: NoticeId) => void;
 }
 
 export function mountDictionaryTab(
@@ -461,9 +454,10 @@ export function mountDictionaryTab(
         const term = (btn as HTMLElement).dataset.term;
         if (!term) return;
         const tabId = await ctx.getActiveTabId();
-        await api.runtime
+        const res = await api.runtime
           .sendMessage({ type: "PANEL_INSERT_TAB_TEXT", tabId, text: term })
           .catch(() => undefined);
+        ctx.notify?.(res?.inserted ? undefined : (res?.reason ?? "unreachable"));
       });
     });
 

@@ -61,9 +61,33 @@ export interface OfficialHolidayItem {
   category?: string;
 }
 
+/** Why an action on the page did nothing. Each has a message in the UI string tables. */
+export type NoticeId =
+  | "no-editor"
+  | "text-changed"
+  | "rich-content"
+  | "other-tab"
+  | "unreachable"
+  | "wrong-encoding";
+
+export interface EditResult {
+  replaced: boolean;
+  reason?: NoticeId;
+}
+
+/** Port the open Inspect view holds to the page it shows; the page streams text only while it exists. */
+export const LIVE_INSPECT_PORT = "tt-live-inspect";
+
+export interface LiveInspectUpdate {
+  text: string;
+  source: InspectionSource;
+  editable: boolean;
+}
+
 export interface SelectionHandoffPayload {
   requestId: string;
   tabId: number;
+  frameId: number;
   action: "convert" | "inspect";
   text: string;
   editable: boolean;
@@ -74,6 +98,7 @@ export type RuntimeRequest =
   | { type: "ENGINE_TRANSLITERATE"; text: string; scheme: TypingLayout }
   | { type: "ENGINE_INSPECT"; text: string; source: InspectionSource; editable: boolean }
   | { type: "ENGINE_REPAIR"; text: string; stripJoiners?: false }
+  | { type: "ENGINE_REPAIR_SEGMENTS"; texts: string[] }
   | { type: "ENGINE_DETECT_AND_CONVERT"; text: string; encoding: LegacyEncoding }
   | { type: "ENGINE_SORT_LINES"; text: string; profile: SortProfile }
   | { type: "ENGINE_NUMERAL_WORDS"; amount: string; locale: NumeralLocale; currency?: SupportedCurrency }
@@ -84,9 +109,16 @@ export type RuntimeRequest =
   | { type: "SET_SITE_ALWAYS_ON"; originPattern: string; enabled: boolean }
   | { type: "SET_SITE_FONT_FIX"; tabId?: number; originPattern: string; enabled: boolean }
   | { type: "REVOKE_SITE_PERMISSIONS"; originPattern: string }
-  | { type: "PANEL_GET_TAB_CONTEXT_TEXT"; tabId?: number; mode: "auto" | "visible-page" }
-  | { type: "PANEL_REPLACE_TAB_TEXT"; tabId?: number; text: string; scope: "selection" | "active-editor" }
-  | { type: "PANEL_INSERT_TAB_TEXT"; tabId?: number; text: string }
+  | { type: "PANEL_GET_TAB_CONTEXT_TEXT"; tabId: number; mode: "auto" | "visible-page" }
+  | { type: "PANEL_REPLACE_TAB_TEXT"; tabId: number; frameId?: number; expected: string; text: string }
+  | {
+      type: "PANEL_REPAIR_TAB_TEXT";
+      tabId: number;
+      frameId?: number;
+      expected?: string;
+      scope: "selection" | "active-editor";
+    }
+  | { type: "PANEL_INSERT_TAB_TEXT"; tabId: number; text: string }
   | {
       type: "TAB_SET_LIVE_STATE";
       enabled: boolean;
@@ -96,9 +128,10 @@ export type RuntimeRequest =
       showConfirmToast?: boolean;
     }
   | { type: "TAB_GET_CONTEXT_TEXT"; mode: "auto" | "visible-page" }
-  | { type: "TAB_REPLACE_TEXT"; text: string; scope: "selection" | "active-editor" }
+  | { type: "TAB_REPLACE_TEXT"; expected: string; text: string }
+  | { type: "TAB_REPAIR_TEXT"; expected?: string; scope: "selection" | "active-editor" }
   | { type: "TAB_INSERT_TEXT"; text: string }
-  | { type: "LIVE_INSPECT_UPDATE"; text: string; source: InspectionSource; editable: boolean }
+  | { type: "TAB_SHOW_NOTICE"; text: string }
   | { type: "OFFSCREEN_COPY_TEXT"; text: string };
 
 export function commitModeForLayout(layout: TypingLayout): CommitMode {

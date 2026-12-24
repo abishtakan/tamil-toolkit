@@ -1,6 +1,7 @@
 //! Explicit legacy Tamil encoding conversion profiles and automatic codec detection.
 //! See the codec specifications for coverage, ambiguity, and non-reversibility.
-//! Supports automatic encoding detection (`detect_encoding`, `detect_encoding_cids`, `detect_and_decode`)
+//! Supports automatic encoding detection (`detect_encoding` and `detect_and_decode`, with `_cids`
+//! and `_text` variants)
 //! across 7 legacy encodings (Bamini, TSCII, TAB, TAM, Anjal, LT-TM, Vanavil) and native UTF-8.
 #![forbid(unsafe_code)]
 
@@ -93,36 +94,78 @@ pub fn detect_encoding_cids(codes: &[u16]) -> DetectionResult {
     detection::cids::detect_cid_encoding(codes)
 }
 
+/// Automatically detects the encoding of a string: Unicode Tamil, Bamini, legacy bytes
+/// read as Latin-1 (every scalar at most U+00FF), or CIDs stored one per scalar.
+pub fn detect_encoding_text(text: &str) -> DetectionResult {
+    detection::text::detect_text_encoding(text)
+}
+
+/// The detected profile name, or the reason there is none.
+fn detected_profile(result: &DetectionResult) -> Result<&str, String> {
+    match (result.status, result.encoding.as_deref()) {
+        (DetectionStatus::Detected, Some(encoding)) => Ok(encoding),
+        (DetectionStatus::Detected, None) => Err("missing detected encoding profile".into()),
+        (DetectionStatus::Uncertain, _) => Err(format!(
+            "uncertain encoding: {}",
+            result.reason.as_deref().unwrap_or("low confidence")
+        )),
+    }
+}
+
+fn decode_detected_bytes(encoding: &str, input: &[u8]) -> Result<String, String> {
+    match encoding {
+        "utf-8" => std::str::from_utf8(input)
+            .map(normalize_nfc)
+            .map_err(|e| format!("invalid UTF-8: {e}")),
+        "bamini-v1" => {
+            let text = std::str::from_utf8(input)
+                .map_err(|e| format!("invalid UTF-8/ASCII for Bamini: {e}"))?;
+            bamini_to_unicode(text, ErrorPolicy::Strict)
+        }
+        "tscii-1.7-v1" => tscii_bytes_to_unicode(input),
+        "tab-v1" => tab_bytes_to_unicode(input),
+        "tam-v1" => tam_bytes_to_unicode(input),
+        "anjal-v1" => anjal_bytes_to_unicode(input),
+        other => Err(format!(
+            "unsupported decoding for detected profile: {other}"
+        )),
+    }
+}
+
+fn decode_detected_cids(encoding: &str, codes: &[u16]) -> Result<String, String> {
+    match encoding {
+        "lt-tm-cid-v1" => lt_tm_codes_to_unicode(codes, ErrorPolicy::Strict),
+        "vanavil-avvaiyar-cid-v1" => vanavil_codes_to_unicode(codes, ErrorPolicy::Strict),
+        other => Err(format!(
+            "unsupported decoding for detected profile: {other}"
+        )),
+    }
+}
+
 /// Automatically detects the encoding and decodes to NFC Unicode.
 ///
 /// Returns `Ok(String)` when detected with high confidence.
 /// Returns `Err(String)` if detection status is uncertain.
 pub fn detect_and_decode(input: &[u8]) -> Result<String, String> {
-    let result = detect_encoding(input);
-    if result.status == DetectionStatus::Detected {
-        match result.encoding.as_deref() {
-            Some("utf-8") => std::str::from_utf8(input)
-                .map(normalize_nfc)
-                .map_err(|e| format!("invalid UTF-8: {e}")),
-            Some("bamini-v1") => {
-                let s = std::str::from_utf8(input)
-                    .map_err(|e| format!("invalid UTF-8/ASCII for Bamini: {e}"))?;
-                bamini_to_unicode(s, ErrorPolicy::Strict)
-            }
-            Some("tscii-1.7-v1") => tscii_bytes_to_unicode(input),
-            Some("tab-v1") => tab_bytes_to_unicode(input),
-            Some("tam-v1") => tam_bytes_to_unicode(input),
-            Some("anjal-v1") => anjal_bytes_to_unicode(input),
-            Some(other) => Err(format!(
-                "unsupported decoding for detected profile: {other}"
-            )),
-            None => Err("missing detected encoding profile".into()),
-        }
-    } else {
-        Err(format!(
-            "uncertain encoding: {}",
-            result.reason.as_deref().unwrap_or("low confidence")
-        ))
+    decode_detected_bytes(detected_profile(&detect_encoding(input))?, input)
+}
+
+/// [`detect_and_decode`] for 16-bit font CID code units (LT-TM and Vanavil Avvaiyar).
+pub fn detect_and_decode_cids(codes: &[u16]) -> Result<String, String> {
+    decode_detected_cids(detected_profile(&detect_encoding_cids(codes))?, codes)
+}
+
+/// [`detect_and_decode`] for a string; see [`detect_encoding_text`] for what it may hold.
+pub fn detect_and_decode_text(text: &str) -> Result<String, String> {
+    let result = detect_encoding_text(text);
+    let encoding = detected_profile(&result)?;
+    if encoding.contains("-cid-") {
+        let codes: Vec<u16> = text.encode_utf16().collect();
+        return decode_detected_cids(encoding, &codes);
+    }
+    match detection::text::byte_values(text) {
+        Some(bytes) => decode_detected_bytes(encoding, &bytes),
+        None => decode_detected_bytes(encoding, text.as_bytes()),
     }
 }
 
@@ -298,6 +341,21 @@ pub fn unicode_to_anjal_bytes(text: &str) -> Result<Vec<u8>, String> {
     )
 }
 
+/// The next Bamini key. Some keys end in a byte that can also begin the next syllable: `nts` is
+/// VAU, but in `ntsp` the `s` is LLA carrying the sign `p`. When the rest cannot be read without
+/// that last byte and can with it, the byte is left for the next key.
+fn bamini_match(input: &[u8]) -> Option<(usize, Terminal)> {
+    let key = |tail| longest_match(tail, tables::NODES, tables::MAX_KEY_BYTES);
+    let found = key(input)?;
+    let shorter = found.0 - 1;
+    if key(&input[found.0..]).is_none()
+        && key(&input[shorter..]).is_some_and(|(length, _)| length > 1)
+    {
+        return key(&input[..shorter]).or(Some(found));
+    }
+    Some(found)
+}
+
 /// Convert explicitly selected Bamini text. Allocates and normalizes output to NFC.
 /// Latin/English text shares the encoding's character codes and is not detected.
 pub fn bamini_to_unicode(text: &str, errors: ErrorPolicy) -> Result<String, String> {
@@ -305,7 +363,7 @@ pub fn bamini_to_unicode(text: &str, errors: ErrorPolicy) -> Result<String, Stri
     let mut output = String::with_capacity(text.len());
     while position < text.len() {
         let tail = &text[position..];
-        match longest_match(tail.as_bytes(), tables::NODES, tables::MAX_KEY_BYTES) {
+        match bamini_match(tail.as_bytes()) {
             Some((length, Terminal::Text(value))) => {
                 output.push_str(value);
                 position += length;
@@ -724,6 +782,11 @@ pub fn unicode_to_bamini(text: &str) -> Result<String, String> {
         _ => Err(ROUNDTRIP_ERROR.into()),
     }
 }
+
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 #[cfg(test)]
 mod tests {

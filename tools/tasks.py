@@ -46,7 +46,11 @@ _BUILD_ENV_KEYS = (
     "RUSTC_WRAPPER",
     "CARGO_BUILD_TARGET",
     "PYO3_PYTHON",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "CARGO_BUILD_RUSTC",
+    "CARGO_BUILD_RUSTFLAGS",
 )
+_BUILD_ENV_PREFIXES = ("CARGO_PROFILE_", "CARGO_TARGET_")
 _EXCLUDED_CRATE_DIRS = frozenset({"target", "tests", "benches", "examples", "__pycache__", ".git"})
 _EXCLUDED_PYTHON_DIRS = frozenset(
     {".venv", "__pycache__", "tests", ".pytest_cache", "target", "build", "dist", ".mypy_cache", ".ruff_cache", ".git"}
@@ -522,6 +526,13 @@ def _read_npm_tool_version(root: Path, package_name: str) -> str:
         return "unreadable"
 
 
+def _cargo_home_config_hashes() -> dict[str, str]:
+    """Digests of the user-level Cargo config. Contents can hold registry
+    credentials, so only the hash ever leaves this function."""
+    home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    return {name: _sha256_file(home / name) for name in ("config.toml", "config") if (home / name).is_file()}
+
+
 def collect_toolchain_fingerprint(root: Path) -> dict[str, object]:
     """Capture compiler, binding-tool, Python ABI, and build-flag state."""
     try:
@@ -543,7 +554,15 @@ def collect_toolchain_fingerprint(root: Path) -> dict[str, object]:
         "python_prefix": sys.prefix,
         "platform": sys.platform,
         "machine": platform.machine(),
-        "env": {key: os.environ.get(key) for key in _BUILD_ENV_KEYS},
+        "cargo_home_config": _cargo_home_config_hashes(),
+        "env": {
+            **{key: os.environ.get(key) for key in _BUILD_ENV_KEYS},
+            **{
+                key: value
+                for key, value in sorted(os.environ.items())
+                if key.startswith(_BUILD_ENV_PREFIXES) and key != "CARGO_TARGET_DIR"
+            },
+        },
     }
 
 
@@ -555,6 +574,8 @@ def _shared_workspace_files(root: Path) -> list[Path]:
         root / ".cargo/config.toml",
     ]
     files.extend(_iter_tree_files(root / "crates", exclude_dirs=_EXCLUDED_CRATE_DIRS))
+    # Some build.rs scripts read the canonical tables, not the crate-local copies.
+    files.extend((root / "lexicon").glob("*.toml"))
     return [path for path in files if path.is_file()]
 
 
@@ -714,6 +735,7 @@ def _compute_target_input_hash(
         "platform": toolchain["platform"],
         "machine": toolchain["machine"],
         "env": toolchain["env"],
+        "cargo_home_config": toolchain.get("cargo_home_config"),
     }
     if target == "python":
         package_dir = (root / "bindings/python/python/tamil_toolkit").resolve()
@@ -1480,7 +1502,8 @@ def parity_runners(profile=None):
             "--nocapture",
             extra_env=env,
         )
-        run(sys.executable, "-m", "pytest", "bindings/python/tests/test_golden.py", "-q", extra_env=env)
+        run(sys.executable, "-m", "pytest", "bindings/python/tests", "-q", "-rfEs",
+            extra_env=env)
         run("pnpm", "--filter", "tamil-toolkit", "test", extra_env=env)
 
 
@@ -1533,7 +1556,8 @@ def test_harness(*, workers: str | int | None = None):
     args = [sys.executable, "-m", "pytest", "tests/harness"]
     if worker_spec is not None:
         args.extend(["-n", worker_spec, "--dist=loadgroup"])
-    args.append("-q")
+    # Keep failures and errors in the summary and add every skip with its reason, so a skipped check is never invisible.
+    args.extend(["-q", "-rfEs"])
     run(*args)
 
 
@@ -1574,6 +1598,10 @@ def bootstrap():
     run("uv", "sync", "--locked")
     run("pnpm", "install", "--frozen-lockfile")
     run("rustup", "target", "add", "wasm32-unknown-unknown")
+    # The gitignored crate-local copies are validated by the native module, and the bindings embed them,
+    # so a fresh clone needs a plain module first, then the copies, then the real bindings.
+    run("maturin", "develop", "--manifest-path", "bindings/python/Cargo.toml", "--locked")
+    run(sys.executable, "tools/release_files.py")
     sync_bindings()
 
 
@@ -1594,6 +1622,8 @@ def doctor():
 
 
 def release_test(profile=None, *, force: bool = True):
+    if not shutil.which("dart"):
+        raise RuntimeError("release-test requires 'dart' on PATH for the Dart binding tests")
     spec = resolve_lexicon_profile(profile)
     with canonical_output_lease(
         ROOT,
@@ -1601,8 +1631,7 @@ def release_test(profile=None, *, force: bool = True):
         targets=("python", "wasm-node", "wasm-web", "dart", "parity", "release"),
     ):
         pre_stop(profile=spec.name, force_bindings=force)
-        if shutil.which("dart"):
-            test_dart(profile=spec.name, force=force)
+        test_dart(profile=spec.name, force=force)
         verify_canonical_lease(ROOT, expected_profile=spec.name)
         args = [sys.executable, "tools/release.py", "all"]
         if profile is not None:

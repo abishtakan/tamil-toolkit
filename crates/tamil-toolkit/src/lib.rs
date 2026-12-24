@@ -238,15 +238,15 @@ fn calendar_profile_info(input: &Value) -> Result<Value, String> {
                 "reference_station":{"id":profile.reference_station,"latitude_microdegrees":profile.latitude_microdegrees,"longitude_microdegrees":profile.longitude_microdegrees,"source":"India Meteorological Department station metadata"},
                 "day_boundary":"ujjain_mean_sunrise",
                 "epoch":{"kali_day":0,"gregorian_date":"-3101-01-23","astronomical_year":-3101,"weekday":"Friday","reference_station":"ujjain","time":"06:00:00 local mean time","gregorian_ordinal":profile.kali_epoch_ordinal},
-                "ahargana_fraction_rounding":{"daytime_end_nadi":profile.daytime_end_nadi,"rule":"omit a daytime new-year fraction; count a nighttime fraction as a full day"},
+                "ahargana_fraction_rounding":{"daytime_end_nadi":profile.daytime_end_nadi,"rule":"omit a daytime ingress fraction; count a nighttime fraction as a full day"},
                 "time_zones":[
                     {"id":"Asia/Kolkata","utc_offset_seconds":profile.timezone_utc_offset_seconds,"supported_from":"1947-01-01"},
                     {"id":"Asia/Colombo","utc_offset_seconds":profile.timezone_utc_offset_seconds,"supported_from":"2007-01-01"}
                 ],
-                "equations":["1962 ahargana rational equation","1962 annual Bhupadi true-Sun correction at 10-day nodes","source mean-sunrise sampling for solar ingress assignment","1962 248/3031/12372-day Candra-vakya true Moon"],
+                "equations":["1962 ahargana rational equation","1962 annual Bhupadi true-Sun correction at 10-day nodes","1962 day/night rule for solar ingress dates","1962 248/3031/12372-day Candra-vakya true Moon"],
                 "precision":{"vinadi_seconds":profile.vinadi_seconds,"time_rounding":"nearest vinadi, ties upward","transition_display":"nearest local minute"},
-                "solar_model":{"source_edition":"Vakyakarana with Laghuprakashika (1962)","source_sha256":"27b4f655dc3ce19727b58df08a8be120c39c3db896eeeb3182fe6ecab57b3eab","source_pages":"printed pp. 250-256, 267-269; scan PDF pp. 287-293, 304-306","ahargana_equation":"365y + y/4 + (5y - 1237)/576; y = elapsed Saka year + 3179","true_sun":"37 printed Bhupadi corrections, linearly interpolated at 10-day nodes","solar_year_range":{"start":1,"end":9999},"solar_date_range":{"start":calendar_gregorian_json(profile.solar_date_start),"end":calendar_gregorian_json(profile.solar_date_end)}},
-                "moon_model":{"source_edition":"Vakyakarana with Laghuprakashika (1962)","source_sha256":"27b4f655dc3ce19727b58df08a8be120c39c3db896eeeb3182fe6ecab57b3eab","source_pages":"printed pp. 253-254; scan PDF pp. 290-291","cyclic_periods_kali_days":[12372,3031,248],"coverage_start_kali_day":1600984,"within_day_motion":"printed daily motion scaled to mean-sunrise vinadi"},
+                "solar_model":{"source_edition":"Vakyakarana with Laghuprakashika (1962)","source_sha256":"27b4f655dc3ce19727b58df08a8be120c39c3db896eeeb3182fe6ecab57b3eab","source_pages":"printed pp. 250-257, 267-269; scan PDF pp. 287-294, 304-306","ahargana_equation":"365y + y/4 + (5y - 1237)/576; y = elapsed Saka year + 3179","true_sun":"37 printed Bhupadi corrections, linearly interpolated at 10-day nodes","solar_year_range":{"start":1,"end":9999},"solar_date_range":{"start":calendar_gregorian_json(profile.solar_date_start),"end":calendar_gregorian_json(profile.solar_date_end)}},
+                "moon_model":{"source_edition":"Vakyakarana with Laghuprakashika (1962)","source_sha256":"27b4f655dc3ce19727b58df08a8be120c39c3db896eeeb3182fe6ecab57b3eab","source_pages":"printed pp. 253-254; scan PDF pp. 290-291","cyclic_periods_kali_days":[12372,3031,248],"coverage_start_kali_day":1600984,"within_day_motion":"linear between true positions at consecutive mean sunrises"},
                 "local_sunrise":{"basis":"Ujjain mean sunrise at 06:00 local mean time","Asia/Kolkata":"06:26:52 at UTC+05:30","Asia/Colombo":"06:26:52 at UTC+05:30","local_horizon_sunrise":"unavailable","reason":"Bhujaantara interpolation parameter is not established by the source evidence"},
                 "limitations":["only the Ujjain reference station is supported","true local horizon sunrise and sunset are unavailable","Bhujaantara interpolation remains experimental and is not used","zone offsets are fixed at UTC+05:30 only within the declared v1 periods","five-limb upper coverage is additionally bounded by source equations and safe JSON integers"],
                 "sources":profile.sources
@@ -973,6 +973,45 @@ fn string(value: &Value) -> Result<&str, String> {
         .ok_or_else(|| "expected a string input".to_owned())
 }
 
+/// Read an option: null means absent, and any other wrong type is an error.
+fn option<'a, T>(
+    input: &'a Value,
+    name: &str,
+    expected: &str,
+    read: impl FnOnce(&'a Value) -> Option<T>,
+) -> Result<Option<T>, String> {
+    match input.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => read(value)
+            .map(Some)
+            .ok_or_else(|| format!("expected {expected} for '{name}'")),
+    }
+}
+
+fn collation_profile(input: &Value, name: &str) -> Result<collate::CollationProfile, String> {
+    match option(input, name, "a string", Value::as_str)? {
+        None => Ok(collate::CollationProfile::AgaraV1),
+        Some(profile) => Ok(profile.parse()?),
+    }
+}
+
+/// Omitted options keep the `tamil-hyphen` defaults, so no adapter restates them.
+fn hyphenation_config(input: &Value) -> Result<hyphen::HyphenationConfig, String> {
+    let margin = |name: &str, default: usize| {
+        // 32 bits, so that every platform accepts the same range.
+        let read = |value: &Value| u32::try_from(value.as_u64()?).ok();
+        option(input, name, "a 32-bit non-negative integer", read)
+            .map(|value| value.map_or(default, |letters| letters as usize))
+    };
+    let default = hyphen::HyphenationConfig::default();
+    Ok(hyphen::HyphenationConfig {
+        delimiter: option(input, "delimiter", "a string", Value::as_str)?
+            .map_or(default.delimiter, str::to_owned),
+        left_min: margin("left_min", default.left_min)?,
+        right_min: margin("right_min", default.right_min)?,
+    })
+}
+
 fn tokenizer_text(input: &Value) -> Result<&str, String> {
     let object = input.as_object().ok_or("expected tokenizer input object")?;
     string(object.get("text").unwrap_or(&Value::Null))
@@ -1442,57 +1481,6 @@ fn extract_byte_array(input: &Value, name: &str) -> Result<Vec<u8>, String> {
         .collect()
 }
 
-fn unified_detect_string(text: &str) -> codec::DetectionResult {
-    if text.is_empty() {
-        return codec::DetectionResult::uncertain("empty input", Vec::new());
-    }
-    let non_ws = text.chars().filter(|c| !c.is_whitespace()).count();
-    if non_ws < 4 {
-        return codec::DetectionResult::uncertain("insufficient input length", Vec::new());
-    }
-
-    let bytes_res = codec::detect_encoding(text.as_bytes());
-    let utf16_units: Vec<u16> = text.encode_utf16().collect();
-    let has_cid_units = utf16_units
-        .iter()
-        .any(|&c| c > 0x007F || (0xE000..=0xF8FF).contains(&c));
-
-    let cid_res = if has_cid_units {
-        codec::detect_encoding_cids(&utf16_units)
-    } else {
-        codec::DetectionResult::uncertain(
-            "no cid code units",
-            vec![
-                codec::EncodingCandidate {
-                    encoding: "lt-tm-cid-v1".into(),
-                    confidence: 0.0,
-                },
-                codec::EncodingCandidate {
-                    encoding: "vanavil-avvaiyar-cid-v1".into(),
-                    confidence: 0.0,
-                },
-            ],
-        )
-    };
-
-    let mut candidates = bytes_res.candidates;
-    for cid_cand in cid_res.candidates {
-        if !candidates.iter().any(|c| c.encoding == cid_cand.encoding) {
-            candidates.push(cid_cand);
-        }
-    }
-
-    let mut result = codec::DetectionResult::from_scored_candidates(candidates);
-    if result.status == codec::DetectionStatus::Uncertain {
-        if let Some(r) = bytes_res.reason {
-            if r != "low confidence" || result.reason.is_none() {
-                result.reason = Some(r);
-            }
-        }
-    }
-    result
-}
-
 /// Shared dispatcher used by every binding and the oracle CLI.
 pub fn execute(request: &Value) -> Result<Value, String> {
     let cleaned_request;
@@ -1605,11 +1593,7 @@ pub fn execute(request: &Value) -> Result<Value, String> {
         }
         "inspect_tamil_string" => Ok(json!(core::inspect_tamil_string(string(input)?))),
         "compare" => {
-            let profile = if let Some(p) = input.get("profile").and_then(Value::as_str) {
-                p.parse::<collate::CollationProfile>()?
-            } else {
-                collate::CollationProfile::AgaraV1
-            };
+            let profile = collation_profile(input, "profile")?;
             let order = collate::compare_with_profile(
                 string(&input["left"])?,
                 string(&input["right"])?,
@@ -1622,102 +1606,46 @@ pub fn execute(request: &Value) -> Result<Value, String> {
             }))
         }
         "sort_words" => {
-            let (words_val, profile) = if input.is_array() {
-                (input, collate::CollationProfile::AgaraV1)
-            } else if let Some(obj) = input.as_object() {
-                if !obj.contains_key("words") {
-                    return Err("expected an array of strings".into());
-                }
-                let p = if let Some(ps) = obj.get("profile").and_then(Value::as_str) {
-                    ps.parse::<collate::CollationProfile>()?
-                } else {
-                    collate::CollationProfile::AgaraV1
-                };
-                (obj.get("words").ok_or("expected an array of strings")?, p)
-            } else {
-                return Err("expected an array of strings".into());
-            };
-            let words = words_val
+            let words = if input.is_object() { &input["words"] } else { input }
                 .as_array()
                 .ok_or("expected an array of strings")?
                 .iter()
                 .map(|value| string(value).map(str::to_owned))
                 .collect::<Result<Vec<_>, _>>()?;
+            let profile = collation_profile(input, "profile")?;
             Ok(json!(collate::sort_words_with_profile(&words, profile)))
         }
         "sort_key" => {
-            let (text, profile) = if let Some(s) = input.as_str() {
-                (s, collate::CollationProfile::AgaraV1)
-            } else if let Some(obj) = input.as_object() {
-                let t = obj
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| "expected a string input".to_owned())?;
-                let p = if let Some(ps) = obj.get("profile").and_then(Value::as_str) {
-                    ps.parse::<collate::CollationProfile>()?
-                } else {
-                    collate::CollationProfile::AgaraV1
-                };
-                (t, p)
-            } else {
-                return Err("expected a string input".into());
-            };
+            let text = string(input).or_else(|_| string(&input["text"]))?;
+            let profile = collation_profile(input, "profile")?;
             Ok(json!(collate::sort_key_with_profile(text, profile)))
         }
         "search_key" => {
-            let (text, profile) = if let Some(s) = input.as_str() {
-                (s, collate::CollationProfile::AgaraV1)
-            } else if let Some(obj) = input.as_object() {
-                let t = obj
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| "expected a string input".to_owned())?;
-                let p = if let Some(ps) = obj.get("profile").and_then(Value::as_str) {
-                    ps.parse::<collate::CollationProfile>()?
-                } else {
-                    collate::CollationProfile::AgaraV1
-                };
-                (t, p)
-            } else {
-                return Err("expected a string input".into());
-            };
+            let text = string(input).or_else(|_| string(&input["text"]))?;
+            let profile = collation_profile(input, "profile")?;
             Ok(json!(collate::search_key_with_profile(text, profile)))
         }
         "folded_search_key" => {
-            let (text, fold_profile, collate_profile) = if let Some(s) = input.as_str() {
-                (
-                    s,
-                    norm::FoldingProfile::Comprehensive,
-                    collate::CollationProfile::AgaraV1,
-                )
-            } else if let Some(obj) = input.as_object() {
-                let t = obj
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .ok_or("expected 'text' string")?;
-                let fp = if let Some(fps) = obj
-                    .get("fold_profile")
-                    .or_else(|| obj.get("profile"))
-                    .and_then(Value::as_str)
-                {
-                    norm::FoldingProfile::parse(fps)
-                        .ok_or_else(|| format!("unknown folding profile: {fps}"))?
-                } else {
-                    norm::FoldingProfile::Comprehensive
-                };
-                let cp = if let Some(cps) = obj.get("collate_profile").and_then(Value::as_str) {
-                    cps.parse::<collate::CollationProfile>()?
-                } else {
-                    collate::CollationProfile::AgaraV1
-                };
-                (t, fp, cp)
+            let text = if let Some(text) = input.as_str() {
+                text
+            } else if input.is_object() {
+                input["text"].as_str().ok_or("expected 'text' string")?
             } else {
                 return Err("expected a string or object input".into());
+            };
+            let fold_profile = match option(input, "fold_profile", "a string", Value::as_str)? {
+                None => option(input, "profile", "a string", Value::as_str)?,
+                name => name,
+            };
+            let fold_profile = match fold_profile {
+                None => norm::FoldingProfile::Comprehensive,
+                Some(name) => norm::FoldingProfile::parse(name)
+                    .ok_or_else(|| format!("unknown folding profile: {name}"))?,
             };
             Ok(json!(collate::folded_search_key_with_profile(
                 text,
                 fold_profile,
-                collate_profile
+                collation_profile(input, "collate_profile")?,
             )))
         }
         "to_words" => {
@@ -2138,7 +2066,7 @@ pub fn execute(request: &Value) -> Result<Value, String> {
                 codec::detect_encoding_cids(&codes)
             } else if input.get("text").is_some() {
                 let text = string(&input["text"])?;
-                unified_detect_string(text)
+                codec::detect_encoding_text(text)
             } else {
                 return Err("detect_encoding requires 'bytes', 'codes', or 'text'".into());
             };
@@ -2148,47 +2076,14 @@ pub fn execute(request: &Value) -> Result<Value, String> {
             if input.get("bytes").is_some() {
                 let bytes = extract_byte_array(input, "detect_and_decode")?;
                 codec::detect_and_decode(&bytes).map(|text| json!(text))
+            } else if input.get("codes").is_some() {
+                let codes = cid_codes(input, "detect_and_decode")?;
+                codec::detect_and_decode_cids(&codes).map(|text| json!(text))
             } else if input.get("text").is_some() {
                 let text = string(&input["text"])?;
-                let res = unified_detect_string(text);
-                if res.status == codec::DetectionStatus::Detected {
-                    match res.encoding.as_deref() {
-                        Some("utf-8") => Ok(json!(norm::normalize_nfc(text))),
-                        Some("bamini-v1") => {
-                            codec::bamini_to_unicode(text, codec::ErrorPolicy::Strict)
-                                .map(|t| json!(t))
-                        }
-                        Some("tscii-1.7-v1") => {
-                            codec::tscii_bytes_to_unicode(text.as_bytes()).map(|t| json!(t))
-                        }
-                        Some("tab-v1") => {
-                            codec::tab_bytes_to_unicode(text.as_bytes()).map(|t| json!(t))
-                        }
-                        Some("tam-v1") => {
-                            codec::tam_bytes_to_unicode(text.as_bytes()).map(|t| json!(t))
-                        }
-                        Some("anjal-v1") => {
-                            codec::anjal_bytes_to_unicode(text.as_bytes()).map(|t| json!(t))
-                        }
-                        Some("lt-tm-cid-v1") => {
-                            codec::lt_tm_text_to_unicode(text, codec::ErrorPolicy::Strict)
-                                .map(|t| json!(t))
-                        }
-                        Some("vanavil-avvaiyar-cid-v1") => {
-                            codec::vanavil_text_to_unicode(text, codec::ErrorPolicy::Strict)
-                                .map(|t| json!(t))
-                        }
-                        Some(other) => Err(format!("unsupported decoding profile: {other}")),
-                        None => Err("missing detected encoding profile".into()),
-                    }
-                } else {
-                    Err(format!(
-                        "uncertain encoding: {}",
-                        res.reason.as_deref().unwrap_or("low confidence")
-                    ))
-                }
+                codec::detect_and_decode_text(text).map(|text| json!(text))
             } else {
-                Err("detect_and_decode requires 'bytes' or 'text'".into())
+                Err("detect_and_decode requires 'bytes', 'codes', or 'text'".into())
             }
         }
         "format_fraction" | "fraction_to_words" | "fraction_symbol" => {
@@ -2233,66 +2128,41 @@ pub fn execute(request: &Value) -> Result<Value, String> {
             let word = string(input)
                 .or_else(|_| string(&input["text"]))
                 .or_else(|_| string(&input["word"]))?;
-            let delimiter = input.get("delimiter").and_then(Value::as_str).unwrap_or("\u{00AD}");
-            let left_min = input.get("left_min").and_then(Value::as_u64).unwrap_or(2) as usize;
-            let right_min = input.get("right_min").and_then(Value::as_u64).unwrap_or(2) as usize;
-            let cfg = hyphen::HyphenationConfig {
-                delimiter: delimiter.to_string(),
-                left_min,
-                right_min,
-            };
-            let res = hyphen::hyphenate_word(word, Some(&cfg))?;
+            let res = hyphen::hyphenate_word(word, Some(&hyphenation_config(input)?))?;
             serde_json::to_value(&res).map_err(|e| e.to_string())
         }
         "hyphenation_points" => {
             let word = string(input)
                 .or_else(|_| string(&input["text"]))
                 .or_else(|_| string(&input["word"]))?;
-            let left_min = input.get("left_min").and_then(Value::as_u64).unwrap_or(2) as usize;
-            let right_min = input.get("right_min").and_then(Value::as_u64).unwrap_or(2) as usize;
-            let cfg = hyphen::HyphenationConfig {
-                delimiter: "\u{00AD}".to_string(),
-                left_min,
-                right_min,
-            };
-            let pts = hyphen::hyphenation_points(word, Some(&cfg))?;
+            let pts = hyphen::hyphenation_points(word, Some(&hyphenation_config(input)?))?;
             serde_json::to_value(&pts).map_err(|e| e.to_string())
         }
         "hyphenate_text" => {
             let text = string(input).or_else(|_| string(&input["text"]))?;
-            let delimiter = input.get("delimiter").and_then(Value::as_str).unwrap_or("\u{00AD}");
-            let left_min = input.get("left_min").and_then(Value::as_u64).unwrap_or(2) as usize;
-            let right_min = input.get("right_min").and_then(Value::as_u64).unwrap_or(2) as usize;
-            let cfg = hyphen::HyphenationConfig {
-                delimiter: delimiter.to_string(),
-                left_min,
-                right_min,
-            };
-            hyphen::hyphenate_text(text, Some(&cfg)).map(|t| json!(t))
+            hyphen::hyphenate_text(text, Some(&hyphenation_config(input)?)).map(|t| json!(t))
         }
         "wrap_text" => {
             let text = string(&input["text"])?;
-            let max_width = input.get("max_width").and_then(Value::as_u64).ok_or("wrap_text requires 'max_width'")? as usize;
-            let delimiter = input.get("delimiter").and_then(Value::as_str).unwrap_or("-");
-            let left_min = input.get("left_min").and_then(Value::as_u64).unwrap_or(2) as usize;
-            let right_min = input.get("right_min").and_then(Value::as_u64).unwrap_or(2) as usize;
-            let cfg = hyphen::HyphenationConfig {
-                delimiter: delimiter.to_string(),
-                left_min,
-                right_min,
-            };
+            let max_width = input
+                .get("max_width")
+                .and_then(Value::as_u64)
+                .ok_or("wrap_text requires 'max_width'")?;
+            let mut cfg = hyphenation_config(input)?;
+            if input["delimiter"].is_null() {
+                // Wrapped lines are final, so their breaks show a visible hyphen.
+                cfg.delimiter = "-".to_owned();
+            }
+            let max_width = usize::try_from(max_width).unwrap_or(usize::MAX);
             let res = hyphen::wrap_text(text, max_width, Some(&cfg))?;
             serde_json::to_value(&res).map_err(|e| e.to_string())
         }
         "process_docx" => {
             let input_path = string(&input["input_path"])?;
             let output_path = string(&input["output_path"])?;
-            let left_min = input.get("left_min").and_then(Value::as_u64).unwrap_or(2) as usize;
-            let right_min = input.get("right_min").and_then(Value::as_u64).unwrap_or(2) as usize;
             let cfg = hyphen::HyphenationConfig {
-                delimiter: "\u{00AD}".to_string(),
-                left_min,
-                right_min,
+                delimiter: hyphen::HyphenationConfig::default().delimiter,
+                ..hyphenation_config(input)?
             };
             let stats = hyphen::docx::process_docx_file(input_path, output_path, Some(&cfg))
                 .map_err(|e| e.to_string())?;
@@ -2552,6 +2422,16 @@ pub fn execute_json(request: &str) -> Result<String, String> {
     let request = serde_json::from_str(request).map_err(|e| e.to_string())?;
     execute(&request).map(|result| result.to_string())
 }
+
+/// Runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
+/// Runs the Rust examples of the repository README as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+struct RepositoryReadmeDoctests;
 
 #[cfg(test)]
 mod tests {

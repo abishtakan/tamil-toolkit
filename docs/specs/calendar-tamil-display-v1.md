@@ -51,7 +51,10 @@ boundary. It translates the returned limb names and includes the source
 metadata for each selected label. This operation therefore requires both the
 profile's solar-date and panchangam-day coverage: Thirukanitham's declared
 2024–2027 range, or Vākyakaraṇa's declared civil-day and lunar-source range for
-the selected zone. It also reports the profile's day-boundary and position
+the selected zone. Each reported limb transition carries the same `day_offset`
+and `minute_of_day` pair as `panchangam_day` for both profiles. A transition in
+the last half minute of the day rounds to `day_offset` 1, `minute_of_day` 0;
+without the offset that label would read as the start of the report date. It also reports the profile's day-boundary and position
 basis so the shared labels do not imply that the profiles calculate equal
 astronomical instants. The date weekday follows the Gregorian civil date; the
 `vara` field is the profile's panchangam-day value. This operation does not
@@ -62,11 +65,18 @@ Academy's educational panchangam page, with its spellings and known table
 irregularities preserved in `lexicon/calendar-tamil-display.toml`. The page's
 reuse terms were not located; no license or permission is asserted. Unicode
 CLDR 49's Tamil Gregorian wide weekday names provide an independent weekday
-witness and are covered by Unicode's data terms. Tamil weekday names in the
-Latin-script formatting style use the specific transliterations in Vidya
-Mohan and Rajiv Ranjan's *Basic Tamil* (2024), chapter 6.1; that text labels
-them CC BY-NC 4.0, so the noncommercial condition and attribution remain
-applicable. The cycle labels
+witness and are covered by Unicode's data terms. The romanized weekday names
+are derived from those same seven CLDR names, so both scripts show the same
+word: each is the `phonetic-v1` `to_latin` output of `translit-v0.1.md`,
+lower-cased with an initial capital. `phonetic-v1` is the documented scheme
+nearest to the profiles' romanized month names. Like them it writes initial
+ச as `ch`, த as `th`, ழ as `zh`, ங as `ng` and initial ஆ as `aa`, and no other
+documented scheme with a `to_latin` direction shares all five. The scheme uses
+capitals to mark ண, ற and ள; month names do not mark them, so the case is folded.
+The result is Njaayiru, Thingkal, Chevvaay, Puthan, Viyaazhan, Velli and Chani.
+**Correction:** through 0.4.0 these labels were the transliterations printed in
+*Basic Tamil* (2024), chapter 6.1, whose CC BY-NC 4.0 terms do not fit an
+Apache-2.0 package. No entry from that text remains in the table. The cycle labels
 are the numbered Tamil names on the Tamil Virtual Academy page; their index
 order is cross-checked against the source-pinned CICT cycle table. The existing
 1889 Romanized cycle labels remain unchanged and continue to identify their
@@ -79,7 +89,7 @@ source-model Chithirai 1, not a Thiruvalluvar-era year. Romanized month and
 limb names are the selected calendar profile's existing output values; the
 display layer exposes them unchanged and claims no new transliteration
 standard. The returned metadata labels this policy separately from the
-source-backed Tamil spellings and weekday transliterations.
+source-backed Tamil spellings and the derived weekday romanizations.
 
 ## Validation and planned vectors
 

@@ -818,10 +818,9 @@ const SECOND_WORDS: &[&str] = &[
 fn verify_split_invariants(surface: &str, poetic: bool) {
     let cands = punarchi_split_candidates(surface, PunarchiProfile::NannoolV1, poetic)
         .expect("bounded surface must not error");
-    let surface_nfc = normalize_nfc(surface);
-    let units: Vec<&str> = Letters::new(&surface_nfc).collect();
+    let units: Vec<&str> = Letters::new(surface).collect();
 
-    // Collect valid internal `(byte_offset, unit_idx)` boundaries.
+    // Collect valid internal `(byte_offset, unit_idx)` boundaries of the submitted string (FR-007).
     let mut valid_boundaries: HashSet<(usize, usize)> = HashSet::new();
     let mut byte_pos = 0_usize;
     for (idx, u) in units.iter().enumerate() {
@@ -838,25 +837,25 @@ fn verify_split_invariants(surface: &str, poetic: bool) {
             "split boundary ({}, {}) not aligned to Letters unit boundary in {:?}",
             cand.split_byte,
             cand.split_unit,
-            surface_nfc
+            surface
         );
         assert!(
             is_valid_mozhi_eetru(&cand.first) || cand.first.ends_with("ந்"),
             "invalid mozhi-eetru first={:?} in {:?}",
             cand.first,
-            surface_nfc
+            surface
         );
         assert!(
             is_valid_mozhi_muthal(&cand.second, Some(&cand.first)),
             "invalid mozhi-muthal second={:?} in {:?}",
             cand.second,
-            surface_nfc
+            surface
         );
         assert!(
             seen.insert((cand.first.clone(), cand.second.clone(), cand.sutra)),
             "duplicate candidate {:?} in {:?}",
             cand,
-            surface_nfc
+            surface
         );
     }
 
@@ -967,9 +966,16 @@ proptest! {
         .unwrap();
         prop_assert_eq!(&joined, &joined_nfd);
 
+        let surface_nfd = normalize_nfd(&joined.surface);
         verify_split_invariants(&joined.surface, false);
+        verify_split_invariants(&surface_nfd, false);
         let cands_nfc = punarchi_split_candidates(&joined.surface, PunarchiProfile::NannoolV1, false).unwrap();
-        let cands_nfd = punarchi_split_candidates(&normalize_nfd(&joined.surface), PunarchiProfile::NannoolV1, false).unwrap();
+        let mut cands_nfd = punarchi_split_candidates(&surface_nfd, PunarchiProfile::NannoolV1, false).unwrap();
+        // Only the byte offset depends on the submitted form.
+        prop_assert_eq!(cands_nfc.len(), cands_nfd.len());
+        for (nfd, nfc) in cands_nfd.iter_mut().zip(&cands_nfc) {
+            nfd.split_byte = nfc.split_byte;
+        }
         prop_assert_eq!(&cands_nfc, &cands_nfd);
 
         // Round-trip recall for every generated surface.

@@ -328,6 +328,7 @@ export function CodeGenerator() {
       <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-line)]">
         {(["typescript", "python", "rust", "dart"] as LangKey[]).map((lang) => (
           <button
+            aria-pressed={activeLang === lang}
             key={lang}
             type="button"
             onClick={() => setActiveLang(lang)}
@@ -369,12 +370,13 @@ export function CodeGenerator() {
           <div className="flex items-center gap-1.5 flex-wrap">
             {categories.map((cat) => (
               <button
+                aria-pressed={activeCategory === cat.id}
                 key={cat.id}
                 type="button"
                 onClick={() => setActiveCategory(cat.id)}
                 className={`px-3 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                   activeCategory === cat.id
-                    ? "bg-[var(--color-semman)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
+                    ? "bg-[var(--color-semman-fill)] text-[#faf7f2] border-[var(--color-semman)] font-semibold"
                     : "bg-[var(--bg-canvas)] border-[var(--border-line)] text-[var(--color-mai)] hover:border-[var(--color-semman)]"
                 }`}
               >

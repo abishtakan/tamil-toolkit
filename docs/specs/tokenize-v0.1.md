@@ -68,6 +68,8 @@ The planned suite contains 54 vectors. The standalone Rust tests reproduce all s
 
 On the Windows development host with the optimized test profile, the 143,360-byte mixed-script sample took about 7 ms for words and 6 ms for sentences. The 102,400-byte punctuation-heavy sample took about 7 ms for each. These observations cover the bundled examples and do not establish a time bound for arbitrary Unicode input.
 
+Sentence work also stays proportional to length when a period is followed by a long run of spaces or closing marks. The segmentation crate rescans such runs, so it is given one scalar per run. A property test compares the resulting boundaries with the crate's own.
+
 ### Preactivation parity
 
 Review all inputs and expected results in the [readable fixture view](../../specs/024-tamil-tokenize/fixture-review.md).

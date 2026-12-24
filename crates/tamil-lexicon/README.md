@@ -31,7 +31,7 @@ attempt complete Tamil linguistic coverage.
 cargo add tamil-lexicon@=0.4.0
 ```
 
-Or add the exact alpha dependency to `Cargo.toml`:
+Or add the exact dependency to `Cargo.toml`:
 
 ```toml
 [dependencies]
@@ -40,12 +40,11 @@ tamil-lexicon = "=0.4.0"
 
 ## Example
 
-```rust
+```rust,no_run
 use tamil_lexicon::{LexiconProfile, LexiconSearchOptions, LexiconStore, PackRegistry};
 
 fn main() -> Result<(), String> {
-    let mut registry = PackRegistry::new();
-    registry.load_auto(LexiconProfile::Open)?;
+    let (_pack_dir, registry) = PackRegistry::open_default(LexiconProfile::Open)?;
     let hits = registry.search_english("gratitude", &LexiconSearchOptions::default())?;
     println!("{} matches", hits.hits.len());
     Ok(())

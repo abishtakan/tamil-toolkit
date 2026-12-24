@@ -28,11 +28,17 @@ publication evidence.
 
 ## Keeping work fast
 
-Ordinary GitHub pushes and pull requests run the small Ubuntu Rust/Unicode,
-release-policy, and workflow-lint gate. A newer run cancels an obsolete CI run.
-Full harness and Python/WASM/Dart parity checks run locally.
+Every GitHub push and pull request runs the Rust, Unicode, release-policy and
+workflow-lint gate, the oldest supported Rust, the harness, Python/WASM/Dart
+parity, the Playground, the browser extension and the Word add-in on Ubuntu.
+A newer run cancels an obsolete CI run.
 The expensive cross-platform archive matrix is an explicit release dispatch.
-A passing small CI run does not replace local parity evidence.
+A passing CI run does not replace the local gate.
+
+A fresh clone needs `just bootstrap` once before the gate: it creates the
+gitignored release copies, licence notices, and bindings. Harness tests that need
+a local input no fresh clone has (the Wiktionary bulk entries, the private
+curation workspace) skip, and the gate prints each reason.
 
 Daily `just agent-post-edit`, `just test-parity`, and
 `just agent-pre-stop-gate` select one lexicon profile (currently `core` when

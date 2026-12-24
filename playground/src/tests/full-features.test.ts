@@ -7,8 +7,8 @@ import {
   formatTamilDate,
   getThiruvalluvarYearInfo,
   hexToBytes,
-  latin1BytesToString,
-  stringToLatin1Bytes,
+  bytesToAnsiText,
+  ansiTextToBytes,
 } from "../lib/engine";
 
 describe("Full Playground Feature Parity", () => {
@@ -208,8 +208,8 @@ describe("Full Playground Feature Parity", () => {
     expect(parsedHex).not.toBeNull();
     expect(tt.tscii_bytes_to_unicode(parsedHex!)).toBe(original);
 
-    const latin1 = latin1BytesToString(tsciiBytes);
-    const roundTrippedBytes = stringToLatin1Bytes(latin1);
+    const latin1 = bytesToAnsiText(tsciiBytes);
+    const roundTrippedBytes = ansiTextToBytes(latin1)!;
     expect(tt.tscii_bytes_to_unicode(roundTrippedBytes)).toBe(original);
 
     expect(tt.bamini_to_unicode("jkpo;", "strict")).toBe("தமிழ்");

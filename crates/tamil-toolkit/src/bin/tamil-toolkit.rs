@@ -2,8 +2,29 @@
 
 use std::env;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::exit;
+
+/// Shadows the std macro, which panics once the reader closes the pipe (`... | head`).
+macro_rules! println {
+    ($($arg:tt)*) => { crate::print_line(format_args!($($arg)*)) };
+}
+
+fn print_line(line: std::fmt::Arguments<'_>) {
+    let mut stdout = std::io::stdout().lock();
+    if let Err(err) = writeln!(stdout, "{line}") {
+        if err.kind() == std::io::ErrorKind::BrokenPipe {
+            exit(0);
+        }
+        fail(format_args!("Failed to write output: {err}"));
+    }
+}
+
+fn fail(message: impl std::fmt::Display) -> ! {
+    eprintln!("Error: {message}");
+    exit(1);
+}
 
 #[path = "tamil-toolkit/morph.rs"]
 mod morph;
@@ -37,6 +58,80 @@ COMMANDS:
 Run 'tamil-toolkit <COMMAND> --help' for command-specific options.
 "#
     );
+}
+
+/// Positionals and `--name value` options. Unknown options, missing values, and
+/// extra positionals are errors; `--` allows a positional that begins with a dash.
+struct ParsedArgs<'a> {
+    positionals: Vec<&'a str>,
+    options: Vec<(&'static str, &'a str)>,
+}
+
+impl<'a> ParsedArgs<'a> {
+    fn parse(
+        args: &'a [String],
+        options: &[(&str, &'static str)],
+        max_positionals: usize,
+        usage: fn(),
+    ) -> Self {
+        let mut parsed = Self {
+            positionals: Vec::new(),
+            options: Vec::new(),
+        };
+        let mut positional_only = false;
+        let mut args = args.iter().map(String::as_str);
+        while let Some(arg) = args.next() {
+            if positional_only || !arg.starts_with('-') {
+                if parsed.positionals.len() == max_positionals {
+                    fail(format_args!("Unexpected extra argument '{arg}'."));
+                }
+                parsed.positionals.push(arg);
+            } else if arg == "--" {
+                positional_only = true;
+            } else if matches!(arg, "-h" | "--help") {
+                usage();
+                exit(0);
+            } else if let Some((_, name)) = options
+                .iter()
+                .find(|(short, long)| arg == *short || arg == *long)
+            {
+                let Some(value) = args.next() else {
+                    fail(format_args!("Missing value for {arg}."));
+                };
+                parsed.options.push((name, value));
+            } else {
+                fail(format_args!("Unknown option '{arg}'."));
+            }
+        }
+        parsed
+    }
+
+    fn positional(&self, index: usize, name: &str) -> &'a str {
+        match self.positionals.get(index) {
+            Some(value) => value,
+            None => fail(format_args!("Missing {name} argument.")),
+        }
+    }
+
+    fn option(&self, name: &str) -> Option<&'a str> {
+        self.options
+            .iter()
+            .rev()
+            .find(|(option, _)| *option == name)
+            .map(|(_, value)| *value)
+    }
+
+    fn count(&self, name: &str) -> Option<usize> {
+        self.option(name).map(|value| parse_count(name, value))
+    }
+}
+
+fn parse_count<T: std::str::FromStr>(name: &str, value: &str) -> T {
+    value.parse().unwrap_or_else(|_| {
+        fail(format_args!(
+            "{name} requires a non-negative integer, got '{value}'."
+        ))
+    })
 }
 
 // ==========================================
@@ -81,65 +176,27 @@ fn handle_hyphen(args: &[String]) {
     }
 }
 
-fn handle_hyphen_word(args: &[String]) {
-    let mut word: Option<String> = None;
-    let mut delimiter = "\u{00AD}".to_string();
-    let mut left_min = 3usize;
-    let mut right_min = 3usize;
+const HYPHEN_OPTIONS: &[(&str, &str)] = &[
+    ("-d", "--delimiter"),
+    ("-l", "--left-min"),
+    ("-r", "--right-min"),
+];
 
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "-d" | "--delimiter" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --delimiter requires a string argument.");
-                    exit(1);
-                }
-                delimiter = args[i + 1].clone();
-                i += 2;
-            }
-            "-l" | "--left-min" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --left-min requires an integer.");
-                    exit(1);
-                }
-                left_min = args[i + 1].parse().unwrap_or(3);
-                i += 2;
-            }
-            "-r" | "--right-min" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --right-min requires an integer.");
-                    exit(1);
-                }
-                right_min = args[i + 1].parse().unwrap_or(3);
-                i += 2;
-            }
-            arg if !arg.starts_with('-') && word.is_none() => {
-                word = Some(arg.to_string());
-                i += 1;
-            }
-            _ => {
-                i += 1;
-            }
-        }
+fn hyphenation_config(args: &ParsedArgs) -> HyphenationConfig {
+    let defaults = HyphenationConfig::default();
+    HyphenationConfig {
+        delimiter: args
+            .option("--delimiter")
+            .map_or(defaults.delimiter, str::to_owned),
+        left_min: args.count("--left-min").unwrap_or(defaults.left_min),
+        right_min: args.count("--right-min").unwrap_or(defaults.right_min),
     }
+}
 
-    let input_word = match word {
-        Some(w) => w,
-        None => {
-            eprintln!("Error: Missing required word argument.");
-            eprintln!("Usage: tamil-toolkit hyphen word <WORD> [-l N] [-r N] [-d DELIM]");
-            exit(1);
-        }
-    };
-
-    let cfg = HyphenationConfig {
-        delimiter,
-        left_min,
-        right_min,
-    };
-
-    match tamil_hyphen::hyphenate_word(&input_word, Some(&cfg)) {
+fn handle_hyphen_word(args: &[String]) {
+    let args = ParsedArgs::parse(args, HYPHEN_OPTIONS, 1, print_hyphen_usage);
+    let config = hyphenation_config(&args);
+    match tamil_hyphen::hyphenate_word(args.positional(0, "word"), Some(&config)) {
         Ok(res) => println!("{}", res.hyphenated),
         Err(e) => {
             eprintln!("Error hyphenating word: {e}");
@@ -149,64 +206,9 @@ fn handle_hyphen_word(args: &[String]) {
 }
 
 fn handle_hyphen_text(args: &[String]) {
-    let mut text: Option<String> = None;
-    let mut delimiter = "\u{00AD}".to_string();
-    let mut left_min = 3usize;
-    let mut right_min = 3usize;
-
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "-d" | "--delimiter" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --delimiter requires an argument.");
-                    exit(1);
-                }
-                delimiter = args[i + 1].clone();
-                i += 2;
-            }
-            "-l" | "--left-min" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --left-min requires an integer.");
-                    exit(1);
-                }
-                left_min = args[i + 1].parse().unwrap_or(3);
-                i += 2;
-            }
-            "-r" | "--right-min" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --right-min requires an integer.");
-                    exit(1);
-                }
-                right_min = args[i + 1].parse().unwrap_or(3);
-                i += 2;
-            }
-            arg if !arg.starts_with('-') && text.is_none() => {
-                text = Some(arg.to_string());
-                i += 1;
-            }
-            _ => {
-                i += 1;
-            }
-        }
-    }
-
-    let input_text = match text {
-        Some(t) => t,
-        None => {
-            eprintln!("Error: Missing required text argument.");
-            eprintln!("Usage: tamil-toolkit hyphen text <TEXT> [-l N] [-r N] [-d DELIM]");
-            exit(1);
-        }
-    };
-
-    let cfg = HyphenationConfig {
-        delimiter,
-        left_min,
-        right_min,
-    };
-
-    match tamil_hyphen::hyphenate_text(&input_text, Some(&cfg)) {
+    let args = ParsedArgs::parse(args, HYPHEN_OPTIONS, 1, print_hyphen_usage);
+    let config = hyphenation_config(&args);
+    match tamil_hyphen::hyphenate_text(args.positional(0, "text"), Some(&config)) {
         Ok(res) => println!("{res}"),
         Err(e) => {
             eprintln!("Error hyphenating text: {e}");
@@ -216,75 +218,15 @@ fn handle_hyphen_text(args: &[String]) {
 }
 
 fn handle_hyphen_wrap(args: &[String]) {
-    let mut text: Option<String> = None;
-    let mut width: usize = 40;
-    let mut delimiter = "-".to_string();
-    let mut left_min = 3usize;
-    let mut right_min = 3usize;
-
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "-w" | "--width" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --width requires an integer.");
-                    exit(1);
-                }
-                width = args[i + 1].parse().unwrap_or(40);
-                i += 2;
-            }
-            "-d" | "--delimiter" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --delimiter requires an argument.");
-                    exit(1);
-                }
-                delimiter = args[i + 1].clone();
-                i += 2;
-            }
-            "-l" | "--left-min" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --left-min requires an integer.");
-                    exit(1);
-                }
-                left_min = args[i + 1].parse().unwrap_or(3);
-                i += 2;
-            }
-            "-r" | "--right-min" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --right-min requires an integer.");
-                    exit(1);
-                }
-                right_min = args[i + 1].parse().unwrap_or(3);
-                i += 2;
-            }
-            arg if !arg.starts_with('-') && text.is_none() => {
-                text = Some(arg.to_string());
-                i += 1;
-            }
-            _ => {
-                i += 1;
-            }
-        }
+    let options = [HYPHEN_OPTIONS, &[("-w", "--width")]].concat();
+    let args = ParsedArgs::parse(args, &options, 1, print_hyphen_usage);
+    let mut config = hyphenation_config(&args);
+    // A wrapped line ends in a visible hyphen, not the soft hyphen used inline.
+    if args.option("--delimiter").is_none() {
+        config.delimiter = "-".to_owned();
     }
-
-    let input_text = match text {
-        Some(t) => t,
-        None => {
-            eprintln!("Error: Missing required text argument.");
-            eprintln!(
-                "Usage: tamil-toolkit hyphen wrap <TEXT> -w <WIDTH> [-l N] [-r N] [-d DELIM]"
-            );
-            exit(1);
-        }
-    };
-
-    let cfg = HyphenationConfig {
-        delimiter,
-        left_min,
-        right_min,
-    };
-
-    match tamil_hyphen::wrap_text(&input_text, width, Some(&cfg)) {
+    let width = args.count("--width").unwrap_or(40);
+    match tamil_hyphen::wrap_text(args.positional(0, "text"), width, Some(&config)) {
         Ok(res) => println!("{}", res.lines.join("\n")),
         Err(e) => {
             eprintln!("Error wrapping text: {e}");
@@ -424,9 +366,9 @@ OPTIONS:
 }
 
 fn handle_package_oxt(args: &[String]) {
-    let mut input = PathBuf::from("hyph_ta_IN.dic");
+    let mut input: Option<PathBuf> = None;
     let mut output = PathBuf::from("dist/tamil-hyphenation.oxt");
-    let mut version = "0.1.0-alpha.6".to_string();
+    let mut version = env!("CARGO_PKG_VERSION").to_string();
 
     let mut i = 0;
     while i < args.len() {
@@ -436,7 +378,7 @@ fn handle_package_oxt(args: &[String]) {
                     eprintln!("Error: --input requires a file path.");
                     exit(1);
                 }
-                input = PathBuf::from(&args[i + 1]);
+                input = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "-o" | "--output" => {
@@ -461,11 +403,12 @@ fn handle_package_oxt(args: &[String]) {
     tamil-toolkit hyphen package-oxt [OPTIONS]
 
 OPTIONS:
-    -i, --input <PATH>          Source .dic file to bundle [default: hyph_ta_IN.dic]
+    -i, --input <PATH>          Source .dic file to bundle [default: hyph_ta_IN.dic, generated if absent]
     -o, --output <PATH>         Destination .oxt path [default: dist/tamil-hyphenation.oxt]
-    -v, --version <VER>         Extension version [default: 0.1.0-alpha.6]
+    -v, --version <VER>         Extension version [default: {}]
     -h, --help                  Print help information
-"#
+"#,
+                    env!("CARGO_PKG_VERSION")
                 );
                 return;
             }
@@ -476,6 +419,11 @@ OPTIONS:
         }
     }
 
+    if let Some(path) = input.as_ref().filter(|path| !path.exists()) {
+        eprintln!("Error: Input file does not exist: {}", path.display());
+        exit(2);
+    }
+    let input = input.unwrap_or_else(|| PathBuf::from("hyph_ta_IN.dic"));
     if !input.exists() {
         eprintln!(
             "Input dictionary file '{}' does not exist. Generating default patterns first...",
@@ -845,11 +793,41 @@ fn print_codec_usage() {
     tamil-toolkit codec <SUBCOMMAND> [OPTIONS] [ARGUMENTS]
 
 SUBCOMMANDS:
-    convert <TEXT> --from <ENC> --to <ENC>   Convert legacy font text
-    detect <TEXT>                           Detect legacy encoding
-    -h, --help                              Print help information
+    convert <TEXT> [--from <ENC>] [--to <ENC>]  Convert legacy font text
+    detect <TEXT>                              Detect legacy encoding
+    -h, --help                                 Print help information
+
+ENCODINGS:
+    unicode (default), bamini, tscii, tam, tab, anjal
+
+    tscii, tam, tab, and anjal are byte encodings, so their text is read and
+    printed as a JSON array of byte values, for example [185, 201].
 "#
     );
+}
+
+/// Runs a dispatcher operation, exiting with `context` when it fails.
+fn run_operation(op: &str, input: serde_json::Value, context: &str) -> serde_json::Value {
+    tamil_toolkit::execute(&json!({"op": op, "input": input})).unwrap_or_else(|err| {
+        eprintln!("{context}: {err}");
+        exit(1);
+    })
+}
+
+/// Dispatcher operations that read and write a legacy encoding, and whether its text is bytes.
+/// `None` is Unicode itself.
+fn codec_operations(encoding: &str) -> Option<(&'static str, &'static str, bool)> {
+    match encoding.to_ascii_lowercase().as_str() {
+        "unicode" => None,
+        "bamini" => Some(("bamini_to_unicode", "unicode_to_bamini", false)),
+        "tscii" => Some(("tscii_bytes_to_unicode", "unicode_to_tscii_bytes", true)),
+        "tam" => Some(("tam_bytes_to_unicode", "unicode_to_tam_bytes", true)),
+        "tab" => Some(("tab_bytes_to_unicode", "unicode_to_tab_bytes", true)),
+        "anjal" => Some(("anjal_bytes_to_unicode", "unicode_to_anjal_bytes", true)),
+        _ => fail(format_args!(
+            "Unknown encoding '{encoding}'. Expected unicode, bamini, tscii, tam, tab, or anjal."
+        )),
+    }
 }
 
 fn handle_codec(args: &[String]) {
@@ -859,76 +837,38 @@ fn handle_codec(args: &[String]) {
     }
     match args[0].as_str() {
         "convert" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing text argument for convert.");
-                exit(1);
-            }
-            let text = &args[1];
-            let mut from_enc = "unicode".to_string();
-            let mut to_enc = "unicode".to_string();
-
-            let mut i = 2;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--from" if i + 1 < args.len() => {
-                        from_enc = args[i + 1].to_lowercase();
-                        i += 2;
-                    }
-                    "--to" if i + 1 < args.len() => {
-                        to_enc = args[i + 1].to_lowercase();
-                        i += 2;
-                    }
-                    _ => {
-                        i += 1;
-                    }
-                }
-            }
-
-            // Convert via dispatcher
-            let req = if from_enc == "unicode" {
-                match to_enc.as_str() {
-                    "bamini" => json!({"op": "unicode_to_bamini", "input": text}),
-                    "tscii" => json!({"op": "unicode_to_tscii_bytes", "input": text}),
-                    "tam" => json!({"op": "unicode_to_tam_bytes", "input": text}),
-                    "tab" => json!({"op": "unicode_to_tab_bytes", "input": text}),
-                    "anjal" => json!({"op": "unicode_to_anjal_bytes", "input": text}),
-                    _ => json!({"op": "normalize_nfc", "input": text}),
-                }
-            } else {
-                match from_enc.as_str() {
-                    "bamini" => json!({"op": "bamini_to_unicode", "input": text}),
-                    _ => json!({"op": "normalize_nfc", "input": text}),
+            const CONTEXT: &str = "Codec conversion error";
+            let options = [("", "--from"), ("", "--to")];
+            let args = ParsedArgs::parse(&args[1..], &options, 1, print_codec_usage);
+            let source = codec_operations(args.option("--from").unwrap_or("unicode"));
+            let target = codec_operations(args.option("--to").unwrap_or("unicode"));
+            let text = args.positional(0, "text");
+            let unicode = match source {
+                None => run_operation("normalize_nfc", json!(text), CONTEXT),
+                Some((decode, _, false)) => run_operation(decode, json!({"text": text}), CONTEXT),
+                Some((decode, _, true)) => {
+                    let bytes: Vec<u8> = serde_json::from_str(text).unwrap_or_else(|_| {
+                        fail("Expected a JSON array of byte values, for example [185, 201].")
+                    });
+                    run_operation(decode, json!({"bytes": bytes}), CONTEXT)
                 }
             };
-
-            match tamil_toolkit::execute(&req) {
-                Ok(val) => {
-                    if let Some(s) = val.as_str() {
-                        println!("{s}");
-                    } else {
-                        println!("{val}");
-                    }
-                }
-                Err(e) => {
-                    eprintln!("Codec conversion error: {e}");
-                    exit(1);
-                }
+            let converted = match target {
+                None => unicode,
+                Some((_, encode, _)) => run_operation(encode, json!({"text": unicode}), CONTEXT),
+            };
+            match converted.as_str() {
+                Some(text) => println!("{text}"),
+                None => println!("{converted}"),
             }
         }
         "detect" => {
-            if args.len() < 2 {
-                eprintln!("Error: Missing text argument for detect.");
-                exit(1);
-            }
-            let text = &args[1];
-            let req = json!({"op": "detect_encoding", "input": text});
-            match tamil_toolkit::execute(&req) {
-                Ok(val) => println!("{val}"),
-                Err(e) => {
-                    eprintln!("Detection error: {e}");
-                    exit(1);
-                }
-            }
+            let args = ParsedArgs::parse(&args[1..], &[], 1, print_codec_usage);
+            let input = json!({"text": args.positional(0, "text")});
+            println!(
+                "{}",
+                run_operation("detect_encoding", input, "Detection error")
+            );
         }
         "-h" | "--help" => print_codec_usage(),
         other => {
@@ -954,169 +894,84 @@ SUBCOMMANDS:
     search-key <TEXT> [--fold FOLD] [--profile PROFILE]  Generate folded search key
     sort <FILE> [--profile PROFILE]                      Sort lines of Tamil text from file
     -h, --help                                           Print help information
+
+PROFILE is agara-v1 (default) or uyirmei-first-v1.
+FOLD is mayangoli, grantha, or comprehensive (default).
 "#
     );
 }
 
+fn collation_profile(args: &ParsedArgs) -> tamil_collate::CollationProfile {
+    match args.option("--profile") {
+        None | Some("default") => tamil_collate::CollationProfile::AgaraV1,
+        // The CLI contract spells this profile with an underscore.
+        Some(name) => name
+            .replace('_', "-")
+            .parse()
+            .unwrap_or_else(|err: String| fail(err)),
+    }
+}
+
+fn hex_key(key: &[u32]) -> String {
+    key.iter().map(|weight| format!("{weight:02x}")).collect()
+}
+
 fn handle_collate(args: &[String]) {
+    const PROFILE: (&str, &str) = ("", "--profile");
     if args.is_empty() {
         print_collate_usage();
         exit(1);
     }
     match args[0].as_str() {
         "compare" => {
-            let mut str1: Option<String> = None;
-            let mut str2: Option<String> = None;
-            let mut profile = tamil_collate::CollationProfile::AgaraV1;
-            let mut i = 1;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--profile" if i + 1 < args.len() => {
-                        if let Ok(p) = args[i + 1].parse() {
-                            profile = p;
-                        }
-                        i += 2;
-                    }
-                    s if !s.starts_with('-') => {
-                        if str1.is_none() {
-                            str1 = Some(s.to_string());
-                        } else if str2.is_none() {
-                            str2 = Some(s.to_string());
-                        }
-                        i += 1;
-                    }
-                    _ => {
-                        i += 1;
-                    }
-                }
-            }
-            let (a, b) = match (str1, str2) {
-                (Some(a), Some(b)) => (a, b),
-                _ => {
-                    eprintln!("Error: compare requires two string arguments.");
-                    exit(1);
-                }
-            };
-            let cmp = tamil_collate::compare_with_profile(&a, &b, profile);
-            let res = match cmp {
-                std::cmp::Ordering::Less => -1,
-                std::cmp::Ordering::Equal => 0,
-                std::cmp::Ordering::Greater => 1,
-            };
-            println!("{res}");
+            let args = ParsedArgs::parse(&args[1..], &[PROFILE], 2, print_collate_usage);
+            let order = tamil_collate::compare_with_profile(
+                args.positional(0, "first string"),
+                args.positional(1, "second string"),
+                collation_profile(&args),
+            );
+            println!("{}", order as i8);
         }
         "key" => {
-            let mut text: Option<String> = None;
-            let mut profile = tamil_collate::CollationProfile::AgaraV1;
-            let mut i = 1;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--profile" if i + 1 < args.len() => {
-                        if let Ok(p) = args[i + 1].parse() {
-                            profile = p;
-                        }
-                        i += 2;
-                    }
-                    s if !s.starts_with('-') && text.is_none() => {
-                        text = Some(s.to_string());
-                        i += 1;
-                    }
-                    _ => {
-                        i += 1;
-                    }
-                }
-            }
-            let text = match text {
-                Some(t) => t,
-                None => {
-                    eprintln!("Error: Missing text argument for key.");
-                    exit(1);
-                }
-            };
-            let key = tamil_collate::sort_key_with_profile(&text, profile);
-            println!(
-                "{}",
-                key.iter().map(|b| format!("{b:02x}")).collect::<String>()
-            );
+            let args = ParsedArgs::parse(&args[1..], &[PROFILE], 1, print_collate_usage);
+            let text = args.positional(0, "text");
+            let key = tamil_collate::sort_key_with_profile(text, collation_profile(&args));
+            println!("{}", hex_key(&key));
         }
         "search-key" => {
-            let mut text: Option<String> = None;
-            let mut fold_profile = tamil_norm::FoldingProfile::Comprehensive;
-            let mut collate_profile = tamil_collate::CollationProfile::AgaraV1;
-            let mut i = 1;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--fold" if i + 1 < args.len() => {
-                        if let Some(fp) = tamil_norm::FoldingProfile::parse(&args[i + 1]) {
-                            fold_profile = fp;
-                        }
-                        i += 2;
-                    }
-                    "--profile" if i + 1 < args.len() => {
-                        if let Ok(cp) = args[i + 1].parse() {
-                            collate_profile = cp;
-                        }
-                        i += 2;
-                    }
-                    s if !s.starts_with('-') && text.is_none() => {
-                        text = Some(s.to_string());
-                        i += 1;
-                    }
-                    _ => {
-                        i += 1;
-                    }
-                }
-            }
-            let text = match text {
-                Some(t) => t,
-                None => {
-                    eprintln!("Error: Missing text argument for search-key.");
-                    exit(1);
-                }
-            };
-            let key =
-                tamil_collate::folded_search_key_with_profile(&text, fold_profile, collate_profile);
-            println!(
-                "{}",
-                key.iter().map(|b| format!("{b:02x}")).collect::<String>()
+            let options = [PROFILE, ("", "--fold")];
+            let args = ParsedArgs::parse(&args[1..], &options, 1, print_collate_usage);
+            let fold = args.option("--fold").map_or(
+                tamil_norm::FoldingProfile::Comprehensive,
+                |name| {
+                    tamil_norm::FoldingProfile::parse(name).unwrap_or_else(|| {
+                        fail(format_args!(
+                            "Unknown folding profile '{name}'. Expected: mayangoli, grantha, comprehensive."
+                        ))
+                    })
+                },
             );
+            let key = tamil_collate::folded_search_key_with_profile(
+                args.positional(0, "text"),
+                fold,
+                collation_profile(&args),
+            );
+            println!("{}", hex_key(&key));
         }
         "sort" => {
-            let mut file_path: Option<String> = None;
-            let mut profile = tamil_collate::CollationProfile::AgaraV1;
-            let mut i = 1;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--profile" if i + 1 < args.len() => {
-                        if let Ok(p) = args[i + 1].parse() {
-                            profile = p;
-                        }
-                        i += 2;
-                    }
-                    s if !s.starts_with('-') && file_path.is_none() => {
-                        file_path = Some(s.to_string());
-                        i += 1;
-                    }
-                    _ => {
-                        i += 1;
-                    }
-                }
-            }
-            let file_path = match file_path {
-                Some(p) => p,
-                None => {
-                    eprintln!("Error: Missing file argument for sort.");
-                    exit(1);
-                }
-            };
-            let content = match fs::read_to_string(&file_path) {
+            let args = ParsedArgs::parse(&args[1..], &[PROFILE], 1, print_collate_usage);
+            let profile = collation_profile(&args);
+            let file_path = args.positional(0, "file");
+            let content = match fs::read_to_string(file_path) {
                 Ok(c) => c,
                 Err(e) => {
                     eprintln!("Failed to read file '{file_path}': {e}");
                     exit(1);
                 }
             };
-            let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
+            // A byte order mark belongs to the file, not to its first word.
+            let content = content.strip_prefix('\u{FEFF}').unwrap_or(&content);
+            let mut lines: Vec<&str> = content.lines().collect();
             lines.sort_by(|a, b| tamil_collate::compare_with_profile(a, b, profile));
             for line in lines {
                 println!("{line}");
@@ -1233,8 +1088,24 @@ fn print_calendar_usage() {
 SUBCOMMANDS:
     info [--date YYYY-MM-DD]                Convert date and view Tamil calendar details
     -h, --help                              Print help information
+
+`info` defaults to today (UTC+05:30) and uses the Vakya civil calendar at the Ujjain
+reference station. Paksha, tithi, and nakshatra are those at mean sunrise; they are
+null, with a reason, for dates outside panchangam coverage.
 "#
     );
+}
+
+/// Today's date in the calendar's fixed UTC+05:30 zone.
+fn today() -> tamil_numerals::GregorianDate {
+    const ZONE_OFFSET_SECONDS: u64 = 19_800;
+    let elapsed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_else(|_| fail("The system clock is before 1970; pass --date."));
+    let days = (elapsed.as_secs() + ZONE_OFFSET_SECONDS) / 86_400;
+    tamil_numerals::GregorianDate::new(1970, 1, 1)
+        .and_then(|epoch| tamil_numerals::add_gregorian_date(epoch, "days", days as i64, "reject"))
+        .unwrap_or_else(|err| fail(err))
 }
 
 fn handle_calendar(args: &[String]) {
@@ -1244,34 +1115,55 @@ fn handle_calendar(args: &[String]) {
     }
     match args[0].as_str() {
         "info" => {
-            let mut year = 2026i32;
-            let mut i = 1;
-            while i < args.len() {
-                if (args[i] == "-d" || args[i] == "--date") && i + 1 < args.len() {
-                    let parts: Vec<&str> = args[i + 1].split('-').collect();
-                    if !parts.is_empty() {
-                        year = parts[0].parse().unwrap_or(2026);
-                    }
-                    i += 2;
-                } else {
-                    i += 1;
+            const CONTEXT: &str = "Calendar error";
+            const DEFINITION: &str =
+                "vakyakarana-1962-laghuprakashika-civil-ujjain-mean-sunrise-v1";
+            let args = ParsedArgs::parse(&args[1..], &[("-d", "--date")], 0, print_calendar_usage);
+            let date = match args.option("--date") {
+                None => today(),
+                Some(text) => tamil_numerals::parse_gregorian_date(text).unwrap_or_else(|_| {
+                    fail(format_args!("Invalid date '{text}'. Expected YYYY-MM-DD."))
+                }),
+            };
+            let day_input = json!({
+                "definition_id": DEFINITION,
+                "date": {"year": date.year(), "month": date.month(), "day": date.day()},
+                "context": {"reference_station": "ujjain", "time_zone": "Asia/Kolkata"},
+            });
+            let converted = run_operation("gregorian_to_tamil_date", day_input.clone(), CONTEXT);
+            let tamil_date = &converted["tamil_date"];
+            let cycle = run_operation(
+                "tamil_year_cycle_info",
+                json!({
+                    "definition_id": DEFINITION,
+                    "solar_year": tamil_date["solar_year"],
+                    "context": day_input["context"],
+                }),
+                CONTEXT,
+            );
+            let mut info = json!({
+                "definition_id": converted["definition_id"],
+                "gregorian_date": converted["gregorian_date"],
+                "solar_year": tamil_date["solar_year"],
+                "cycle_index": cycle["cycle_index"],
+                "cycle_name": cycle["cycle_name"],
+                "month": tamil_date["month"],
+                "month_name": tamil_date["month_name"],
+                "day": tamil_date["day"],
+                "paksha": null,
+                "tithi": null,
+                "nakshatra": null,
+            });
+            match tamil_toolkit::execute(&json!({"op": "panchangam_day", "input": day_input})) {
+                Ok(panchangam) => {
+                    let limbs = &panchangam["limbs_at_sunrise"];
+                    info["paksha"] = limbs["tithi"]["paksha"].clone();
+                    info["tithi"] = limbs["tithi"]["name"].clone();
+                    info["nakshatra"] = limbs["nakshatra"]["name"].clone();
                 }
+                Err(reason) => info["panchangam_unavailable"] = json!(reason),
             }
-            match tamil_calendar::solar_year_cycle_info(year as i64) {
-                Ok(info) => println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "solar_year": info.solar_year,
-                        "cycle_index": info.cycle_index,
-                        "cycle_name": info.cycle_name,
-                    }))
-                    .unwrap()
-                ),
-                Err(e) => {
-                    eprintln!("Calendar error: {e}");
-                    exit(1);
-                }
-            }
+            println!("{}", serde_json::to_string_pretty(&info).unwrap());
         }
         "-h" | "--help" => print_calendar_usage(),
         other => {
@@ -2065,11 +1957,11 @@ fn handle_lexicon(args: &[String]) {
                         i += 2;
                     }
                     "--offset" if i + 1 < args.len() => {
-                        offset = args[i + 1].parse().unwrap_or(0);
+                        offset = parse_count("--offset", &args[i + 1]);
                         i += 2;
                     }
                     "--limit" if i + 1 < args.len() => {
-                        limit = args[i + 1].parse().unwrap_or(25);
+                        limit = parse_count("--limit", &args[i + 1]);
                         i += 2;
                     }
                     other if other.starts_with('-') => {
@@ -2161,6 +2053,12 @@ fn resolve_pack_dir(explicit: Option<&str>) -> PathBuf {
     tamil_toolkit::lexicon::auto_discover_pack_dir().unwrap_or_else(default_lexicon_dir)
 }
 
+/// Pinned so that a later, unrelated GitHub release cannot take over `releases/latest`.
+const DEFAULT_MANIFEST_URL: &str =
+    "https://github.com/abishtakan/tamil-toolkit/releases/download/lexicon-packs-0.3.0/MANIFEST.json";
+/// The published manifest is about 30 KB.
+const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+
 fn default_manifest_url() -> String {
     if let Ok(url) = env::var("TAMIL_LEXICON_MANIFEST_URL") {
         let trimmed = url.trim();
@@ -2168,7 +2066,7 @@ fn default_manifest_url() -> String {
             return trimmed.to_owned();
         }
     }
-    "https://github.com/abishtakan/tamil-toolkit/releases/latest/download/MANIFEST.json".to_owned()
+    DEFAULT_MANIFEST_URL.to_owned()
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -2177,16 +2075,51 @@ fn sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn run_curl_download(url: &str, dest: &Path) -> Result<(), String> {
+fn url_scheme(url: &str) -> String {
+    let scheme = url.split_once("://").map_or("", |(scheme, _)| scheme);
+    scheme.to_ascii_lowercase()
+}
+
+/// A manifest may not send the client to local files or downgrade it from HTTPS.
+fn ensure_pack_url_allowed(pack_url: &str, manifest_url: &str) -> Result<(), String> {
+    let allowed: &[&str] = match url_scheme(manifest_url).as_str() {
+        "https" => &["https"],
+        "http" => &["http", "https"],
+        _ => &["file", "http", "https"],
+    };
+    if allowed.contains(&url_scheme(pack_url).as_str()) {
+        Ok(())
+    } else {
+        Err(format!(
+            "manifest from '{manifest_url}' may not use pack URL '{pack_url}'"
+        ))
+    }
+}
+
+fn run_curl_download(url: &str, dest: &Path, max_bytes: u64) -> Result<(), String> {
+    let (protocols, redirects) = match url_scheme(url).as_str() {
+        "https" => ("=https", "=https"),
+        "http" => ("=http,https", "=http,https"),
+        "file" => ("=file", "=file"),
+        _ => {
+            return Err(format!(
+                "unsupported URL '{url}': expected https, http, or file"
+            ))
+        }
+    };
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)
             .map_err(|err| format!("failed to create '{}': {err}", parent.display()))?;
     }
-    let output = std::process::Command::new("curl")
-        .args(["-fsSL", "-o"])
-        .arg(dest)
-        .arg(url)
-        .output()
+    let mut child = std::process::Command::new("curl")
+        .args(["-fsSL", "--globoff", "--connect-timeout", "30"])
+        // Give up on a stalled transfer without limiting how long a slow one may take.
+        .args(["--speed-limit", "1", "--speed-time", "60"])
+        .args(["--proto", protocols, "--proto-redir", redirects])
+        .args(["--url", url])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .map_err(|err| {
             if err.kind() == std::io::ErrorKind::NotFound {
                 "curl is required to download lexicon packs; please install curl and retry"
@@ -2195,6 +2128,25 @@ fn run_curl_download(url: &str, dest: &Path) -> Result<(), String> {
                 format!("failed to invoke curl for '{url}': {err}")
             }
         })?;
+    // curl's own --max-filesize ignores responses of unknown length before 8.4.
+    let copied = {
+        let stdout = child.stdout.take().expect("curl stdout is piped");
+        fs::File::create(dest).and_then(|mut file| {
+            std::io::copy(&mut stdout.take(max_bytes.saturating_add(1)), &mut file)
+        })
+    };
+    if !matches!(copied, Ok(bytes) if bytes <= max_bytes) {
+        let _ = child.kill();
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|err| format!("failed to wait for curl for '{url}': {err}"))?;
+    let copied = copied.map_err(|err| format!("failed to write '{}': {err}", dest.display()))?;
+    if copied > max_bytes {
+        return Err(format!(
+            "'{url}' exceeds the expected size of {max_bytes} bytes"
+        ));
+    }
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let msg = stderr.trim();
@@ -2215,12 +2167,15 @@ fn validate_safe_rel_path(rel: &str) -> Result<PathBuf, String> {
     let mut clean = PathBuf::new();
     for comp in p.components() {
         match comp {
-            std::path::Component::Normal(part) => clean.push(part),
+            // On Windows a colon names a drive or an alternate data stream.
+            std::path::Component::Normal(part) if !part.to_string_lossy().contains(':') => {
+                clean.push(part)
+            }
             _ => return Err(format!("unsafe relative pack path in manifest: '{rel}'")),
         }
     }
-    if clean.as_os_str().is_empty() {
-        return Err("empty pack path in manifest".to_owned());
+    if clean.extension() != Some(std::ffi::OsStr::new("tlpack")) {
+        return Err(format!("manifest pack path is not a .tlpack file: '{rel}'"));
     }
     Ok(clean)
 }
@@ -2379,7 +2334,7 @@ fn handle_lexicon_pull(args: &[String]) {
 
     let manifest_dest = target_dir.join("MANIFEST.json");
     let manifest_tmp = install_staging_path(&manifest_dest);
-    if let Err(err) = run_curl_download(&manifest_url, &manifest_tmp) {
+    if let Err(err) = run_curl_download(&manifest_url, &manifest_tmp, MAX_MANIFEST_BYTES) {
         let _ = fs::remove_file(&manifest_tmp);
         eprintln!("Error fetching manifest: {err}");
         exit(1);
@@ -2465,6 +2420,9 @@ fn handle_lexicon_pull(args: &[String]) {
                 .as_str()
                 .ok_or_else(|| format!("manifest entry for '{pack_id}' missing checksum_sha256"))?;
             let expected_file_sha = item.get("file_sha256").and_then(serde_json::Value::as_str);
+            let byte_len = summary["byte_len"]
+                .as_u64()
+                .ok_or_else(|| format!("manifest entry for '{pack_id}' missing byte_len"))?;
             let dest = target_dir.join(validate_safe_rel_path(rel_file)?);
             let verify = |file: &Path| {
                 let bytes =
@@ -2491,7 +2449,9 @@ fn handle_lexicon_pull(args: &[String]) {
             let explicit_url = item.get("url").and_then(serde_json::Value::as_str);
             let mut outcome = Err("no download URL".to_owned());
             for url in manifest_pack_urls(&manifest_url, rel_file, explicit_url) {
-                outcome = run_curl_download(&url, &tmp_dest).and_then(|()| verify(&tmp_dest));
+                outcome = ensure_pack_url_allowed(&url, &manifest_url)
+                    .and_then(|()| run_curl_download(&url, &tmp_dest, byte_len))
+                    .and_then(|()| verify(&tmp_dest));
                 if outcome.is_ok() {
                     break;
                 }
@@ -3042,6 +3002,12 @@ fn main() {
 #[cfg(test)]
 mod installer_tests {
     use super::*;
+
+    #[test]
+    fn default_manifest_names_one_lexicon_release() {
+        // `releases/latest` moves to releases that carry no packs.
+        assert!(DEFAULT_MANIFEST_URL.contains("/releases/download/lexicon-packs-"));
+    }
 
     #[test]
     fn failed_rename_keeps_installed_file() {
